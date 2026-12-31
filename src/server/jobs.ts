@@ -14,8 +14,8 @@ export async function sendReminders() {
      WHERE x.status = 'expected' AND x.closed_at IS NULL AND x.due_at > now() AND r.at <= now() AND r.at > now() - interval '30 minutes' AND r.at > w.published_at`);
   await tx(async (q) => {
     for (const o of due)
-      await notify(q, { unitId: o.unit_id, key: `rem:${o.id}:${o.reminder.toISOString()}`, sms: o.phone, title: `${o.title} due ${when(o.due_at)}`,
-        body: `${o.unit_name}: ${o.meeting_id ? "hold your meeting and send the report" : "send your attendance"} before ${when(o.due_at)} to avoid a fee.` });
+      await notify(q, { unitId: o.unit_id, key: `rem:${o.id}:${o.reminder.toISOString()}`, sms: o.phone, link: `report/${o.id}`, title: `${o.title} due ${when(o.due_at)}`,
+        body: `${o.unit_name}: ${o.meeting_id ? "send your meeting report" : "send your attendance"} in time to avoid a fee.` });
   });
 }
 
@@ -34,16 +34,19 @@ export async function remindDetails(hour = new Date().getUTCHours()) {
      GROUP BY u.id, u.name, t.phone`);
   await tx(async (q) => {
     for (const c of cells)
-      await notify(q, { unitId: c.id, key: `details:${c.id}:${new Date().toISOString().slice(0, 10)}`, sms: c.phone, title: "Member details to complete",
-        body: `${c.name}: ${c.n === 1 ? `${c.one}'s details are` : `${c.n} members' details are`} incomplete. Open People in the app to add them.` });
+      await notify(q, { unitId: c.id, key: `details:${c.id}:${new Date().toISOString().slice(0, 10)}`, sms: c.phone, link: "people/incomplete", title: "Member details to complete",
+        body: `${c.name}: ${c.n === 1 ? `${c.one}'s details are` : `${c.n} members' details are`} incomplete. Please add them.` });
   });
 }
 
+/** The address in a text opens the right screen. Reports get a short one, so the text stays one text long. */
+const address = (link: string) => `${process.env.APP_URL ?? ""}${link.startsWith("report/") ? `/r/${link.slice(7, 15)}` : `/#/${link}`}`;
+
 export async function sendQueuedSms() {
   await query("UPDATE notifications SET sms_status = 'failed' WHERE sms_status = 'queued' AND created_at < now() - interval '3 hours'");
-  for (const n of await query("SELECT id, title, body, sms_phone FROM notifications WHERE sms_status = 'queued' ORDER BY id LIMIT 50")) {
+  for (const n of await query("SELECT id, title, body, sms_phone, link FROM notifications WHERE sms_status = 'queued' ORDER BY id LIMIT 50")) {
     try {
-      await sendSms(n.sms_phone, `${n.title}\n${n.body}`);
+      await sendSms(n.sms_phone, `${n.title}\n${n.body}${n.link ? `\n${address(n.link)}` : ""}`);
       await query("UPDATE notifications SET sms_status = 'sent' WHERE id = $1", [n.id]);
     } catch (e) {
       console.error(`sms ${n.id}`, (e as Error).message);
@@ -57,7 +60,7 @@ async function nudgeAdmins() {
   if (!w) return;
   await tx(async (q) => {
     for (const u of await q("SELECT u.id FROM users u JOIN roles r ON r.id = u.role_id WHERE u.active AND 'weeks.manage' = ANY(r.permissions)"))
-      await notify(q, { userId: u.id, key: `publish:${w.id}:${u.id}`, title: `${w.name} isn't published`, body: "Leaders can't report until you publish it." });
+      await notify(q, { userId: u.id, key: `publish:${w.id}:${u.id}`, link: `week/${w.id}`, title: `${w.name} isn't published`, body: "Leaders can't report until you publish it." });
   });
 }
 
