@@ -19,9 +19,12 @@
     "test:e2e": "e2e/run.sh"
   },
   "dependencies": {
+    "@dicebear/core": "^10.7.0",
+    "@dicebear/styles": "^10.6.0",
+    "@fontsource-variable/manrope": "^6.0.0",
     "aws4fetch": "^1.0.20",
-    "geist": "^1.10.0",
     "lucide-react": "^1.98.0",
+    "motion": "^15.1.0",
     "next": "^16.5.3",
     "pg": "^8.23.1",
     "react": "^19.3.1",
