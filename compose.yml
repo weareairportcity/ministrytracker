@@ -1,0 +1,39 @@
+# The whole system on one droplet: docker compose up -d --build
+x-app: &app
+  build: .
+  image: ministrytracker
+  env_file: .env
+  environment: &env
+    DATABASE_URL: postgres://ministry:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/ministry
+    PHOTO_DIR: /app/data/photos
+  volumes: [photos:/app/data]
+  restart: unless-stopped
+  logging: { driver: json-file, options: { max-size: 10m, max-file: "5" } }
+
+services:
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment: { DOMAIN: "${DOMAIN:?set DOMAIN in .env}" }
+    volumes: [./deploy/Caddyfile:/etc/caddy/Caddyfile:ro, caddy:/data]
+  web:
+    <<: *app
+    depends_on: { migrate: { condition: service_completed_successfully } }
+  worker:
+    <<: *app
+    command: ["npx", "tsx", "scripts/worker.ts"]
+    environment: { <<: *env, HEALTH_URL: "http://web:3000/api/v1/health" }
+    depends_on: { migrate: { condition: service_completed_successfully } }
+  migrate:
+    <<: *app
+    command: ["npx", "tsx", "scripts/migrate.ts"]
+    restart: "no"
+    depends_on: { db: { condition: service_healthy } }
+  db: # no ports: never reachable from the internet
+    image: postgres:16
+    restart: unless-stopped
+    environment: { POSTGRES_USER: ministry, POSTGRES_DB: ministry, POSTGRES_PASSWORD: "${POSTGRES_PASSWORD}" }
+    volumes: [db:/var/lib/postgresql/data]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U ministry"], interval: 5s, retries: 20 }
+volumes: { db: {}, photos: {}, caddy: {} }

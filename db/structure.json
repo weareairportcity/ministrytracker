@@ -1,0 +1,160 @@
+[
+ {
+  "level": "PFCC",
+  "name": "PFCC 1",
+  "children": [
+   {
+    "level": "Group",
+    "name": "Pastor's Group",
+    "children": [
+     {
+      "level": "Fellowship",
+      "name": "Empowered"
+     },
+     {
+      "level": "Fellowship",
+      "name": "Increase"
+     },
+     {
+      "level": "Fellowship",
+      "name": "City of David"
+     },
+     {
+      "level": "Fellowship",
+      "name": "Campus"
+     },
+     {
+      "level": "Fellowship",
+      "name": "Hand of God"
+     },
+     {
+      "level": "Fellowship",
+      "name": "Light"
+     },
+     {
+      "level": "Fellowship",
+      "name": "Online Fellowship"
+     },
+     {
+      "level": "Fellowship",
+      "name": "Pastor's Fellowship"
+     }
+    ]
+   },
+   {
+    "level": "Group",
+    "name": "Group 1",
+    "children": [
+     {
+      "level": "Fellowship",
+      "name": "Chosen"
+     },
+     {
+      "level": "Fellowship",
+      "name": "Royalties"
+     },
+     {
+      "level": "Fellowship",
+      "name": "Ecclesia"
+     }
+    ]
+   },
+   {
+    "level": "Group",
+    "name": "Group 2",
+    "children": [
+     {
+      "level": "Fellowship",
+      "name": "Higher Achievers"
+     },
+     {
+      "level": "Fellowship",
+      "name": "Enthroned"
+     },
+     {
+      "level": "Fellowship",
+      "name": "Blessed Land"
+     },
+     {
+      "level": "Fellowship",
+      "name": "Rabah"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "level": "PFCC",
+  "name": "PFCC 2",
+  "children": [
+   {
+    "level": "Group",
+    "name": "Group 3",
+    "children": [
+     {
+      "level": "Fellowship",
+      "name": "Radah"
+     },
+     {
+      "level": "Fellowship",
+      "name": "Chara"
+     },
+     {
+      "level": "Fellowship",
+      "name": "Excellence"
+     },
+     {
+      "level": "Fellowship",
+      "name": "Qadash"
+     },
+     {
+      "level": "Fellowship",
+      "name": "Theios"
+     },
+     {
+      "level": "Fellowship",
+      "name": "Mothers"
+     }
+    ]
+   },
+   {
+    "level": "Group",
+    "name": "Group 4",
+    "children": [
+     {
+      "level": "Fellowship",
+      "name": "Auxano"
+     },
+     {
+      "level": "Fellowship",
+      "name": "Executives"
+     },
+     {
+      "level": "Fellowship",
+      "name": "Ever Increasing"
+     },
+     {
+      "level": "Fellowship",
+      "name": "Fire"
+     },
+     {
+      "level": "Fellowship",
+      "name": "Rhema"
+     },
+     {
+      "level": "Fellowship",
+      "name": "Strategic"
+     },
+     {
+      "level": "Fellowship",
+      "name": "Legal Outreach"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "level": "PFCC",
+  "name": "Children's Church"
+ }
+]

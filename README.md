@@ -1,0 +1,45 @@
+# Ministry Tracker
+
+Attendance, meeting reports, offerings and fees for The Airport City Church. The rules are in [docs/SYSTEM_DESIGN.md](docs/SYSTEM_DESIGN.md).
+
+## Run it on your computer
+
+Needs Node 22 and PostgreSQL 16.
+
+```bash
+npm install
+cp .env.example .env            # set DATABASE_URL
+npm run db:migrate
+npm run db:structure            # PFCCs, groups and fellowships from TACC web
+npm run user:create -- "Your Name" 0241234567 Admin
+npm run dev                     # http://localhost:3000
+npm run worker                  # second terminal: reminders, deadlines, fees
+```
+
+Without an mNotify key, texts (including sign-in codes) are written to `data/sms.log`.
+
+## Tests
+
+```bash
+npm run typecheck
+npm test            # rules, against TEST_DATABASE_URL (its name must contain "test")
+npm run build && npm run test:e2e   # a whole week in a browser, against E2E_DATABASE_URL (name must contain "e2e"), plus a second one ending in _fees
+```
+
+Both wipe their database first.
+
+## Put it on the droplet
+
+1. Install Docker, point the domain at the droplet, and allow only ports 22, 80 and 443.
+2. Copy this project to `/opt/ministrytracker` and create `.env` from `.env.example`. Set `DOMAIN`, `APP_URL=https://DOMAIN`, a long random `POSTGRES_PASSWORD` (letters and numbers only), mNotify and Spaces.
+3. `docker compose up -d --build`
+4. `docker compose exec web npx tsx scripts/import-structure.ts`
+5. `docker compose exec web npx tsx scripts/create-user.ts "Name" 0241234567 Admin`, then the same for `Pastor`. The first Pastor has to be made here: only someone who can waive fees can give that power in the app.
+6. Add `deploy/backup.sh` to cron, run it once, then run `deploy/restore-test.sh`.
+
+## How it fits together
+
+- `src/client`: the app on the phone. One static page; screens live after `#` so it opens with no signal. `store.ts` keeps drafts and unsent reports in IndexedDB.
+- `src/server/api.ts`: every endpoint, under `/api/v1`. `reports.ts` holds the rules for deadlines, fees and reviews.
+- `scripts/worker.ts`: runs every 20 seconds. Each step can safely run twice.
+- `db/migrations`: add a new numbered file; never edit one that has run on the droplet.

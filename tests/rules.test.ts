@@ -1,0 +1,307 @@
+import { randomUUID } from "node:crypto";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { sendReminders } from "@/server/jobs";
+import { pool, query, tx } from "@/server/db";
+import { closeDue, syncObligations } from "@/server/reports";
+import { checkPayment } from "@/server/moolre";
+import { moolreFee, reportText, toPesewas, ghanaPhone } from "@/shared/rules";
+import { client, expire, fresh, level, report, root, signIn, unit, user } from "./helpers";
+
+type U = Awaited<ReturnType<typeof unit>>;
+let admin: Awaited<ReturnType<typeof user>>, pastor: typeof admin, staff: typeof admin, external: typeof admin;
+let fel: U, cell: U, cell2: U, person: string, weekId: string;
+const iso = (h: number) => new Date(Date.now() + h * 3600e3).toISOString();
+const ob = async (unitId: string, kind: "service" | "meeting") => (await query(`SELECT * FROM obligations WHERE unit_id=$1 AND ${kind}_id IS NOT NULL ORDER BY due_at DESC LIMIT 1`, [unitId]))[0];
+const fees = (id: string) => query("SELECT kind, pesewas FROM ledger_entries WHERE obligation_id=$1 ORDER BY id", [id]);
+
+/** A published week around now, with one joint service and both meetings still open. */
+async function week() {
+  await query("TRUNCATE obligations, weeks, services, week_meetings, notifications CASCADE").catch(async () => { throw new Error("truncate"); });
+  const monday = new Date(Date.now() - ((new Date().getUTCDay() + 6) % 7) * 86400e3).toISOString().slice(0, 10);
+  weekId = (await admin.api("POST", "weeks", { name: "Week 1", startsOn: monday })).id;
+  await query("UPDATE week_meetings SET due_at = now() + interval '5 hours', reminders = ARRAY[now() + interval '1 hour'] WHERE week_id=$1", [weekId]);
+  await query("DELETE FROM services WHERE week_id=$1", [weekId]);
+  const [s] = await query("INSERT INTO services (week_id, type_id, name, starts_at, due_at, reminders) SELECT $1, id, 'Sunday service', now(), now() + interval '6 hours', ARRAY[now() + interval '1 hour'] FROM service_types WHERE weekday=0 RETURNING id", [weekId]);
+  await query("INSERT INTO service_units VALUES ($1,$2)", [s.id, await root()]);
+  await admin.api("PATCH", `weeks/${weekId}`, { publish: true });
+  return s.id as string;
+}
+
+beforeAll(async () => {
+  await fresh();
+  admin = await user("Ada Admin", "0240000001", "Admin");
+  pastor = await user("Pastor P", "0240000002", "Pastor");
+  staff = await user("Sam Staff", "0240000003", "Staff");
+  external = await user("Eve External", "0240000004", "External");
+  fel = await unit(admin.api, await root(), "Fellowship", "Empowered", { name: "Kojo Fel", phone: "0240000010" });
+  cell = await unit(fel.api, fel.id, "Cell", "Empowered Cell 2", { name: "Yaa Osei", phone: "0240000011" });
+  cell2 = await unit(fel.api, fel.id, "Cell", "Empowered Cell 3", { name: "Kofi Boat", phone: "0240000012" });
+  await query("UPDATE unit_accounts SET first_issued_at = now() - interval '2 days'");
+  person = (await cell.api("POST", "people", { unitId: cell.id, name: "Ama Mensah", phone: "024 111 2222" })).id;
+});
+afterAll(() => pool.end());
+
+describe("small rules", () => {
+  it("reads phones and money", () => {
+    expect(ghanaPhone("+233 24 123 4567")).toBe("0241234567");
+    expect(ghanaPhone("12345")).toBeNull();
+    expect(toPesewas("1,250.5")).toBe(125050);
+    expect(toPesewas("1.234")).toBeNull();
+    expect(moolreFee(10000)).toBe(200);
+  });
+  it("writes the WhatsApp report", () => {
+    expect(reportText({ title: "Sunday service", date: "2027-01-03T09:00:00Z", level: "Cell", unit: "Empowered Cell 2", leader: "Yaa Osei", members: 3, visitors: 0, firstTimers: 1 }))
+      .toBe("SUNDAY SERVICE ATTENDANCE\n3rd January\n\nCell: Empowered Cell 2\nCell leader: Yaa Osei\nNo. of members in service: 3\nNo. of visitors: 0\nNo. of first timers: 1\n\nTotal attendance: 4");
+  });
+});
+
+describe("who can do what", () => {
+  it("keeps a cell leader inside their cell", async () => {
+    expect((await cell.api("GET", `people?unit=${cell2.id}`)).status).toBe(403);
+    expect((await cell.api("GET", `overview?unit=${fel.id}`)).status).toBe(403);
+    expect((await cell.api("POST", "people", { unitId: cell2.id, name: "X", phone: "0241112223" })).status).toBe(403);
+    expect((await cell.api("PATCH", `people/${person}`, { unitId: cell2.id })).status).toBe(403);
+    expect((await cell.api("PATCH", `units/${cell.id}`, { name: "Mine" })).status).toBe(403);
+    expect((await cell.api("POST", `units/${cell.id}/leader`, { name: "X", phone: "0241112223", text: false })).status).toBe(403);
+    expect((await cell.api("POST", "weeks", { name: "W", startsOn: "2027-02-01" })).status).toBe(403);
+    expect((await client()("GET", "bundle")).status).toBe(401);
+  });
+  it("lets external accounts see totals but not contacts", async () => {
+    expect((await external.api("GET", "overview")).status).toBe(200);
+    expect((await external.api("GET", "people")).status).toBe(403);
+    expect(JSON.stringify(await external.api("GET", "units"))).not.toContain("0240000011");
+    expect((await external.api("POST", "weeks", { name: "W", startsOn: "2027-02-01" })).status).toBe(403);
+  });
+  it("stops admins giving themselves the power to waive", async () => {
+    const { roles, users } = await admin.api("GET", "accounts");
+    const pr = roles.find((r: { name: string }) => r.name === "Pastor"), ar = roles.find((r: { name: string }) => r.name === "Admin");
+    expect((await admin.api("PATCH", `accounts/roles/${ar.id}`, { name: "Admin", permissions: [...ar.permissions, "fees.waive"] })).status).toBe(403);
+    expect((await admin.api("POST", "accounts/roles", { name: "Sneaky", permissions: ["fees.waive"] })).status).toBe(403);
+    expect((await admin.api("POST", "accounts/users", { name: "Me", phone: "0249999999", roleId: pr.id })).status).toBe(403);
+    expect((await admin.api("PATCH", `accounts/users/${staff.id}`, { roleId: pr.id })).status).toBe(403);
+    // Taking over the Pastor's account by changing its phone is the same thing.
+    expect((await admin.api("PATCH", `accounts/users/${users.find((u: { name: string }) => u.name === "Pastor P").id}`, { phone: "0249999999" })).status).toBe(403);
+  });
+  it("refuses requests from other sites", async () => {
+    const { handle } = await import("@/server/api");
+    const r = await handle(new Request("http://localhost/api/v1/notifications/read", { method: "POST", headers: { host: "localhost", origin: "https://evil.example" } }), ["notifications", "read"], cell.token);
+    expect(r.status).toBe(403);
+  });
+  it("signs out the old leader when the leader changes", async () => {
+    const c = await unit(fel.api, fel.id, "Cell", "Changing Cell", { name: "Old Leader", phone: "0240000020" });
+    const r = await fel.api("POST", `units/${c.id}/leader`, { name: "New Leader", phone: "0240000021", text: false });
+    expect((await c.api("GET", "bundle")).status).toBe(401);
+    await expect(signIn(c.login.username, "password1", "0240000020")).rejects.toThrow("don't match");
+    const now = client(await signIn(r.login.username, r.login.password, "0240000021"));
+    expect((await now("GET", "bundle")).me).toMatchObject({ name: "New Leader", mustChange: true });
+    expect((await now("GET", "people")).status).toBe(403); // until they choose a password
+    await admin.api("PATCH", `units/${c.id}`, { archive: true });
+  });
+  it("opens every unit a person leads", async () => {
+    const g = await unit(admin.api, await root(), "Group", "Two Hats", { name: "Yaa Osei", phone: "0240000011" });
+    expect((await cell.api("GET", "bundle")).units.map((u: { name: string }) => u.name).sort()).toEqual(["Empowered Cell 2", "Two Hats"]);
+    await admin.api("PATCH", `units/${g.id}`, { archive: true });
+  });
+});
+
+describe("deadlines and fees", () => {
+  it("asks each unit for the right things, once", async () => {
+    await week();
+    await tx(syncObligations); await tx(syncObligations);
+    const rows = await query("SELECT u.name, count(service_id)::int s, count(meeting_id)::int m FROM obligations o JOIN units u ON u.id=o.unit_id GROUP BY 1 ORDER BY 1");
+    expect(rows).toEqual([{ name: "Empowered", s: 0, m: 1 }, { name: "Empowered Cell 2", s: 1, m: 1 }, { name: "Empowered Cell 3", s: 1, m: 1 }]);
+  });
+  it("charges GHS 100 once for a missed report, however often the job runs", async () => {
+    const o = await ob(cell.id, "service");
+    await expire(o.id);
+    await tx(closeDue); await tx(closeDue);
+    expect(await fees(o.id)).toEqual([{ kind: "charge", pesewas: 10000 }]);
+    expect((await query("SELECT status, leader_name FROM obligations WHERE id=$1", [o.id]))[0]).toEqual({ status: "missed", leader_name: "Yaa Osei" });
+  });
+  it("refuses a report after the deadline until it is reopened, then keeps the fee and the late mark", async () => {
+    const o = await ob(cell.id, "service");
+    const body = report({ marks: [{ personId: person, mark: "present" }] });
+    expect((await cell.api("POST", `reports/${o.id}/submit`, body)).status).toBe(409);
+    expect((await cell.api("POST", "reopen", { ids: [o.id], until: iso(2) })).status).toBe(403);
+    expect((await staff.api("POST", "reopen", { ids: [o.id], until: iso(2) })).reopened).toBe(1);
+    expect(await cell.api("POST", `reports/${o.id}/submit`, body)).toMatchObject({ status: 200, late: true });
+    expect(await fees(o.id)).toHaveLength(1);
+    // Only the Pastor waives, and it is still late afterwards.
+    expect((await admin.api("POST", "fees/waive", { obligationId: o.id, reason: "Was ill" })).status).toBe(403);
+    expect((await staff.api("POST", "fees/waive", { obligationId: o.id, reason: "Was ill" })).status).toBe(403);
+    expect((await pastor.api("POST", "fees/waive", { obligationId: o.id, reason: "Was ill" })).status).toBe(200);
+    expect((await pastor.api("POST", "fees/waive", { obligationId: o.id, reason: "Again" })).status).toBe(409);
+    expect((await query("SELECT late, status FROM obligations WHERE id=$1", [o.id]))[0]).toEqual({ late: true, status: "submitted" });
+    expect((await query("SELECT sum(pesewas)::int b FROM ledger_entries WHERE unit_id=$1", [cell.id]))[0].b).toBe(0);
+  });
+  it("sends a report finished on time but arriving late to review, and drops the fee if approved", async () => {
+    const o = await ob(cell2.id, "service");
+    await expire(o.id, 60);
+    await tx(closeDue);
+    expect(await fees(o.id)).toHaveLength(1);
+    const r = await cell2.api("POST", `reports/${o.id}/submit`, report({ finishedAt: new Date(Date.now() - 2 * 3600e3).toISOString() }));
+    expect(r.reviewNeeded ?? (await query("SELECT status FROM obligations WHERE id=$1", [o.id]))[0].status).toBe("review_late");
+    await staff.api("POST", `reviews/${o.id}`, { approve: true, note: "" });
+    expect((await fees(o.id)).map((f) => f.kind)).toEqual(["charge", "reversal"]);
+    expect((await query("SELECT status, late FROM obligations WHERE id=$1", [o.id]))[0]).toEqual({ status: "submitted", late: false });
+  });
+  it("holds “no meeting” for review and charges on rejection", async () => {
+    const o = await ob(cell2.id, "meeting");
+    expect((await cell2.api("POST", `reports/${o.id}/submit`, report({ noMeetingReason: "Everyone travelled" }))).status).toBe(200);
+    await expire(o.id); await tx(closeDue);
+    expect(await fees(o.id)).toHaveLength(0);
+    expect((await staff.api("POST", `reviews/${o.id}`, { approve: false, note: "" })).status).toBe(400);
+    await staff.api("POST", `reviews/${o.id}`, { approve: false, note: "You met last week" });
+    expect(await fees(o.id)).toEqual([{ kind: "charge", pesewas: 10000 }]);
+  });
+  it("does not charge automatically when the app was down before the deadline", async () => {
+    await week();
+    const o = await ob(cell.id, "service");
+    await expire(o.id);
+    await query("DELETE FROM heartbeats WHERE at > now() - interval '40 minutes'");
+    await tx(closeDue);
+    expect((await query("SELECT status FROM obligations WHERE id=$1", [o.id]))[0].status).toBe("review_outage");
+    expect(await fees(o.id)).toHaveLength(0);
+  });
+  it("does not charge a unit whose login came after the first reminder", async () => {
+    const o = await ob(cell2.id, "service");
+    await query("UPDATE unit_accounts SET first_issued_at = $2 WHERE unit_id=$1", [cell2.id, new Date(+o.first_reminder_at + 1000)]);
+    await expire(o.id); await tx(closeDue);
+    expect(await fees(o.id)).toHaveLength(0);
+    await query("UPDATE unit_accounts SET first_issued_at = now() - interval '2 days' WHERE unit_id=$1", [cell2.id]);
+  });
+  it("withdraws deadlines and fees when a service is cancelled", async () => {
+    const s = await week();
+    const o = await ob(cell.id, "service");
+    await expire(o.id); await tx(closeDue);
+    await staff.api("POST", `services/${s}/cancel`, {});
+    expect((await fees(o.id)).map((f) => f.pesewas)).toEqual([10000, -10000]);
+    expect((await ob(cell2.id, "service")).status).toBe("cancelled");
+  });
+  it("uses the rate in force when it was due", async () => {
+    const s = await week();
+    const [{ type_id }] = await query("SELECT type_id FROM services WHERE id=$1", [s]);
+    const o = await ob(cell.id, "service");
+    await expire(o.id, 5);
+    await admin.api("POST", "settings/rates", { serviceTypeId: type_id, pesewas: 5000 });
+    await tx(closeDue);
+    expect((await fees(o.id))[0].pesewas).toBe(10000);
+    const o2 = await ob(cell2.id, "service");
+    await query("UPDATE fee_rates SET effective_from = now() - interval '1 day' WHERE service_type_id=$1", [type_id]);
+    await expire(o2.id, 1); await tx(closeDue);
+    expect((await fees(o2.id))[0].pesewas).toBe(5000);
+    await expect(query("UPDATE ledger_entries SET pesewas=1")).rejects.toThrow("append-only");
+  });
+  it("splits services between units", async () => {
+    const s = await week();
+    await query("DELETE FROM service_units WHERE service_id=$1", [s]);
+    await query("INSERT INTO service_units VALUES ($1,$2)", [s, cell2.id]);
+    await tx(syncObligations);
+    expect((await ob(cell.id, "service")).status).toBe("cancelled");
+    expect((await ob(cell2.id, "service")).status).toBe("expected");
+  });
+  it("reminds only units that haven't sent, once", async () => {
+    await week();
+    await query("UPDATE weeks SET published_at = now() - interval '1 day'");
+    await query("UPDATE services SET reminders = ARRAY[now() - interval '1 minute']");
+    await cell.api("POST", `reports/${(await ob(cell.id, "service")).id}/submit`, report({ marks: [{ personId: person, mark: "absent" }] }));
+    await sendReminders(); await sendReminders();
+    expect(await query("SELECT unit_id, sms_phone FROM notifications WHERE dedupe_key LIKE 'rem:%'")).toEqual([{ unit_id: cell2.id, sms_phone: "0240000012" }]);
+  });
+});
+
+describe("sending reports", () => {
+  it("ignores a retry, and tells two editors apart", async () => {
+    await week();
+    const o = await ob(cell.id, "service");
+    const first = report({ marks: [{ personId: person, mark: "present" }], newPeople: [{ id: randomUUID(), name: "New Nana", phone: "0245550001", cellId: cell.id }], visitors: [{ id: randomUUID(), name: "Visiting Vera", phone: "0245550002" }] });
+    first.marks = [...first.marks, { personId: (first as never as { newPeople: { id: string }[] }).newPeople[0].id, mark: "first_timer" }] as never;
+    expect((await cell.api("POST", `reports/${o.id}/submit`, first)).version).toBe(1);
+    expect((await cell.api("POST", `reports/${o.id}/submit`, first)).version).toBe(1);
+    expect((await query("SELECT count(*)::int n FROM people WHERE name='New Nana'"))[0].n).toBe(1);
+    expect(await cell.api("POST", `reports/${o.id}/submit`, report())).toMatchObject({ status: 409, code: "conflict" });
+    const ov = await external.api("GET", "overview");
+    expect(ov.events.find((e: { service: boolean }) => e.service)).toMatchObject({ present: 1, first: 1, visitors: 1, submitted: 1, expected: 2 });
+  });
+  it("doesn't accept attendance for a service that hasn't begun", async () => {
+    const o = await ob(cell2.id, "service");
+    await query("UPDATE services SET starts_at = now() + interval '3 hours'");
+    expect(await cell2.api("POST", `reports/${o.id}/submit`, report())).toMatchObject({ status: 409, code: "early" });
+    await query("UPDATE services SET starts_at = now()");
+  });
+  it("refuses marks for someone else's members, and other units' reports", async () => {
+    const o = await ob(cell2.id, "service");
+    expect((await cell2.api("POST", `reports/${o.id}/submit`, report({ marks: [{ personId: person, mark: "present" }] }))).status).toBe(400);
+    expect((await cell.api("POST", `reports/${o.id}/submit`, report())).status).toBe(403);
+  });
+  it("has the fellowship leader report for every cell, with an offering the recipient confirms", async () => {
+    const o = await ob(fel.id, "meeting");
+    const base = { marks: [{ personId: person, mark: "present" }], offeringPesewas: 25050 };
+    expect((await fel.api("POST", `reports/${o.id}/submit`, report({ ...base, hasPhoto: true }))).error).toMatch(/who received/);
+    expect((await fel.api("POST", `reports/${o.id}/submit`, report({ ...base, recipientId: staff.id }))).error).toMatch(/photo/);
+    expect(await fel.api("POST", `reports/${o.id}/submit`, report({ ...base, recipientId: staff.id, hasPhoto: true }))).toMatchObject({ status: 200, photoNeeded: true });
+    expect((await query("SELECT cell_id FROM attendance_marks WHERE obligation_id=$1", [o.id]))[0].cell_id).toBe(cell.id);
+    expect((await admin.api("POST", `offerings/${o.id}`, { confirm: true, note: "" })).status).toBe(403);
+    expect((await staff.api("POST", `offerings/${o.id}`, { confirm: true, note: "" })).status).toBe(200);
+    // Changing the amount afterwards asks for confirmation again.
+    await fel.api("POST", `reports/${o.id}/submit`, report({ ...base, offeringPesewas: 30000, recipientId: staff.id, hasPhoto: true, baseVersion: 1 }));
+    expect((await query("SELECT offering_status FROM obligations WHERE id=$1", [o.id]))[0].offering_status).toBe("pending");
+  });
+  it("keeps old attendance with the old cell when someone moves", async () => {
+    await admin.api("PATCH", `people/${person}`, { unitId: cell2.id });
+    expect((await query("SELECT DISTINCT cell_id FROM attendance_marks WHERE person_id=$1", [person]))).toEqual([{ cell_id: cell.id }]);
+    await admin.api("PATCH", `people/${person}`, { unitId: cell.id });
+  });
+});
+
+describe("a report resent after the reply was lost", () => {
+  it("replaces the phone's own earlier copy without calling it a conflict", async () => {
+    await week();
+    const o = await ob(cell.id, "service");
+    const a = report({ marks: [{ personId: person, mark: "present" }] });
+    await cell.api("POST", `reports/${o.id}/submit`, a);
+    expect(await cell.api("POST", `reports/${o.id}/submit`, report({ marks: [{ personId: person, mark: "absent" }], replaces: [a.submissionId] }))).toMatchObject({ status: 200, version: 2 });
+  });
+});
+
+describe("sign-in", () => {
+  it("locks a code after five wrong tries", async () => {
+    const { startLogin, sendCode, verifyCode } = await import("@/server/auth");
+    const { codeFor } = await import("./helpers");
+    const s = await startLogin("0240000003", "password1", "x");
+    await sendCode(s.challenge, s.people[0].id);
+    const right = await codeFor("0240000003"), wrong = right === "000000" ? "000001" : "000000";
+    for (let i = 0; i < 5; i++) await expect(verifyCode(s.challenge, wrong)).rejects.toThrow();
+    await expect(verifyCode(s.challenge, right)).rejects.toThrow("expired");
+  });
+  it("slows down password guessing", async () => {
+    const { startLogin } = await import("@/server/auth");
+    for (let i = 0; i < 10; i++) await expect(startLogin("nobody", "x", "y")).rejects.toThrow("don't match");
+    await expect(startLogin("nobody", "x", "y")).rejects.toThrow("Too many");
+  });
+});
+
+describe("paying a fee by MoMo", () => {
+  it("credits once, only when Moolre's status says so", async () => {
+    Object.assign(process.env, { MOOLRE_USER: "u", MOOLRE_PUBKEY: "p", MOOLRE_ACCOUNT: "a" });
+    await week();
+    await expire((await ob(cell2.id, "service")).id); await tx(closeDue);
+    const [{ b: before }] = await query("SELECT sum(pesewas)::int b FROM ledger_entries WHERE unit_id=$1", [cell2.id]);
+    expect(before).toBeGreaterThan(0);
+    let state: unknown = { status: 1, code: "TP01", data: { txstatus: 0, amount: "50.00" } };
+    vi.stubGlobal("fetch", async () => Response.json(state));
+    const pay = (pesewas: number) => cell2.api("POST", "payments", { unitId: cell2.id, pesewas, phone: "0240000012", channel: "MTN" });
+    expect((await pay(before + 1)).status).toBe(400);
+    const p = await pay(5000);
+    expect(p.state).toBe("waiting");
+    expect((await pay(5000)).error).toMatch(/still being confirmed/);
+    expect(await checkPayment(p.id)).toBe("waiting");
+    state = { status: 1, data: { txstatus: 1, amount: "1.00" } };
+    expect(await checkPayment(p.id)).toBe("waiting"); // wrong amount is never credited
+    state = { status: 1, data: { txstatus: 1, amount: "50.00", transactionid: 9 } };
+    expect(await Promise.all([checkPayment(p.id), checkPayment(p.id)])).toEqual(["approved", "approved"]);
+    expect((await query("SELECT sum(pesewas)::int b FROM ledger_entries WHERE unit_id=$1", [cell2.id]))[0].b).toBe(before - 5000);
+    vi.unstubAllGlobals();
+    void level;
+  });
+});

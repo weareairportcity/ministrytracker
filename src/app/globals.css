@@ -1,0 +1,66 @@
+@import "tailwindcss";
+
+@theme {
+  --color-canvas: #f5f5f5;
+  --color-paper: #ffffff;
+  --color-surface: #fafafa;
+  --color-ink: #0a0a0a;
+  --color-ink-soft: #171717;
+  --color-muted: #666666;
+  --color-hairline: #e5e5e5;
+  --color-ember: #e7000b;
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --radius-control: 18px;
+  --radius-card: 24px;
+  --shadow-card: 0 0 0 1px rgba(23, 23, 23, 0.05), 0 1px 3px rgba(0, 0, 0, 0.1), 0 1px 2px -1px rgba(0, 0, 0, 0.1);
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@layer base {
+  html { background: var(--color-canvas); color: var(--color-ink); font-feature-settings: "ss01" on, "cv11" on; -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; }
+  body { font-size: 14px; line-height: 1.43; min-height: 100dvh; overscroll-behavior-y: none; }
+  h1 { font-size: 24px; line-height: 1.33; font-weight: 600; letter-spacing: -0.6px; text-wrap: balance; }
+  h2 { font-size: 16px; line-height: 1.5; font-weight: 600; letter-spacing: -0.2px; }
+  button, a, summary, select, label { touch-action: manipulation; }
+  button:not(:disabled), select, summary { cursor: pointer; }
+  ::selection { background: var(--color-ink); color: var(--color-paper); }
+  :focus-visible { outline: 2px solid var(--color-ink); outline-offset: 2px; }
+  input, select, textarea { caret-color: var(--color-ink); accent-color: var(--color-ink); }
+  dialog { color: inherit; }
+}
+
+@layer components {
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 16px; border-radius: var(--radius-control); font-weight: 500; white-space: nowrap; transition: transform 100ms ease-out, background-color 150ms ease-out; }
+  .btn:active:not(:disabled) { transform: scale(0.97); }
+  .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+  .btn-main { background: var(--color-ink); color: var(--color-surface); }
+  .btn-main:hover:not(:disabled) { background: #262626; }
+  .btn-soft { background: var(--color-canvas); }
+  .btn-soft:hover:not(:disabled) { background: #ebebeb; }
+  .btn-line { border: 1px solid var(--color-hairline); background: var(--color-paper); }
+  .btn-line:hover:not(:disabled) { background: var(--color-surface); }
+  .btn-danger { background: var(--color-canvas); color: var(--color-ember); }
+  .field { width: 100%; min-height: 44px; border-radius: var(--radius-control); background: var(--color-canvas); border: 1px solid transparent; padding: 8px 14px; font-size: 16px; transition: border-color 150ms ease-out, background-color 150ms ease-out; }
+  .field::placeholder { color: var(--color-muted); }
+  .field:focus { outline: 2px solid var(--color-ink); outline-offset: -1px; background: var(--color-paper); }
+  .field[aria-invalid="true"] { border-color: var(--color-ember); }
+  select.field { appearance: none; padding-right: 36px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23666' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 14px center; }
+  .card { background: var(--color-paper); border: 1px solid var(--color-hairline); border-radius: var(--radius-card); box-shadow: var(--shadow-card); }
+  .row { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 10px 20px; width: 100%; text-align: left; }
+  .rows > * + * { border-top: 1px solid var(--color-hairline); }
+  a.row, button.row { transition: background-color 150ms ease-out; }
+  a.row:hover, button.row:hover { background: var(--color-surface); }
+  .badge { display: inline-flex; align-items: center; gap: 4px; border-radius: var(--radius-control); padding: 2px 8px; font-size: 12px; line-height: 1.33; font-weight: 500; white-space: nowrap; }
+  .sheet { margin: auto auto 0; width: 100%; max-width: 100%; max-height: 92dvh; overflow-y: auto; overscroll-behavior: contain; background: var(--color-paper); border-radius: var(--radius-card) var(--radius-card) 0 0; padding: 20px 20px calc(20px + env(safe-area-inset-bottom)); }
+  .sheet::backdrop { background: rgba(10, 10, 10, 0.4); }
+  .sheet[open] { animation: rise 220ms var(--ease-out); }
+}
+@media (min-width: 768px) {
+  .btn { min-height: 40px; }
+  .field { font-size: 14px; min-height: 40px; }
+  .sheet { margin: auto; max-width: 480px; border-radius: var(--radius-card); padding-bottom: 20px; }
+}
+@keyframes rise { from { transform: translateY(24px); opacity: 0.6; } }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 1ms !important; transition-duration: 1ms !important; }
+}

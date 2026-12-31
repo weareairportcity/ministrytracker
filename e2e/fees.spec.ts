@@ -1,0 +1,78 @@
+import { expect, test, type Browser } from "@playwright/test";
+import { query } from "../src/server/db";
+import { tick } from "../src/server/jobs";
+import { root, signIn, unit, user } from "../tests/helpers";
+import { desk, phone, shot } from "./shot";
+
+const errors: string[] = [];
+async function open(b: Browser, o: object, token: string) {
+  const c = await b.newContext(o);
+  await c.addCookies([{ name: "mt_session", value: token, url: process.env.APP_URL! }]);
+  const p = await c.newPage();
+  p.on("pageerror", (e) => errors.push(e.message));
+  return p;
+}
+
+test("a missed report: fee, reopening, waiver, and the office screens", async ({ browser }) => {
+  const admin = await user("Ada Admin", "0240000101", "Admin");
+  await user("Pastor John", "0240000102", "Pastor");
+  const fel = await unit(admin.api, await root(), "Fellowship", "Test Fellowship", { name: "Kojo Antwi", phone: "0240000110" });
+  const cell = await unit(fel.api, fel.id, "Cell", "Test Cell", { name: "Yaa Osei", phone: "0240000111" });
+  const monday = new Date(Date.now() - ((new Date().getUTCDay() + 6) % 7) * 864e5).toISOString().slice(0, 10);
+  const { id: week } = await admin.api("POST", "weeks", { name: "Week 1", startsOn: monday });
+  await query("UPDATE week_meetings SET due_at = now() + interval '1 hour', reminders = '{}'");
+  await admin.api("PATCH", `weeks/${week}`, { publish: true });
+
+  // The login existed in time, the app was up, and the clock passes the deadline. The real job runs.
+  await query("UPDATE unit_accounts SET first_issued_at = now() - interval '3 days'");
+  await query("INSERT INTO heartbeats SELECT generate_series(date_trunc('minute', now()) - interval '4 hours', now(), interval '1 minute') ON CONFLICT DO NOTHING");
+  const [{ id: meeting }] = await query("UPDATE week_meetings SET due_at = now() - interval '1 minute' WHERE level_id = (SELECT id FROM levels WHERE name='Cell') RETURNING id");
+  await query("UPDATE obligations SET due_at = now() - interval '1 minute' WHERE meeting_id = $1", [meeting]);
+  await tick(async () => true);
+
+  const leader = await open(browser, phone, cell.token);
+  await leader.goto("/");
+  await expect(leader.getByText("GHS 100").first()).toBeVisible();
+  await shot(leader, "leader-home-fee");
+  await leader.goto("/#/fees");
+  await expect(leader.getByText("Cell meeting not submitted", { exact: false })).toBeVisible();
+  await shot(leader, "leader-fees");
+
+  const office = await open(browser, desk, await signIn("0240000101", "password1", "0240000101"));
+  await office.goto(`/#/event/${meeting}/`);
+  await office.getByRole("checkbox").first().check();
+  await shot(office, "admin-reopen");
+  await office.getByRole("button", { name: "Reopen 1" }).click();
+  await office.getByRole("dialog").getByRole("button", { name: "Reopen" }).click();
+  await expect(office.getByText("Reopened", { exact: true })).toBeVisible();
+  await office.goto(`/#/fees/${cell.id}`);
+  await expect(office.getByText("Every entry")).toBeVisible();
+  await expect(office.getByRole("button", { name: "Waive" })).toHaveCount(0);
+  await office.goto("/#/settings");
+  await expect(office.getByText("Standard fee").first()).toBeVisible();
+  await shot(office, "admin-settings");
+
+  const pastor = await open(browser, phone, await signIn("0240000102", "password1", "0240000102"));
+  await pastor.goto("/");
+  await expect(pastor.getByText("reports sent").first()).toBeVisible();
+  await shot(pastor, "pastor-overview");
+  await pastor.goto(`/#/fees/${cell.id}`);
+  await pastor.getByRole("button", { name: "Waive" }).click();
+  await pastor.getByLabel("Reason").fill("First week");
+  await pastor.getByRole("button", { name: "Waive fee" }).click();
+  await expect(pastor.getByText("Waived", { exact: true })).toBeVisible();
+  await shot(pastor, "pastor-waived");
+  for (const [path, title] of [["settings", "Settings"], ["accounts", "Accounts"], ["reviews", "Reviews"], ["history", "History"], ["more", "More"]]) {
+    await pastor.goto(`/#/${path}`);
+    await expect(pastor.getByRole("heading", { level: 1, name: title })).toBeVisible();
+    await expect(pastor.getByRole("status", { name: "Loading" })).toHaveCount(0);
+    await shot(pastor, `pastor-${path}`);
+  }
+
+  // The leader sees it reopened, and the one fee is still the only one.
+  await leader.goto("/"); await leader.reload();
+  await expect(leader.getByText("Reopened", { exact: true })).toBeVisible();
+  await shot(leader, "leader-reopened");
+  expect((await query("SELECT count(*)::int n FROM ledger_entries WHERE kind='charge'"))[0].n).toBe(1);
+  expect(errors).toEqual([]);
+});

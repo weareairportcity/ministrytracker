@@ -1,0 +1,195 @@
+import { readFileSync } from "node:fs";
+import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
+import pg from "pg";
+import sharp from "sharp";
+import { desk, phone, shot } from "./shot";
+
+const db = new pg.Pool({ connectionString: process.env.DATABASE_URL });
+const errors: string[] = [];
+const texts = (to: string) => readFileSync(process.env.SMS_LOG!, "utf8").trim().split("\n").map((l) => JSON.parse(l) as { phone: string; text: string }).filter((m) => m.phone === to);
+async function open(b: Browser, o: object) {
+  const c = await b.newContext(o);
+  const p = await c.newPage();
+  p.on("pageerror", (e) => errors.push(e.message));
+  return [c, p] as [BrowserContext, Page];
+}
+async function signIn(p: Page, user: string, pass: string, to: string, choose?: string, name?: string) {
+  await p.goto("/");
+  await p.getByLabel("Username").fill(user);
+  await p.getByLabel("Password").fill(pass);
+  if (name) await shot(p, `${name}-sign-in`);
+  await p.getByRole("button", { name: "Continue" }).click();
+  if (choose) { await p.getByRole("button", { name: choose }).click(); }
+  await expect(p.getByRole("heading", { name: "Enter your code" })).toBeVisible();
+  if (name) await shot(p, `${name}-code`);
+  await p.getByLabel("6-digit code").fill(texts(to).filter((t) => /sign-in code/.test(t.text)).pop()!.text.slice(0, 6));
+  await p.getByRole("button", { name: "Sign in" }).click();
+  await p.getByLabel("New password").fill("a-good-password");
+  await p.getByLabel("Type it again").fill("a-good-password");
+  await p.getByRole("button", { name: "Save password" }).click();
+  await expect(p.locator("nav:visible").first()).toBeVisible();
+}
+const login = (to: string) => { const t = texts(to).filter((m) => /Password:/.test(m.text)).pop()!.text; return { user: t.match(/Username: (\S+)/)![1], pass: t.match(/Password: (\S+)/)![1] }; };
+async function swipe(p: Page, dx: number, dy: number) {
+  const b = (await p.getByTestId("card").boundingBox())!;
+  const x = b.x + b.width / 2, y = b.y + b.height / 2;
+  await p.mouse.move(x, y); await p.mouse.down();
+  for (let i = 1; i <= 8; i++) await p.mouse.move(x + (dx * i) / 8, y + (dy * i) / 8);
+  await p.mouse.up();
+}
+const photo = () => sharp({ create: { width: 900, height: 700, channels: 3, background: "#8a8a8a" } }).jpeg().toBuffer();
+
+test("a church week, from setup to totals", async ({ browser }) => {
+  const pw = JSON.parse(readFileSync("test-results/logins.json", "utf8"));
+  const today = new Date().toISOString().slice(0, 10);
+
+  // The office sets up a cell's fellowship and publishes a week.
+  const [, admin] = await open(browser, desk);
+  await signIn(admin, "0240000001", pw.admin, "0240000001", undefined, "admin");
+  await shot(admin, "admin-empty-overview");
+  await admin.getByRole("link", { name: "Units" }).first().click();
+  for (const u of ["PFCC 1", "Pastor's Group", "Empowered"]) await admin.getByRole("link", { name: new RegExp(`^${u}`) }).click();
+  await expect(admin.getByRole("heading", { level: 1, name: "Empowered" })).toBeVisible();
+  await admin.getByRole("button", { name: "Add leader" }).click();
+  await admin.getByLabel("Name").fill("Kojo Antwi");
+  await admin.getByLabel("Phone number").fill("024 000 0010");
+  await admin.getByRole("button", { name: "Save" }).click();
+  await expect(admin.getByText("We texted this to them.")).toBeVisible();
+  await shot(admin, "admin-unit-login");
+  await admin.getByRole("button", { name: "Done" }).click();
+  await admin.goto("/#/weeks");
+  await admin.getByRole("button", { name: "New week" }).click();
+  await admin.getByRole("button", { name: "Create draft" }).click();
+  await admin.getByRole("link", { name: "Add service" }).click();
+  await admin.getByLabel("Name", { exact: true }).fill("Thanksgiving service");
+  await admin.getByLabel("Date").fill(today);
+  await admin.getByLabel("Starts").fill("00:00");
+  await admin.getByLabel("Venue").fill("Main Auditorium");
+  await admin.getByRole("button", { name: "Both" }).click();
+  await shot(admin, "admin-service");
+  await admin.getByRole("button", { name: "Save service" }).click();
+  await shot(admin, "admin-week-draft");
+  await admin.getByRole("button", { name: "Publish Week 1" }).click();
+  await expect(admin.getByRole("button", { name: /Publish/ })).toHaveCount(0);
+
+  // The fellowship leader creates a cell on a phone.
+  const [, fel] = await open(browser, phone);
+  const f = login("0240000010");
+  await signIn(fel, f.user, f.pass, "0240000010");
+  await fel.getByRole("link", { name: "Units" }).click();
+  await fel.getByRole("button", { name: "Add below" }).click();
+  await fel.getByLabel("Cell name").fill("Empowered Cell 2");
+  await fel.getByLabel("Leader's name").fill("Yaa Osei");
+  await fel.getByLabel("Leader's phone number").fill("0240000011");
+  await shot(fel, "leader-add-cell");
+  await fel.getByRole("button", { name: "Create cell" }).click();
+  await fel.getByRole("button", { name: "Done" }).click();
+
+  // The cell leader signs in, adds members and takes attendance.
+  const [ctx, cell] = await open(browser, phone);
+  const c = login("0240000011");
+  await signIn(cell, c.user, c.pass, "0240000011", undefined, "leader");
+  await shot(cell, "leader-home");
+  await cell.getByRole("link", { name: "Add members" }).click();
+  await cell.getByRole("link", { name: "Add member" }).click();
+  await shot(cell, "leader-add-member");
+  const names = ["Ama Mensah", "Kofi Boateng", "Esi Quaye", "Nana Akua Owusu-Ansah", "Kwame Asante"];
+  for (const [i, name] of names.entries()) {
+    await cell.getByLabel("Name").fill(name);
+    await cell.getByLabel("Phone number").fill(`02411100${10 + i}`);
+    await cell.getByRole("button", { name: i < names.length - 1 ? "Save and add another" : "Add member" }).click();
+    if (i < names.length - 1) await expect(cell.getByLabel("Name")).toHaveValue("");
+  }
+  await expect(cell.getByText("5 people")).toBeVisible();
+  await shot(cell, "leader-people");
+  await cell.goto("/#/");
+  await cell.getByRole("link", { name: "Take attendance" }).click();
+  await cell.getByRole("button", { name: "Continue" }).click();
+  await expect(cell.getByText("Not marked").first()).toBeVisible();
+  await shot(cell, "attendance-list-unmarked");
+
+  // Swipe: right, left, down for later, then undo. Half a swipe must do nothing.
+  await cell.getByRole("button", { name: "Swipe" }).click();
+  const card = cell.getByTestId("card");
+  await expect(card).toContainText("Ama Mensah");
+  await swipe(cell, 30, 0); await cell.waitForTimeout(300);
+  await expect(cell.getByText("0 of 5 marked")).toBeVisible();
+  const b = (await card.boundingBox())!;
+  await cell.mouse.move(b.x + 100, b.y + 100); await cell.mouse.down(); await cell.mouse.move(b.x + 170, b.y + 104, { steps: 5 });
+  await shot(cell, "attendance-swipe");
+  await cell.mouse.move(b.x + 340, b.y + 110, { steps: 4 }); await cell.mouse.up();
+  await expect(card).toContainText("Esi Quaye");
+  await swipe(cell, 0, 220);
+  await expect(card).toContainText("Kofi Boateng");
+  await swipe(cell, -260, 10);
+  await expect(card).toContainText("Kwame Asante");
+  await expect(cell.getByText("2 of 5 marked")).toBeVisible();
+  await cell.getByRole("button", { name: "Undo" }).click();
+  await expect(card).toContainText("Kofi Boateng");
+  await cell.getByRole("button", { name: "Absent", exact: true }).click();
+  await cell.keyboard.press("ArrowRight"); await cell.keyboard.press("ArrowRight"); await cell.keyboard.press("ArrowRight");
+  await expect(cell.getByText("Everyone is marked")).toBeVisible();
+  await shot(cell, "attendance-swipe-done");
+  await cell.getByRole("button", { name: "List" }).click();
+  await cell.getByRole("button", { name: "Add person" }).click();
+  await cell.getByRole("dialog").getByLabel("Name").fill("Abena First");
+  await cell.getByRole("dialog").getByLabel("Phone number").fill("0201234567");
+  await shot(cell, "attendance-add-person");
+  await cell.getByRole("button", { name: "Add first timer" }).click();
+  await shot(cell, "attendance-list");
+  await cell.getByRole("button", { name: "Continue" }).click();
+  await shot(cell, "attendance-review");
+
+  // No signal: it is kept, survives a full reload, then sends itself.
+  await cell.waitForFunction(() => navigator.serviceWorker.controller !== null);
+  await cell.waitForTimeout(1500);
+  await ctx.setOffline(true);
+  await cell.getByRole("button", { name: "Send report" }).click();
+  await expect(cell.getByText(/not sent yet. Open the app again/)).toBeVisible();
+  await shot(cell, "offline-saved");
+  await cell.reload();
+  await expect(cell.getByText("Saved on this phone", { exact: true })).toBeVisible();
+  expect((await db.query("SELECT count(*)::int n FROM obligations WHERE status='submitted'")).rows[0].n).toBe(0);
+  await ctx.setOffline(false);
+  await expect(cell.getByText("Received", { exact: true })).toBeVisible({ timeout: 30_000 });
+  await shot(cell, "report-received");
+  expect((await db.query("SELECT mark, count(*)::int n FROM attendance_marks GROUP BY 1 ORDER BY 1")).rows).toEqual([{ mark: "absent", n: 1 }, { mark: "first_timer", n: 1 }, { mark: "present", n: 4 }]);
+
+  // Changing it before the deadline starts from what was sent.
+  await cell.getByRole("link", { name: /Change before/ }).click();
+  await cell.getByRole("button", { name: "Kofi Boateng present" }).click();
+  await cell.getByRole("button", { name: "Continue" }).click();
+  await cell.getByRole("button", { name: "Send report" }).click();
+  await expect(cell.getByText("Received", { exact: true })).toBeVisible();
+  await expect.poll(async () => (await db.query("SELECT max(version)::int v FROM obligations")).rows[0].v).toBe(2);
+
+  // The fellowship meeting report: whole fellowship, offering, photo.
+  await fel.goto("/"); await fel.reload();
+  await fel.getByRole("link", { name: "Start meeting report" }).click();
+  await fel.getByRole("button", { name: "Mark all present" }).click();
+  await fel.getByRole("button", { name: "Continue" }).click();
+  await fel.getByRole("button", { name: "Continue" }).click();
+  await expect(fel.getByText("Add a photo of the meeting")).toBeVisible();
+  await fel.getByLabel("Offering (GHS)").fill("250.50");
+  await fel.getByLabel("Given to").selectOption({ label: "Ada Mensah" });
+  await fel.locator("input[type=file]").setInputFiles({ name: "m.jpg", mimeType: "image/jpeg", buffer: await photo() });
+  await expect(fel.getByAltText("Meeting photo")).toBeVisible();
+  await shot(fel, "meeting-details");
+  await fel.getByRole("button", { name: "Continue" }).click();
+  await fel.getByRole("button", { name: "Send report" }).click();
+  await expect(fel.getByText("Received", { exact: true })).toBeVisible();
+  await expect(fel.getByText("Pending")).toBeVisible();
+
+  // The office confirms the offering and sees the totals.
+  await admin.goto("/#/offerings"); await admin.reload();
+  await admin.getByRole("button", { name: /GHS 250.50/ }).click();
+  await shot(admin, "admin-confirm-offering");
+  await admin.getByRole("button", { name: "I received it" }).click();
+  await expect(admin.getByText("Confirmed", { exact: true }).first()).toBeVisible();
+  await admin.goto("/#/");
+  await expect(admin.getByText("Thanksgiving service")).toBeVisible();
+  await shot(admin, "admin-overview");
+
+  expect(errors).toEqual([]);
+  await db.end();
+});
