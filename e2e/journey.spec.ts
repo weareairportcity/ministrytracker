@@ -14,20 +14,41 @@ async function open(b: Browser, o: object) {
   p.on("console", (m) => { if (/Content Security Policy/i.test(m.text())) errors.push(m.text()); });
   return [c, p] as [BrowserContext, Page];
 }
-async function signIn(p: Page, user: string, pass: string, to: string, choose?: string, name?: string) {
-  await p.goto("/");
+/** The whole first sign-in: login, code, own password, how to mark, first person, IDs. */
+async function signIn(p: Page, user: string, pass: string, to: string, name?: string, o: { at?: string; first?: [string, string]; leader?: boolean } = {}) {
+  await p.goto(o.at ?? "/");
   await p.getByLabel("Username").fill(user);
   await p.getByLabel("Password").fill(pass);
   if (name) await shot(p, `${name}-sign-in`);
   await p.getByRole("button", { name: "Continue" }).click();
-  if (choose) { await p.getByRole("button", { name: choose }).click(); }
-  await expect(p.getByRole("heading", { name: "Enter your code" })).toBeVisible();
+  await expect(p.getByRole("heading", { name: "Enter the code" })).toBeVisible();
   if (name) await shot(p, `${name}-code`);
   await p.getByLabel("6-digit code").fill(texts(to).filter((t) => /sign-in code/.test(t.text)).pop()!.text.slice(0, 6));
   await p.getByRole("button", { name: "Sign in" }).click();
+  await expect(p.getByRole("heading", { name: /^Welcome/ })).toBeVisible();
+  if (name) await shot(p, `${name}-welcome`);
+  await p.getByRole("button", { name: "Get started" }).click();
   await p.getByLabel("New password").fill("a-good-password");
-  await p.getByLabel("Type it again").fill("a-good-password");
+  if (name) await shot(p, `${name}-password`);
   await p.getByRole("button", { name: "Save password" }).click();
+  if (o.leader) {
+    await expect(p.getByRole("heading", { name: "How will you mark people?" })).toBeVisible();
+    if (name) await shot(p, `${name}-way`);
+    await p.getByRole("button", { name: "Continue" }).click();
+  }
+  if (o.first) {
+    await p.getByLabel("Name").fill(o.first[0]);
+    await p.getByLabel("Phone number").fill(o.first[1]);
+    await p.getByRole("button", { name: "Add to my cell" }).click();
+    await expect(p.getByText(o.first[0])).toBeVisible();
+    if (name) await shot(p, `${name}-first-people`);
+    await p.getByRole("button", { name: "Continue" }).click();
+  }
+  await expect(p.getByRole("heading", { name: "You are all set" })).toBeVisible();
+  await expect(p.getByText(/^TACC[A-Z]*\d+/).first()).toBeVisible();
+  if (name) await shot(p, `${name}-ids`);
+  await p.getByRole("button", { name: o.at ? "Open the report" : "Go to Home" }).click();
+  if (o.at) return;
   await expect(p.locator("nav:visible").first()).toBeVisible();
 }
 const login = (to: string) => { const t = texts(to).filter((m) => /Password:/.test(m.text)).pop()!.text; return { user: t.match(/Username: (\S+)/)![1], pass: t.match(/Password: (\S+)/)![1] }; };
@@ -46,7 +67,7 @@ test("a church week, from setup to totals", async ({ browser }) => {
 
   // The office sets up a cell's fellowship and publishes a week.
   const [, admin] = await open(browser, desk);
-  await signIn(admin, "0240000001", pw.admin, "0240000001", undefined, "admin");
+  await signIn(admin, "0240000001", pw.admin, "0240000001", "admin");
   await shot(admin, "admin-empty-overview");
   await admin.getByRole("link", { name: "Units" }).first().click();
   for (const u of ["PFCC 1", "Pastor's Group", "Empowered"]) await admin.getByRole("link", { name: new RegExp(`^${u}`) }).click();
@@ -55,7 +76,7 @@ test("a church week, from setup to totals", async ({ browser }) => {
   await admin.getByLabel("Name").fill("Kojo Antwi");
   await admin.getByLabel("Phone number").fill("024 000 0010");
   await admin.getByRole("button", { name: "Save" }).click();
-  await expect(admin.getByText("We texted this to them.")).toBeVisible();
+  await expect(admin.getByText("We sent this by SMS.")).toBeVisible();
   await shot(admin, "admin-unit-login");
   await admin.getByRole("button", { name: "Done" }).click();
   await admin.goto("/#/weeks");
@@ -71,14 +92,17 @@ test("a church week, from setup to totals", async ({ browser }) => {
   await admin.getByRole("button", { name: "Save service" }).click();
   await shot(admin, "admin-week-draft");
   await admin.getByRole("button", { name: "Publish Week 1" }).click();
+  await shot(admin, "admin-publish");
+  await admin.getByRole("button", { name: "Publish now" }).click();
   await expect(admin.getByRole("button", { name: /Publish/ })).toHaveCount(0);
 
   // The fellowship leader creates a cell on a phone.
   const [, fel] = await open(browser, phone);
   const f = login("0240000010");
-  await signIn(fel, f.user, f.pass, "0240000010");
+  await signIn(fel, f.user, f.pass, "0240000010", undefined, { leader: true });
+  await fel.getByRole("link", { name: "More" }).click();
   await fel.getByRole("link", { name: "Units" }).click();
-  await fel.getByRole("button", { name: "Add below" }).click();
+  await fel.getByRole("button", { name: "Add cell" }).click();
   await fel.getByLabel("Cell name").fill("Empowered Cell 2");
   await fel.getByLabel("Leader's name").fill("Yaa Osei");
   await fel.getByLabel("Leader's phone number").fill("0240000011");
@@ -89,50 +113,57 @@ test("a church week, from setup to totals", async ({ browser }) => {
   // The cell leader signs in, adds members and takes attendance.
   const [ctx, cell] = await open(browser, phone);
   const c = login("0240000011");
-  await signIn(cell, c.user, c.pass, "0240000011", undefined, "leader");
+  // They come from the link in the reminder text, and land on that report once signed in.
+  const due = (await db.query("SELECT o.id FROM obligations o JOIN units u ON u.id=o.unit_id JOIN services s ON s.id=o.service_id WHERE u.name='Empowered Cell 2' AND s.name='Thanksgiving service'")).rows[0].id;
+  await signIn(cell, c.user, c.pass, "0240000011", "leader", { at: `/r/${due.slice(0, 8)}`, first: ["Ama Mensah", "0241110010"], leader: true });
+  await expect(cell.getByRole("heading", { name: "Who is here?" }).first()).toBeVisible();
+  await cell.goto("/#/");
   await shot(cell, "leader-home");
-  await cell.getByRole("link", { name: "Add members" }).click();
-  await cell.getByRole("link", { name: "Add member" }).click();
+  await cell.goto("/#/member/new");
   await shot(cell, "leader-add-member");
-  const names = ["Ama Mensah", "Kofi Boateng", "Esi Quaye", "Nana Akua Owusu-Ansah", "Kwame Asante"];
+  const names = ["Kofi Boateng", "Esi Quaye", "Nana Akua Owusu-Ansah", "Kwame Asante"];
   for (const [i, name] of names.entries()) {
     await cell.getByLabel("Name").fill(name);
-    await cell.getByLabel("Phone number").fill(`02411100${10 + i}`);
+    await cell.getByLabel("Phone number").fill(`02411100${11 + i}`);
     await cell.getByRole("button", { name: i < names.length - 1 ? "Save and add another" : "Add member" }).click();
     if (i < names.length - 1) await expect(cell.getByLabel("Name")).toHaveValue("");
   }
-  await expect(cell.getByText("5 people")).toBeVisible();
+  await expect(cell.getByText(/^5 people/)).toBeVisible();
   await shot(cell, "leader-people");
+  await cell.getByRole("link", { name: /Kofi Boateng/ }).click();
+  await expect(cell.getByText(/^TACC[A-Z]*\d+/).first()).toBeVisible();
+  await shot(cell, "leader-member");
   await cell.goto("/#/");
-  await cell.getByRole("link", { name: /5 members/ }).click();
+  await cell.getByRole("link", { name: /5 people with missing details/ }).click();
   await expect(cell.getByText("Needs residence, school or work, birthday, date joined")).toHaveCount(5);
   await shot(cell, "leader-to-complete");
   await cell.goto("/#/");
   await cell.getByRole("link", { name: "Take attendance" }).click();
-  await cell.getByRole("button", { name: "Continue" }).click();
-  await expect(cell.getByText("Not marked").first()).toBeVisible();
-  await shot(cell, "attendance-list-unmarked");
+  await expect(cell.getByText("5 will be absent")).toBeVisible();
+  await shot(cell, "attendance-list-empty");
 
-  // Swipe: right, left, down for later, then undo. Half a swipe must do nothing.
+  // Swipe: right, left, then undo. Half a swipe, or one downwards, must do nothing.
   await cell.getByRole("button", { name: "Swipe" }).click();
   const card = cell.getByTestId("card");
   await expect(card).toContainText("Ama Mensah");
+  await expect(cell.getByRole("button", { name: "Here", exact: true })).toBeInViewport({ ratio: 1 });
   await swipe(cell, 30, 0); await cell.waitForTimeout(300);
-  await expect(cell.getByText("0 of 5 marked")).toBeVisible();
+  await swipe(cell, 0, 220); await cell.waitForTimeout(300);
+  await expect(cell.getByText("Person 1 of 5")).toBeVisible();
   const b = (await card.boundingBox())!;
   await cell.mouse.move(b.x + 100, b.y + 100); await cell.mouse.down(); await cell.mouse.move(b.x + 170, b.y + 104, { steps: 5 });
   await shot(cell, "attendance-swipe");
   await cell.mouse.move(b.x + 340, b.y + 110, { steps: 4 }); await cell.mouse.up();
   await expect(card).toContainText("Esi Quaye");
-  await swipe(cell, 0, 220);
+  await cell.keyboard.press("ArrowRight");
   await expect(card).toContainText("Kofi Boateng");
   await swipe(cell, -260, 10);
   await expect(card).toContainText("Kwame Asante");
-  await expect(cell.getByText("2 of 5 marked")).toBeVisible();
+  await expect(cell.getByText("Person 4 of 5")).toBeVisible();
   await cell.getByRole("button", { name: "Undo" }).click();
   await expect(card).toContainText("Kofi Boateng");
   await cell.getByRole("button", { name: "Absent", exact: true }).click();
-  await cell.keyboard.press("ArrowRight"); await cell.keyboard.press("ArrowRight"); await cell.keyboard.press("ArrowRight");
+  await cell.keyboard.press("ArrowRight"); await cell.keyboard.press("ArrowRight");
   await expect(cell.getByText("Everyone is marked")).toBeVisible();
   await shot(cell, "attendance-swipe-done");
   await cell.getByRole("button", { name: "List" }).click();
@@ -150,40 +181,49 @@ test("a church week, from setup to totals", async ({ browser }) => {
   await cell.waitForTimeout(1500);
   await ctx.setOffline(true);
   await cell.getByRole("button", { name: "Send report" }).click();
-  await expect(cell.getByText(/not sent yet. Open the app again/)).toBeVisible();
+  await expect(cell.getByRole("heading", { name: "Saved on this phone" })).toBeVisible();
   await shot(cell, "offline-saved");
   await cell.reload();
-  await expect(cell.getByText("Saved on this phone", { exact: true })).toBeVisible();
+  await expect(cell.getByRole("heading", { name: "Saved on this phone" })).toBeVisible();
   expect((await db.query("SELECT count(*)::int n FROM obligations WHERE status='submitted'")).rows[0].n).toBe(0);
   await ctx.setOffline(false);
-  await expect(cell.getByText("Received", { exact: true })).toBeVisible({ timeout: 30_000 });
-  await shot(cell, "report-received");
+  await expect(cell.getByRole("heading", { name: "Report sent" })).toBeVisible({ timeout: 30_000 });
+  await shot(cell, "report-sent");
   expect((await db.query("SELECT mark, count(*)::int n FROM attendance_marks GROUP BY 1 ORDER BY 1")).rows).toEqual([{ mark: "absent", n: 1 }, { mark: "first_timer", n: 1 }, { mark: "present", n: 4 }]);
 
   // Changing it before the deadline starts from what was sent.
+  await cell.getByRole("link", { name: "Done" }).click();
+  await shot(cell, "leader-home-done");
+  await cell.goto(`/#/report/${due}/view`);
+  await shot(cell, "report-view");
   await cell.getByRole("link", { name: /Change before/ }).click();
-  await cell.getByRole("button", { name: "Kofi Boateng present" }).click();
+  await cell.getByRole("button", { name: "Kofi Boateng", pressed: false }).click();
   await cell.getByRole("button", { name: "Continue" }).click();
   await cell.getByRole("button", { name: "Send report" }).click();
-  await expect(cell.getByText("Received", { exact: true })).toBeVisible();
+  await expect(cell.getByRole("heading", { name: "Report sent" })).toBeVisible();
   await expect.poll(async () => (await db.query("SELECT max(version)::int v FROM obligations")).rows[0].v).toBe(2);
 
   // The fellowship meeting report: whole fellowship, offering, photo.
   await fel.goto("/"); await fel.reload();
   await fel.getByRole("link", { name: "Start meeting report" }).click();
-  await fel.getByRole("button", { name: "Mark all present" }).click();
+  await fel.getByRole("button", { name: "Everyone is here" }).click();
   await fel.getByRole("button", { name: "Continue" }).click();
-  await fel.getByRole("button", { name: "Continue" }).click();
-  await expect(fel.getByText("Add a photo of the meeting")).toBeVisible();
+  await fel.getByRole("link", { name: "Continue" }).click();
+  await fel.getByRole("button", { name: "Send report" }).click();
+  await expect(fel.getByText("Add a photo of the meeting.")).toBeVisible();
+  await shot(fel, "meeting-errors");
   await fel.getByLabel("Offering (GHS)").fill("250.50");
   await fel.getByLabel("Given to").selectOption({ label: "Ada Mensah" });
   await fel.locator("input[type=file]").setInputFiles({ name: "m.jpg", mimeType: "image/jpeg", buffer: await photo() });
   await expect(fel.getByAltText("Meeting photo")).toBeVisible();
   await shot(fel, "meeting-details");
-  await fel.getByRole("button", { name: "Continue" }).click();
   await fel.getByRole("button", { name: "Send report" }).click();
-  await expect(fel.getByText("Received", { exact: true })).toBeVisible();
+  await expect(fel.getByRole("heading", { name: "Report sent" })).toBeVisible();
+  await shot(fel, "meeting-sent");
+  const met = fel.url().match(/report\/([^/]+)/)![1];
+  await fel.goto(`/#/report/${met}/view`);
   await expect(fel.getByText("Pending")).toBeVisible();
+  expect(await fel.evaluate(() => Object.keys(localStorage).some((k) => k.startsWith("mt-given-")))).toBe(true);
 
   // The office confirms the offering and sees the totals.
   await admin.goto("/#/offerings"); await admin.reload();
@@ -192,8 +232,9 @@ test("a church week, from setup to totals", async ({ browser }) => {
   await admin.getByRole("button", { name: "I received it" }).click();
   await expect(admin.getByText("Confirmed", { exact: true }).first()).toBeVisible();
   await admin.goto("/#/");
-  await expect(admin.getByText("Thanksgiving service")).toBeVisible();
+  await expect(admin.getByText("Thanksgiving service").first()).toBeVisible();
   await shot(admin, "admin-overview");
+  for (const path of ["units", "people", "offerings"]) { await admin.goto(`/#/${path}`); await expect(admin.getByRole("status", { name: "Loading" })).toHaveCount(0); await shot(admin, `admin-${path}`); }
 
   expect(errors).toEqual([]);
   await db.end();

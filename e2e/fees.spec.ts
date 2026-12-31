@@ -38,6 +38,11 @@ test("a missed report: fee, reopening, waiver, and the office screens", async ({
   await leader.goto("/#/fees");
   await expect(leader.getByText("Cell meeting not submitted", { exact: false })).toBeVisible();
   await shot(leader, "leader-fees");
+  const [{ id: missed }] = await query("SELECT id FROM obligations WHERE meeting_id=$1", [meeting]);
+  await leader.goto(`/#/report/${missed}`);
+  await leader.getByRole("button", { name: "Ask to reopen" }).click();
+  await expect(leader.getByText("We asked the office.", { exact: false })).toBeVisible();
+  await shot(leader, "leader-late");
 
   const office = await open(browser, desk, await signIn("0240000101", "password1", "0240000101"));
   await office.goto(`/#/event/${meeting}/`);
@@ -45,9 +50,9 @@ test("a missed report: fee, reopening, waiver, and the office screens", async ({
   await shot(office, "admin-reopen");
   await office.getByRole("button", { name: "Reopen 1" }).click();
   await office.getByRole("dialog").getByRole("button", { name: "Reopen" }).click();
-  await expect(office.getByText("Reopened", { exact: true })).toBeVisible();
+  await expect(office.getByText("Reopened", { exact: true }).first()).toBeVisible();
   await office.goto(`/#/fees/${cell.id}`);
-  await expect(office.getByText("Every entry")).toBeVisible();
+  await expect(office.getByRole("heading", { name: "History" })).toBeVisible();
   await expect(office.getByRole("button", { name: "Waive" })).toHaveCount(0);
   await office.goto("/#/settings");
   await expect(office.getByText("Standard fee").first()).toBeVisible();
@@ -55,7 +60,7 @@ test("a missed report: fee, reopening, waiver, and the office screens", async ({
 
   const pastor = await open(browser, phone, await signIn("0240000102", "password1", "0240000102"));
   await pastor.goto("/");
-  await expect(pastor.getByText("reports sent").first()).toBeVisible();
+  await expect(pastor.getByText("Reports in").first()).toBeVisible();
   await shot(pastor, "pastor-overview");
   await pastor.goto(`/#/fees/${cell.id}`);
   await pastor.getByRole("button", { name: "Waive" }).click();
@@ -81,8 +86,10 @@ test("a missed report: fee, reopening, waiver, and the office screens", async ({
   expect(await kept()).toBe(true);
   await admin.api("POST", `units/${cell.id}/login`, { text: false });
   await leader.reload();
-  await expect(leader.getByLabel("Password", { exact: true })).toBeVisible();
+  await expect(leader.getByRole("heading", { name: "Please sign in again" })).toBeVisible();
   expect(await kept()).toBe(false);
   await shot(leader, "leader-signed-out");
+  await leader.getByRole("button", { name: "Sign in" }).click();
+  await expect(leader.getByLabel("Password", { exact: true })).toBeVisible();
   expect(errors).toEqual([]);
 });
