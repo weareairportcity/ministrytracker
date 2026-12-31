@@ -1,7 +1,7 @@
 import { cookies } from "next/headers";
 import { z } from "zod";
 import { verifyCode } from "@/server/auth";
-import { handle } from "@/server/api";
+import { handle, readJson, sameSite } from "@/server/api";
 import { Oops } from "@/server/db";
 
 const COOKIE = "mt_session";
@@ -12,9 +12,10 @@ async function run(req: Request, { params }: Params) {
   const jar = await cookies();
   // Signing in is the one call that sets a cookie.
   if (req.method === "POST" && path.join("/") === "auth/verify") {
-    const b = z.object({ challenge: z.uuid(), code: z.string().max(12) }).safeParse(await req.json().catch(() => null));
-    if (!b.success) return Response.json({ error: "Enter the 6-digit code." }, { status: 400 });
     try {
+      sameSite(req);
+      const b = z.object({ challenge: z.uuid(), code: z.string().max(12) }).safeParse(await readJson(req));
+      if (!b.success) return Response.json({ error: "Enter the 6-digit code." }, { status: 400 });
       jar.set(COOKIE, await verifyCode(b.data.challenge, b.data.code), { httpOnly: true, sameSite: "lax", secure: (process.env.APP_URL ?? "").startsWith("https"), path: "/", maxAge: 90 * 86_400 });
       return Response.json({ ok: true });
     } catch (e) {

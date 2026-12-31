@@ -2,6 +2,7 @@
 # Nightly database backup. Cron: 0 2 * * * /opt/ministrytracker/deploy/backup.sh
 # Copies to Spaces when rclone has a remote called "spaces" and BACKUP_BUCKET is set.
 set -euo pipefail
+umask 077 # backups hold everyone's names and numbers
 cd "$(dirname "$0")/.."
 mkdir -p backups
 file="backups/ministry-$(date -u +%Y%m%d-%H%M).dump"

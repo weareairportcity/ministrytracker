@@ -55,7 +55,11 @@ export async function api<T = Record<string, unknown>>(method: string, path: str
   if (data === null) throw new ApiError(0, "The church server can't be reached right now.");
   if (!state.online) set({ online: true });
   if (!res.ok) {
-    if (res.status === 401 && data.code === "signed_out" && state.phase === "in") set({ phase: "out" });
+    if (res.status === 401 && data.code === "signed_out" && state.phase === "in") {
+      // Someone who no longer leads here shouldn't keep the names and numbers. Unsent reports and drafts stay for signing in again.
+      void del("kv", "bundle").catch(() => {});
+      set({ phase: "out", bundle: null });
+    }
     throw new ApiError(res.status, data.error ?? "Something went wrong.", data.code, data.fields);
   }
   return data as T;
@@ -125,7 +129,7 @@ export async function flush() {
       // Read from storage, not memory: another tab may have sent some already.
       const all = await idb<Outgoing[]>("outbox", "readonly", (s) => s.getAll());
       set({ outbox: all });
-      for (const o of all.filter((o) => o.owner === state.bundle!.me.id && !o.problem)) {
+      for (const o of all.filter((o) => o.owner === state.bundle?.me.id && !o.problem)) {
         const update = async (p: Partial<Outgoing>) => { const next = { ...state.outbox.find((x) => x.submissionId === o.submissionId)!, ...p }; if (!next.submissionId) return; await put("outbox", o.submissionId, next); set({ outbox: state.outbox.map((x) => (x.submissionId === o.submissionId ? next : x)) }); };
         try {
           if (!o.sent) { await api("POST", `reports/${o.reportId}/submit`, o.body); any = true; if (o.photo) await update({ sent: true }); }

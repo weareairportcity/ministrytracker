@@ -139,7 +139,7 @@ An admin publishes a **week** before leaders can report. A week has a name ("Wee
 
 **So a forgotten week does not stop everyone:** the next week is drafted automatically from the last one, and admins are reminded until it is published.
 
-Cancelling a service cancels its deadlines and any unpaid fees it caused. Changing its time moves its deadlines.
+Cancelling a service cancels its deadlines and any fees it caused. Once fees have been charged, only someone who can waive fees can cancel it. Changing its time moves its deadlines.
 
 ## 6. What leaders submit
 

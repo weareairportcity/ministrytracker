@@ -31,7 +31,7 @@ Both wipe their database first.
 ## Put it on the droplet
 
 1. Install Docker, point the domain at the droplet, and allow only ports 22, 80 and 443.
-2. Copy this project to `/opt/ministrytracker` and create `.env` from `.env.example`. Set `DOMAIN`, `APP_URL=https://DOMAIN`, a long random `POSTGRES_PASSWORD` (letters and numbers only), mNotify and Spaces.
+2. Copy this project to `/opt/ministrytracker` and create `.env` from `.env.example`. Run `chmod 600 .env`. Set `DOMAIN`, a long random `POSTGRES_PASSWORD` (letters and numbers only), mNotify and Spaces. Keep the Spaces bucket private.
 3. `docker compose up -d --build`
 4. `docker compose exec web npx tsx scripts/import-structure.ts`
 5. `docker compose exec web npx tsx scripts/create-user.ts "Name" 0241234567 Admin`, then the same for `Pastor`. The first Pastor has to be made here: only someone who can waive fees can give that power in the app.

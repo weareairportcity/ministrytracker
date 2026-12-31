@@ -10,6 +10,7 @@ async function open(b: Browser, o: object, token: string) {
   await c.addCookies([{ name: "mt_session", value: token, url: process.env.APP_URL! }]);
   const p = await c.newPage();
   p.on("pageerror", (e) => errors.push(e.message));
+  p.on("console", (m) => { if (/Content Security Policy/i.test(m.text())) errors.push(m.text()); });
   return p;
 }
 
@@ -74,5 +75,14 @@ test("a missed report: fee, reopening, waiver, and the office screens", async ({
   await expect(leader.getByText("Reopened", { exact: true })).toBeVisible();
   await shot(leader, "leader-reopened");
   expect((await query("SELECT count(*)::int n FROM ledger_entries WHERE kind='charge'"))[0].n).toBe(1);
+
+  // A lost phone: resetting the login signs it out and takes the church's names and numbers off it.
+  const kept = () => leader.evaluate(() => new Promise<boolean>((ok) => { const r = indexedDB.open("ministry", 1); r.onsuccess = () => { const g = r.result.transaction("kv").objectStore("kv").get("bundle"); g.onsuccess = () => { r.result.close(); ok(g.result !== undefined); }; }; }));
+  expect(await kept()).toBe(true);
+  await admin.api("POST", `units/${cell.id}/login`, { text: false });
+  await leader.reload();
+  await expect(leader.getByLabel("Password", { exact: true })).toBeVisible();
+  expect(await kept()).toBe(false);
+  await shot(leader, "leader-signed-out");
   expect(errors).toEqual([]);
 });

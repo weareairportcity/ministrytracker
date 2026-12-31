@@ -32,11 +32,18 @@ export type Ctx = {
   tokenHash: string;
 };
 
-/** Counts tries under a key; refuses past the limit. Runs outside any transaction so refusals still count. */
-async function limit(key: string, max: number, minutes: number) {
-  const [{ n }] = await query("SELECT count(*)::int n FROM rate_hits WHERE key = $1 AND at > now() - make_interval(mins => $2)", [key, minutes]);
-  if (n >= max) throw new Oops(429, "Too many tries. Wait a few minutes and try again.");
-  await query("INSERT INTO rate_hits (key) VALUES ($1)", [key]);
+/**
+ * Counts a try under a key; refuses past the limit. In its own transaction, so it still counts if the
+ * caller fails, and locked, so tries sent together can't slip past. Returns a way to take the try back.
+ */
+export async function limit(key: string, max: number, minutes: number) {
+  const at = await tx(async (q) => {
+    await q("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [key]);
+    const [{ n }] = await q("SELECT count(*)::int n FROM rate_hits WHERE key = $1 AND at > now() - make_interval(mins => $2)", [key, minutes]);
+    if (n >= max) throw new Oops(429, "Too many tries. Wait a few minutes and try again.");
+    return (await q("INSERT INTO rate_hits (key, at) VALUES ($1, clock_timestamp()) RETURNING at::text", [key]))[0].at as string;
+  });
+  return () => query("DELETE FROM rate_hits WHERE key = $1 AND at = $2::timestamptz", [key, at]);
 }
 
 const mask = (p: string) => `${p.slice(0, 3)} ••• ••${p.slice(-2)}`;
@@ -45,13 +52,15 @@ let dummy: Promise<string> | undefined;
 /** Step 1: username (or phone, for staff) and password. Returns who a code can go to. */
 export async function startLogin(username: string, password: string, ip: string) {
   const name = username.trim().toLowerCase();
-  await limit(`ip:${ip}`, 60, 15);
-  await limit(`login:${name}`, 10, 15);
+  // Only wrong passwords count: a whole congregation may share one connection. The tight limit is per
+  // connection, so a stranger guessing at a cell's login can't keep its leader out.
+  const undo = [await limit(`ip:${ip}`, 60, 15), await limit(`login:${name}:${ip}`, 10, 15), await limit(`login:${name}`, 100, 15)];
   const phone = ghanaPhone(name);
   const [user] = phone ? await query("SELECT id, name, phone, password_hash FROM users WHERE phone = $1 AND active", [phone]) : [];
   const [unit] = user ? [] : await query("SELECT a.unit_id, a.password_hash FROM unit_accounts a JOIN units u ON u.id = a.unit_id WHERE a.username = $1 AND u.archived_at IS NULL", [name]);
   const ok = await checkPassword(password, (user ?? unit)?.password_hash ?? (await (dummy ??= hashPassword("no such account"))));
   if (!ok || !(user ?? unit)) throw new Oops(401, "That username and password don't match.");
+  for (const u of undo) await u();
   const [c] = await query("INSERT INTO login_challenges (user_id, unit_id) VALUES ($1,$2) RETURNING id", [user?.id ?? null, unit?.unit_id ?? null]);
   const people = user
     ? [{ id: user.id, name: user.name, role: "", phone: mask(user.phone) }]
@@ -71,7 +80,8 @@ export async function sendCode(challenge: string, personId: string) {
   if (c.sends >= 3) throw new Oops(429, "Three codes were already sent. Start again in a few minutes.");
   await limit(`code:${p.phone}`, 6, 60);
   const code = String(randomInt(1_000_000)).padStart(6, "0");
-  await query("UPDATE login_challenges SET code_hash = $2, term_id = $3, sends = sends + 1, attempts = 0, code_expires_at = now() + interval '10 minutes' WHERE id = $1", [challenge, sha(challenge + code), c.user_id ? null : personId]);
+  const [took] = await query("UPDATE login_challenges SET code_hash = $2, term_id = $3, sends = sends + 1, attempts = 0, code_expires_at = now() + interval '10 minutes' WHERE id = $1 AND sends < 3 AND used_at IS NULL RETURNING id", [challenge, sha(challenge + code), c.user_id ? null : personId]);
+  if (!took) throw new Oops(429, "Three codes were already sent. Start again in a few minutes.");
   try {
     await sendSms(p.phone, `${code} is your Ministry Tracker sign-in code. It works for 10 minutes. Don't share it with anyone.`);
   } catch (e) {
@@ -116,8 +126,11 @@ export async function readSession(token: string | undefined): Promise<Ctx | null
 export async function changePassword(ctx: Ctx, password: string) {
   if (password.length < 8) throw new Oops(400, "Use at least 8 characters.");
   const hash = await hashPassword(password);
-  if (ctx.kind === "user") await query("UPDATE users SET password_hash = $2, must_change = false WHERE id = $1", [ctx.id, hash]);
-  else await query("UPDATE unit_accounts SET password_hash = $2, must_change = false WHERE unit_id = (SELECT unit_id FROM leadership_terms WHERE id = $1)", [ctx.id, hash]);
+  if (ctx.kind === "user") {
+    await query("UPDATE users SET password_hash = $2, must_change = false WHERE id = $1", [ctx.id, hash]);
+    await query("DELETE FROM sessions WHERE user_id = $1 AND token_hash <> $2", [ctx.id, ctx.tokenHash]);
+  } else // Leader and assistants share this password, so the others stay signed in. Resetting the login signs everyone out.
+    await query("UPDATE unit_accounts SET password_hash = $2, must_change = false WHERE unit_id = (SELECT unit_id FROM leadership_terms WHERE id = $1)", [ctx.id, hash]);
 }
 
 // Who can see and change what -------------------------------------------------
@@ -125,6 +138,8 @@ export async function changePassword(ctx: Ctx, password: string) {
 export function need(ctx: Ctx, p: Permission) {
   if (!ctx.perms.has(p)) throw new Oops(403, "Your account can't do that.");
 }
+/** Whether this account may see the unit. */
+export const canView = async (q: Q, ctx: Ctx, unitId: string) => ctx.perms.has("view.all") || below(q, ctx, unitId, false);
 /** True if the unit is one this leader leads, or below one. */
 async function below(q: Q, ctx: Ctx, unitId: string, strict: boolean) {
   if (!ctx.units.length) return false;
@@ -135,7 +150,7 @@ async function below(q: Q, ctx: Ctx, unitId: string, strict: boolean) {
   return Boolean(up?.hit);
 }
 export async function needView(q: Q, ctx: Ctx, unitId: string) {
-  if (ctx.perms.has("view.all") || (await below(q, ctx, unitId, false))) return;
+  if (await canView(q, ctx, unitId)) return;
   throw new Oops(403, "That is outside the part of the church you look after.");
 }
 /** Managing a unit itself needs someone above it; `own` lets its own leader through too. */

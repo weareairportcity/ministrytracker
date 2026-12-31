@@ -4,6 +4,7 @@ node_modules
 .env
 .env.*
 data
+backups
 test-results
 e2e
 tests

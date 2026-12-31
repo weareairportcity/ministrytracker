@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { remindDetails, sendReminders } from "@/server/jobs";
 import { pool, query, tx } from "@/server/db";
 import { closeDue, syncObligations } from "@/server/reports";
+import { sendCode, startLogin } from "@/server/auth";
 import { checkPayment } from "@/server/moolre";
 import { moolreFee, reportText, toPesewas, ghanaPhone } from "@/shared/rules";
 import { client, expire, fresh, level, report, root, signIn, unit, user } from "./helpers";
@@ -174,9 +175,17 @@ describe("deadlines and fees", () => {
     const s = await week();
     const o = await ob(cell.id, "service");
     await expire(o.id); await tx(closeDue);
-    await staff.api("POST", `services/${s}/cancel`, {});
+    // Fees exist now, so cancelling would waive them: the Pastor's alone. A refusal changes nothing.
+    for (const who of [staff, admin]) expect((await who.api("POST", `services/${s}/cancel`, {})).status).toBe(403);
+    expect((await fees(o.id)).map((f) => f.pesewas)).toEqual([10000]);
+    expect((await ob(cell2.id, "service")).status).toBe("expected");
+    expect((await pastor.api("POST", `services/${s}/cancel`, {})).status).toBe(200);
     expect((await fees(o.id)).map((f) => f.pesewas)).toEqual([10000, -10000]);
     expect((await ob(cell2.id, "service")).status).toBe("cancelled");
+  });
+  it("lets staff cancel a service nobody has been charged for", async () => {
+    expect((await staff.api("POST", `services/${await week()}/cancel`, {})).status).toBe(200);
+    expect((await ob(cell.id, "service")).status).toBe("cancelled");
   });
   it("uses the rate in force when it was due", async () => {
     const s = await week();
@@ -326,5 +335,56 @@ describe("paying a fee by MoMo", () => {
     expect((await query("SELECT sum(pesewas)::int b FROM ledger_entries WHERE unit_id=$1", [cell2.id]))[0].b).toBe(before - 5000);
     vi.unstubAllGlobals();
     void level;
+  });
+});
+
+describe("security", () => {
+  it("doesn't reveal who has a number outside the leader's own part of the church", async () => {
+    const out = await cell2.api("POST", "people", { unitId: cell2.id, name: "Probe", phone: "0241112222" });
+    expect(out.status).toBe(409);
+    expect(out.code).toBe("same_phone");
+    expect(out.error).not.toContain("Ama Mensah");
+    expect((await cell.api("POST", "people", { unitId: cell.id, name: "Probe", phone: "0241112222" })).error).toContain("Ama Mensah");
+  });
+  it("signs out a lost phone when the login is reset, through every unit it leads", async () => {
+    const who = { name: "Lost Phone", phone: "0240000050" };
+    const a = await unit(fel.api, fel.id, "Cell", "Lost A", who), b = await unit(fel.api, fel.id, "Cell", "Lost B", who);
+    expect((await fel.api("POST", `units/${a.id}/login`, { text: false })).status).toBe(200);
+    expect((await a.api("GET", "bundle")).status).toBe(401);
+    expect((await b.api("GET", "bundle")).status).toBe(401);
+    expect((await fel.api("GET", "bundle")).status).toBe(200);
+  });
+  it("ends a staff member's other sessions when they change their password", async () => {
+    const u = await user("Two Phones", "0240000051", "Staff");
+    const other = client(await signIn("0240000051", "password1", "0240000051"));
+    expect((await other("POST", "auth/password", { password: "password2" })).status).toBe(200);
+    expect((await other("GET", "bundle")).status).toBe(200);
+    expect((await u.api("GET", "bundle")).status).toBe(401);
+  });
+  it("holds the guessing limit when tries arrive together, without locking out the real leader", async () => {
+    const tries = await Promise.allSettled(Array.from({ length: 25 }, () => startLogin(cell.login.username, "wrong", "attacker")));
+    expect(tries.filter((t) => t.status === "rejected" && t.reason.status === 401).length).toBe(10);
+    await expect(startLogin(cell.login.username, "password1", "leader's phone")).resolves.toBeTruthy();
+  });
+  it("lets a whole congregation sign in from one connection", async () => {
+    for (let i = 0; i < 65; i++) await startLogin(cell.login.username, "password1", "church wifi");
+  }, 30_000);
+  it("sends at most three codes for one sign-in, even when asked at once", async () => {
+    const s = await startLogin(cell2.login.username, "password1", "x");
+    const sent = await Promise.allSettled(Array.from({ length: 6 }, () => sendCode(s.challenge, s.people[0].id)));
+    expect(sent.filter((r) => r.status === "fulfilled").length).toBe(3);
+    await query("DELETE FROM rate_hits WHERE key LIKE 'code:%'");
+  });
+  it("won't text one number over and over", async () => {
+    const texted = [];
+    for (let i = 0; i < 7; i++) texted.push((await fel.api("POST", "units", { parentId: fel.id, levelId: await level("Cell"), name: `Spam ${i}`, leader: { name: "Target", phone: "0240000052" }, text: true })).texted);
+    expect(texted).toEqual([true, true, true, true, true, false, false]);
+  });
+  it("refuses oversized requests and malformed ids or origins cleanly", async () => {
+    expect((await client()("POST", "auth/start", { username: "x", password: "y".repeat(3_000_000) })).status).toBe(413);
+    expect((await admin.api("GET", "people?unit=nonsense")).status).toBe(400);
+    const { handle } = await import("@/server/api");
+    const r = await handle(new Request("http://localhost/api/v1/notifications/read", { method: "POST", headers: { host: "localhost", origin: "null" } }), ["notifications", "read"], cell.token);
+    expect(r.status).toBe(403);
   });
 });

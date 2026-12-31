@@ -11,6 +11,7 @@ async function open(b: Browser, o: object) {
   const c = await b.newContext(o);
   const p = await c.newPage();
   p.on("pageerror", (e) => errors.push(e.message));
+  p.on("console", (m) => { if (/Content Security Policy/i.test(m.text())) errors.push(m.text()); });
   return [c, p] as [BrowserContext, Page];
 }
 async function signIn(p: Page, user: string, pass: string, to: string, choose?: string, name?: string) {

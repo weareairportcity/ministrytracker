@@ -6,6 +6,7 @@ x-app: &app
   environment: &env
     DATABASE_URL: postgres://ministry:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/ministry
     PHOTO_DIR: /app/data/photos
+    APP_URL: https://${DOMAIN:?set DOMAIN in .env} # https here is what marks the sign-in cookie secure
   volumes: [photos:/app/data]
   restart: unless-stopped
   logging: { driver: json-file, options: { max-size: 10m, max-file: "5" } }

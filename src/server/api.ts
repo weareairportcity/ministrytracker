@@ -190,6 +190,8 @@ async function issueLogin(q: Q, unitId: string, sms: boolean) {
 /** Texts login details straight away, never storing the password in the outbox. */
 async function textLogin(l: { username: string; password: string; phone: string | null; unit: string }) {
   if (!l.phone) return false;
+  // Leaders choose this number, so it can't be used to pester somebody.
+  if (!(await auth.limit(`logintext:${l.phone}`, 5, 60).catch(() => null))) return false;
   const { sendSms } = await import("./sms");
   return sendSms(l.phone, `Your ${l.unit} login for Ministry Tracker\nUsername: ${l.username}\nPassword: ${l.password}\n${process.env.APP_URL ?? ""}`).then(() => true, (e) => { console.error("login text", e.message); return false; });
 }
@@ -250,6 +252,8 @@ add("POST", "units/:id/login", z.object({ text: z.boolean() }), async ({ ctx, p,
   const login = await tx(async (q) => {
     await needManage(q, ctx, p.id);
     if (!(await q("SELECT 1 FROM leadership_terms WHERE unit_id=$1 AND role='leader' AND ended_at IS NULL", [p.id])).length) throw new Oops(400, "Add a leader first.");
+    // A login is often reset because a phone was lost, so every phone signed in as its leaders is signed out.
+    await q("DELETE FROM sessions WHERE token_hash<>$2 AND term_id IN (SELECT id FROM leadership_terms WHERE phone IN (SELECT phone FROM leadership_terms WHERE unit_id=$1 AND ended_at IS NULL))", [p.id, ctx.tokenHash]);
     await audit(q, ctx.actor, "login.reset", "unit", p.id);
     return issueLogin(q, p.id, body.text);
   });
@@ -295,8 +299,8 @@ add("GET", "people", null, async ({ q, ctx, search }) => {
 add("POST", "people", personIn.extend({ sharedPhone: z.boolean().optional() }), async ({ q, ctx, body }) => {
   await needManage(q, ctx, body.unitId, true, "people.manage");
   await memberCell(q, body.unitId);
-  const [same] = body.sharedPhone ? [] : await q("SELECT p.name, u.name cell FROM people p JOIN units u ON u.id=p.unit_id WHERE p.phone=$1 AND p.archived_at IS NULL AND p.id IS DISTINCT FROM $2 LIMIT 1", [body.phone, body.id ?? null]);
-  if (same) throw new Oops(409, `${same.name} (${same.cell}) already has this number. Save anyway if they share a phone.`, { code: "same_phone" });
+  const [same] = body.sharedPhone ? [] : await q("SELECT p.name, p.unit_id, u.name cell FROM people p JOIN units u ON u.id=p.unit_id WHERE p.phone=$1 AND p.archived_at IS NULL AND p.id IS DISTINCT FROM $2 LIMIT 1", [body.phone, body.id ?? null]);
+  if (same) throw new Oops(409, `${(await auth.canView(q, ctx, same.unit_id)) ? `${same.name} (${same.cell})` : "Someone in another part of the church"} already has this number. Save anyway if they share a phone.`, { code: "same_phone" });
   return { id: await addPerson(q, ctx.actor, body) };
 });
 add("PATCH", "people/:id", personIn.partial().extend({ archive: z.literal(true).optional() }), async ({ q, ctx, p, body }) => {
@@ -405,6 +409,7 @@ add("GET", "fees/:id", null, async ({ q, ctx, p }) => {
 add("POST", "fees/waive", z.object({ obligationId: id, reason: z.string().max(300) }), async ({ q, ctx, body }) => { need(ctx, "fees.waive"); await waive(q, ctx, body.obligationId, body.reason); return {}; });
 add("POST", "payments", z.object({ unitId: id, pesewas: z.int().min(100, "Pay at least GHS 1"), phone, channel: z.enum(["MTN", "TELECEL", "AT"]) }), async ({ ctx, body }) => {
   if (!ctx.units.some((u) => u.id === body.unitId)) throw new Oops(403, "Only this unit's leaders can pay its fees here.");
+  await auth.limit(`pay:${body.unitId}`, 10, 60);
   return startPayment(ctx, body.unitId, body.pesewas, body.phone, body.channel);
 }, { noTx: true });
 const ownPayment = async (ctx: Ctx, pid: string) => {
@@ -415,7 +420,7 @@ add("POST", "payments/:id/code", z.object({ code: text(12) }), async ({ ctx, p, 
 add("GET", "payments/:id", null, async ({ ctx, p }) => { await ownPayment(ctx, p.id); return { id: p.id, status: await checkPayment(p.id) }; }, { noTx: true });
 add("POST", "moolre/callback", null, async ({ req }) => {
   // Trusted for nothing but the hint of which payment to ask Moolre about.
-  const b = (await req.json().catch(() => ({}))) as Row;
+  const b = ((await readJson(req)) ?? {}) as Row;
   const ref = b.externalref ?? b.data?.externalref;
   const [p] = typeof ref === "string" ? await query("SELECT id FROM payments WHERE external_ref=$1 AND status='waiting' AND (checked_at IS NULL OR checked_at < now() - interval '3 seconds')", [ref]) : [];
   if (p) await checkPayment(p.id);
@@ -515,6 +520,24 @@ add("PATCH", "accounts/roles/:id", roleIn, async ({ q, ctx, p, body }) => {
 });
 add("GET", "history", null, async ({ q, ctx }) => { need(ctx, "accounts.manage"); return q("SELECT id, at, actor, action, entity, detail FROM audit_log ORDER BY id DESC LIMIT 200"); });
 
+/** The body as JSON, or null if it isn't any. Stops reading past 2 MB; a full fellowship's report is a fraction of that. */
+export async function readJson(req: Request): Promise<unknown> {
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  for await (const part of (req.body ?? []) as unknown as AsyncIterable<Uint8Array>) {
+    if ((size += part.length) > 2_000_000) throw new Oops(413, "That is too much to send at once.");
+    parts.push(part);
+  }
+  try { return JSON.parse(Buffer.concat(parts).toString("utf8")); } catch { return null; }
+}
+/** Cookies travel with cross-site posts from older browsers; the page's own origin is required. */
+export function sameSite(req: Request) {
+  const origin = req.headers.get("origin");
+  if (!origin) return;
+  const host = URL.canParse(origin) ? new URL(origin).host : null;
+  if (host !== (req.headers.get("x-forwarded-host") ?? req.headers.get("host"))) throw new Oops(403, "Not allowed from another site.");
+}
+
 export async function handle(req: Request, path: string[], token: string | undefined): Promise<Response> {
   try {
     const p: Record<string, string> = {};
@@ -522,15 +545,13 @@ export async function handle(req: Request, path: string[], token: string | undef
     if (!r) throw new Oops(404, "Not found.");
     r.parts.forEach((s, i) => { if (s.startsWith(":")) p[s.slice(1)] = path[i]; });
     if (Object.values(p).some((v) => !id.safeParse(v).success)) throw new Oops(404, "Not found.");
-    // Cookies travel with cross-site posts from older browsers; the page's own origin is required.
-    const origin = req.headers.get("origin");
-    if (req.method !== "GET" && origin && !r.parts.includes("callback") && new URL(origin).host !== (req.headers.get("x-forwarded-host") ?? req.headers.get("host"))) throw new Oops(403, "Not allowed from another site.");
+    if (req.method !== "GET" && !r.parts.includes("callback")) sameSite(req);
     const ctx = r.open ? null : await auth.readSession(token);
     if (!r.open && !ctx) throw new Oops(401, "Sign in to continue.", { code: "signed_out" });
     if (ctx?.mustChange && !(r.parts[0] === "auth" || r.parts[0] === "bundle")) throw new Oops(403, "Choose your own password first.");
     let body: Row = {};
     if (r.schema) {
-      const parsed = r.schema.safeParse(await req.json().catch(() => null));
+      const parsed = r.schema.safeParse(await readJson(req));
       if (!parsed.success) throw new Oops(400, parsed.error.issues[0].message, { fields: Object.fromEntries(parsed.error.issues.map((i) => [i.path.join("."), i.message])) });
       body = parsed.data as Row;
     }
@@ -540,6 +561,7 @@ export async function handle(req: Request, path: string[], token: string | undef
   } catch (e) {
     if (e instanceof Oops) return Response.json({ error: e.message, ...e.extra }, { status: e.status });
     if ((e as Row).code === "23505") return Response.json({ error: "That already exists." }, { status: 409 });
+    if ((e as Row).code === "22P02") return Response.json({ error: "That link isn't right." }, { status: 400 });
     console.error(req.method, path.join("/"), e);
     return Response.json({ error: "Something went wrong on our side. Try again." }, { status: 500 });
   }

@@ -220,11 +220,16 @@ export async function reopen(q: Q, ctx: Ctx, ids: string[], until: Date) {
   return rows.length;
 }
 
-/** Cancelling a service withdraws its deadlines and any fee it caused. */
+/** Cancelling a service withdraws its deadlines and any fee it caused. Once there are fees, that needs the power to waive them. */
 export async function cancelService(q: Q, ctx: Ctx, serviceId: string) {
   const [s] = await q("UPDATE services SET cancelled_at = now() WHERE id = $1 AND cancelled_at IS NULL RETURNING name", [serviceId]);
   if (!s) throw new Oops(409, "This service is already cancelled.");
-  for (const o of await q("UPDATE obligations SET status = 'cancelled', reopened_until = NULL WHERE service_id = $1 RETURNING id", [serviceId])) await reverse(q, o.id, `${s.name} was cancelled`, ctx.actor);
+  const obs = await q("UPDATE obligations SET status = 'cancelled', reopened_until = NULL WHERE service_id = $1 RETURNING id", [serviceId]);
+  // Checked after the update, which waits for a deadline being closed at this moment. Refusing undoes everything above.
+  const [{ charged }] = await q(`SELECT EXISTS (SELECT 1 FROM ledger_entries c WHERE c.kind = 'charge' AND c.obligation_id = ANY($1::uuid[])
+    AND NOT EXISTS (SELECT 1 FROM ledger_entries w WHERE w.obligation_id = c.obligation_id AND w.kind IN ('waiver','reversal'))) charged`, [obs.map((o) => o.id)]);
+  if (charged && !ctx.perms.has("fees.waive")) throw new Oops(403, "Fees were already charged for this service, so only someone who can waive fees can cancel it.");
+  for (const o of obs) await reverse(q, o.id, `${s.name} was cancelled`, ctx.actor);
   await audit(q, ctx.actor, "service.cancel", "service", serviceId, { name: s.name });
 }
 
