@@ -196,6 +196,13 @@ test("a church week, from setup to totals", async ({ browser }) => {
   await shot(cell, "leader-home-done");
   await cell.goto(`/#/report/${due}/view`);
   await shot(cell, "report-view");
+  // The reminder link again, now that they are signed in: a fresh tab, as an SMS app opens it.
+  const tab = await ctx.newPage();
+  await tab.goto(`/r/${due.slice(0, 8)}`);
+  await expect(tab.getByRole("heading", { level: 1, name: "Thanksgiving service" })).toBeVisible();
+  await tab.getByRole("link", { name: "Back" }).click();
+  await expect(tab.getByRole("heading", { name: /^Good / })).toBeVisible();
+  await tab.close();
   await cell.getByRole("link", { name: /Change before/ }).click();
   await cell.getByRole("button", { name: "Kofi Boateng", pressed: false }).click();
   await cell.getByRole("button", { name: "Continue" }).click();

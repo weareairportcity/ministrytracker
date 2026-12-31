@@ -203,12 +203,12 @@ export function useApi<T>(path: string | null) {
   return { data: r.data, error: r.error, stale: r.path !== path, reload };
 }
 
-// A reminder text opens /r/3fa85f64. Turn it into a screen before anything is drawn.
-if (typeof window !== "undefined" && location.pathname.startsWith("/r/")) history.replaceState(null, "", `/#${location.pathname}`);
+/** Where the app is. A reminder text opens /r/3fa85f64, which counts until a screen after # is chosen. Next.js owns the address while the page loads, so it is read here and never rewritten. */
+export const where = () => location.hash || (location.pathname.startsWith("/r/") ? `#${location.pathname}` : "");
 
 /** The part after #, so Back works and nothing needs the server. */
 export function useRoute() {
-  const hash = useSyncExternalStore((f) => { addEventListener("hashchange", f); return () => removeEventListener("hashchange", f); }, () => location.hash, () => "");
+  const hash = useSyncExternalStore((f) => { addEventListener("hashchange", f); return () => removeEventListener("hashchange", f); }, where, () => "");
   return hash.replace(/^#\/?/, "").split("/").filter(Boolean).map(decodeURIComponent);
 }
 export const go = (path: string) => { location.hash = `#/${path}`; };

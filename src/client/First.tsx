@@ -3,7 +3,7 @@ import { ArrowLeft, CircleCheck, KeyRound, ListChecks, Plus, UserPlus, Users, X,
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ghanaPhone, firstName } from "@/shared/rules";
 import { Avatar } from "./avatars";
-import { api, go, refresh, signOut, toast, useStore, type ApiError, type Bundle, type LedUnit } from "./store";
+import { api, go, refresh, signOut, toast, useStore, where, type ApiError, type Bundle, type LedUnit } from "./store";
 import { Code, cx, Fact, Hole, List, Moment, Problem, Row, Section, Submit, Text, Tick, Tile, useAction, type Hue } from "./ui";
 
 /** The first sign-in: welcome, own password, how to mark, first people, IDs. Only the password can't be skipped. */
@@ -31,7 +31,7 @@ export function FirstSteps({ onEnd }: { onEnd: () => void }) {
     return { owner: b.me.id, at: -1, steps: ["password", ...(b.me.kind === "leader" && !wayKept() ? ["way" as const] : []), ...(cell && !cell.people.length ? ["people" as const] : [])] };
   });
   const move = (at: number) => { const next = { ...k, at }; write(next); setK(next); scrollTo(0, 0); };
-  const end = () => { write(null); if (!/^#\/(r|report)\//.test(location.hash)) go(""); onEnd(); };
+  const end = () => { write(null); if (!/^#\/(r|report)\//.test(where())) go(""); onEnd(); };
   const step = k.steps[k.at];
   const first = firstName(b.me.name);
   const n = k.steps.length;
@@ -46,7 +46,7 @@ export function FirstSteps({ onEnd }: { onEnd: () => void }) {
   if (step === "way") return <Way key="w" bar={bar} />;
   if (step === "people") return <FirstPeople key="f" bar={bar} cell={ownCell(b)!} />;
   const cell = ownCell(b) ?? b.units[0];
-  const report = /^#\/(r|report)\//.test(location.hash);
+  const report = /^#\/(r|report)\//.test(where());
   return (
     <Moment split title="You are all set" sub={cell ? "These are your IDs. Keep them." : "This is your ID. Keep it."} names={names(b, cell)} foot={<button type="button" className="btn pill" onClick={end}>{report ? "Open the report" : "Go to Home"}</button>}>
       <div className="rows rounded-[20px] bg-soft [&_.code]:bg-card">{cell && <Fact label={cell.name}><Code>{cell.code}</Code></Fact>}<Fact label={b.me.name}><Code>{b.me.code}</Code></Fact></div>
