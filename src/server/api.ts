@@ -5,7 +5,7 @@ import * as auth from "./auth";
 import { need, needManage, needView, type Ctx } from "./auth";
 import { checkPayment, paymentsReady, sendPaymentCode, startPayment } from "./moolre";
 import { readPhoto, savePhoto } from "./photos";
-import { addPerson, cancelService, decide, notify, OB, reopen, submit, syncObligations, waive } from "./reports";
+import { INCOMPLETE, addPerson, cancelService, decide, notify, OB, reopen, submit, syncObligations, waive } from "./reports";
 import { createWeek, saveService, weekWarnings } from "./weeks";
 
 type In = { q: Q; ctx: Ctx; p: Record<string, string>; body: Row; search: URLSearchParams; req: Request };
@@ -43,6 +43,7 @@ add("GET", "bundle", null, async ({ q, ctx }) => {
     units.push({
       ...u, ...info,
       cells: reports ? await q("SELECT u.id, u.name FROM units u JOIN levels l ON l.id = u.level_id WHERE l.holds_members AND u.archived_at IS NULL AND u.id IN (SELECT unit_tree($1)) ORDER BY u.sort, u.name", [u.id]) : [],
+      incomplete: (await q(`SELECT count(*)::int n FROM people p WHERE ${INCOMPLETE} AND p.unit_id IN (SELECT unit_tree($1))`, [u.id]))[0].n,
       people: reports ? await q(`SELECT p.id, p.name, p.phone, p.unit_id "cellId", d.name designation FROM people p LEFT JOIN designations d ON d.id = p.designation_id WHERE p.archived_at IS NULL AND p.unit_id IN (SELECT unit_tree($1)) ORDER BY p.name`, [u.id]) : [],
       visitors: reports ? await q("SELECT id, name, phone FROM visitors WHERE unit_id = $1 ORDER BY created_at DESC LIMIT 100", [u.id]) : [],
       obligations: (await q(`${OB} WHERE o.unit_id = $1 AND o.status <> 'cancelled' AND (o.due_at > now() - interval '35 days' OR o.reopened_until > now()) ORDER BY o.due_at`, [u.id])).map(slim),

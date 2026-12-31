@@ -102,6 +102,7 @@ Fields come from the Membership Database template:
 | Consistency | Green, Yellow, Red. Calculated, see below |
 
 - New members are **active immediately**.
+- Adding someone while taking attendance asks only for name and number (and the cell, if there are several). From the next day the cell leader is reminded, by notice and text between 9am and 8pm, at most once a week per cell, until residence, school or work, birthday and date joined are filled in.
 - Only name and contact block saving; other fields show as "details to complete" **[Assumed]**. Admins can change which are required.
 - A matching phone number shows a warning with the existing person. It does not block, because families share phones.
 - The template can be filled in and imported, with a preview of errors before anything is saved.

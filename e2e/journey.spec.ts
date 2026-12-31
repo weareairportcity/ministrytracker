@@ -103,6 +103,10 @@ test("a church week, from setup to totals", async ({ browser }) => {
   await expect(cell.getByText("5 people")).toBeVisible();
   await shot(cell, "leader-people");
   await cell.goto("/#/");
+  await cell.getByRole("link", { name: /5 members/ }).click();
+  await expect(cell.getByText("Needs residence, school or work, birthday, date joined")).toHaveCount(5);
+  await shot(cell, "leader-to-complete");
+  await cell.goto("/#/");
   await cell.getByRole("link", { name: "Take attendance" }).click();
   await cell.getByRole("button", { name: "Continue" }).click();
   await expect(cell.getByText("Not marked").first()).toBeVisible();

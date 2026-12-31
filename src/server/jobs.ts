@@ -1,7 +1,7 @@
 import { when } from "@/shared/rules";
 import { query, tx } from "./db";
 import { checkPayment, paymentsReady } from "./moolre";
-import { closeDue, notify, OB, syncObligations } from "./reports";
+import { closeDue, INCOMPLETE, notify, OB, syncObligations } from "./reports";
 import { sendSms } from "./sms";
 import { draftNextWeek } from "./weeks";
 
@@ -16,6 +16,26 @@ export async function sendReminders() {
     for (const o of due)
       await notify(q, { unitId: o.unit_id, key: `rem:${o.id}:${o.reminder.toISOString()}`, sms: o.phone, title: `${o.title} due ${when(o.due_at)}`,
         body: `${o.unit_name}: ${o.meeting_id ? "hold your meeting and send the report" : "send your attendance"} before ${when(o.due_at)} to avoid a fee.` });
+  });
+}
+
+/**
+ * Members can be added with only a name and number. From the next day the cell's leader
+ * is asked to complete the rest: in the daytime, and at most once a week per cell.
+ */
+export async function remindDetails(hour = new Date().getUTCHours()) {
+  if (hour < 9 || hour >= 20) return; // Ghana is on UTC
+  const cells = await query(
+    `SELECT u.id, u.name, t.phone, count(*)::int n, min(p.name) one FROM people p
+     JOIN units u ON u.id = p.unit_id AND u.archived_at IS NULL
+     JOIN leadership_terms t ON t.unit_id = u.id AND t.role = 'leader' AND t.ended_at IS NULL
+     WHERE ${INCOMPLETE} AND p.created_at < date_trunc('day', now())
+       AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.unit_id = u.id AND n.dedupe_key LIKE 'details:%' AND n.created_at > now() - interval '7 days')
+     GROUP BY u.id, u.name, t.phone`);
+  await tx(async (q) => {
+    for (const c of cells)
+      await notify(q, { unitId: c.id, key: `details:${c.id}:${new Date().toISOString().slice(0, 10)}`, sms: c.phone, title: "Member details to complete",
+        body: `${c.name}: ${c.n === 1 ? `${c.one}'s details are` : `${c.n} members' details are`} incomplete. Open People in the app to add them.` });
   });
 }
 
@@ -50,6 +70,7 @@ export async function tick(healthy: () => Promise<boolean>) {
   await step("reminders", sendReminders);
   await step("deadlines", () => tx(closeDue));
   await step("nudge", nudgeAdmins);
+  await step("details", () => remindDetails());
   await step("sms", sendQueuedSms);
   if (paymentsReady()) await step("payments", async () => {
     for (const p of await query("SELECT id FROM payments WHERE status = 'waiting' AND created_at > now() - interval '3 days' AND (checked_at IS NULL OR checked_at < now() - LEAST(interval '1 hour', (now() - created_at) / 10)) LIMIT 20")) await checkPayment(p.id);

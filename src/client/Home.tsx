@@ -32,6 +32,7 @@ export function Home() {
       {empty && <Empty title={`Add the members of ${empty.name}`}><p className="mb-3">Attendance is taken by name, so start with your list.</p><a className="btn btn-line" href="#/people">Add members</a></Empty>}
 
       {todo.length > 1 && <Section title="Also due"><List>{todo.slice(1).map((r) => <Row key={r.id} href={link(r)} title={r.title} sub={[many && r.unit, dueText(r)].filter(Boolean).join(" · ")} end={<StatusBadge report={r} />} />)}</List></Section>}
+      {bundle!.units.some((u) => u.incomplete > 0) && <Section title="Details to complete"><List>{bundle!.units.filter((u) => u.incomplete > 0).map((u) => <Row key={u.id} href="people/incomplete" title={`${u.incomplete} ${u.incomplete === 1 ? "member" : "members"}`} sub={many ? u.name : "Added with only some of their details"} />)}</List></Section>}
       {owed.length > 0 && <Section title="Fees owed"><List>{owed.map((u) => <Row key={u.id} href={`fees/${u.id}`} title={<span className="text-ember tabular-nums">{cedis(u.balance)}</span>} sub={u.name} />)}</List></Section>}
       {rest.length > 0 && <Section title="Earlier reports"><List>{rest.slice(0, 12).map((r) => <Row key={r.id} href={link(r)} title={r.title} sub={[many && r.unit, day(r.at), r.version && !r.noMeetingReason && `${here(r)} here`].filter(Boolean).join(" · ")} end={<StatusBadge report={r} />} />)}</List></Section>}
       <SignOut />

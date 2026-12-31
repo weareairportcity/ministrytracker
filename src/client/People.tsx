@@ -2,20 +2,22 @@
 import { useEffect, useState } from "react";
 import { UserPlus } from "lucide-react";
 import { api, can, go, refresh, toast, useApi, useStore, type ApiError } from "./store";
-import { Empty, List, Loading, Page, Problem, Row, Select, Submit, Text, useAction } from "./ui";
+import { Empty, List, Loading, Page, Problem, Row, Segments, Select, Submit, Text, useAction } from "./ui";
 
 type Person = { id: string; unitId: string; cell: string; name: string; phone: string; designationId: string | null; designation: string | null; residence: string | null; schoolWork: string | null; email: string | null; birthDay: number | null; birthMonth: number | null; birthYear: number | null; joinedDay: number | null; joinedMonth: number | null; joinedYear: number | null; foundation: string };
 type Res = { people: Person[]; designations: { id: string; name: string }[] };
 export type UnitsRes = { levels: { id: string; name: string; rank: number; holdsMembers: boolean; hasMeetings: boolean }[]; units: { id: string; name: string; parentId: string | null; levelId: string; username: string | null; members: number; leaders: { id: string; name: string; role: string; phone: string | null }[] }[] };
-const todo = (p: Person) => [!p.residence, !p.schoolWork, !p.birthMonth, !p.joinedYear].filter(Boolean).length;
+const missing = (p: Person) => [!p.residence && "residence", !p.schoolWork && "school or work", !p.birthMonth && "birthday", !p.joinedYear && "date joined"].filter(Boolean) as string[];
+const todo = (p: Person) => missing(p).length;
 
-export function People() {
+export function People({ incomplete }: { incomplete: boolean }) {
   const { bundle } = useStore();
   const led = bundle!.units;
   const [unit, setUnit] = useState(led[0]?.id ?? "");
   const [q, setQ] = useState(""), [find, setFind] = useState("");
   useEffect(() => { const t = setTimeout(() => setFind(q), 250); return () => clearTimeout(t); }, [q]);
   const r = useApi<Res>(`people?unit=${unit}&q=${encodeURIComponent(find)}`);
+  const people = r.data?.people.filter((p) => !incomplete || todo(p) > 0) ?? [];
   const add = bundle!.me.kind === "leader" || can("people.manage");
   // With no signal, the list kept on the phone still shows who is in the cell.
   const kept = r.error?.startsWith("No connection") ? led.find((u) => u.id === unit)?.people.filter((p) => p.name.toLowerCase().includes(q.toLowerCase())) : null;
@@ -24,11 +26,13 @@ export function People() {
       <div className="flex flex-col gap-3">
         {led.length > 1 && <Select label="Show" value={unit} onChange={setUnit}>{led.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</Select>}
         <input className="field !border-hairline !bg-paper" type="search" aria-label="Find by name or phone" placeholder="Find by name or phone" value={q} onChange={(e) => setQ(e.target.value)} />
+        <Segments label="Show" value={incomplete ? "incomplete" : "all"} onChange={(v) => go(v === "all" ? "people" : "people/incomplete")} options={[["all", "Everyone"], ["incomplete", "To complete"]]} />
       </div>
       {kept ? <><p className="px-1 text-muted">You&rsquo;re offline. This is the list kept on your phone.</p><List>{kept.map((p) => <Row key={p.id} title={p.name} sub={p.phone} />)}</List></>
         : !r.data ? <Loading error={r.error} retry={r.reload} />
-        : r.data.people.length ? <><p className="px-1 text-muted tabular-nums">{r.data.people.length === 500 ? "First 500 shown. Search to find someone." : `${r.data.people.length} ${r.data.people.length === 1 ? "person" : "people"}`}</p>
-          <List>{r.data.people.map((p) => <Row key={p.id} href={`member/${p.id}`} title={p.name} sub={[p.phone, p.cell, p.designation !== "Member" && p.designation].filter(Boolean).join(" · ")} end={todo(p) > 0 && add ? <span className="hidden text-muted sm:block">{todo(p)} to complete</span> : undefined} />)}</List></>
+        : people.length ? <><p className="px-1 text-muted tabular-nums">{r.data.people.length === 500 ? "First 500 shown. Search to find someone." : `${people.length} ${people.length === 1 ? "person" : "people"}`}</p>
+          <List>{people.map((p) => <Row key={p.id} href={`member/${p.id}`} title={p.name} sub={<>{[p.phone, p.cell, p.designation !== "Member" && p.designation].filter(Boolean).join(" · ")}{incomplete && <><br />Needs {missing(p).join(", ")}</>}</>} />)}</List></>
+        : incomplete && !find ? <Empty title="Every member's details are complete" />
         : <Empty title={find ? `Nobody matches “${find}”` : "No members yet"}><p>{find ? "Check the spelling or the number." : "Add each person once. They then appear every time you take attendance."}</p></Empty>}
     </Page>
   );

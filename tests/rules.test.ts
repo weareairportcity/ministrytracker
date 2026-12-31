@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { sendReminders } from "@/server/jobs";
+import { remindDetails, sendReminders } from "@/server/jobs";
 import { pool, query, tx } from "@/server/db";
 import { closeDue, syncObligations } from "@/server/reports";
 import { checkPayment } from "@/server/moolre";
@@ -278,6 +278,29 @@ describe("sign-in", () => {
     const { startLogin } = await import("@/server/auth");
     for (let i = 0; i < 10; i++) await expect(startLogin("nobody", "x", "y")).rejects.toThrow("don't match");
     await expect(startLogin("nobody", "x", "y")).rejects.toThrow("Too many");
+  });
+});
+
+describe("details to complete", () => {
+  const notes = () => query("SELECT body, sms_phone FROM notifications WHERE dedupe_key LIKE 'details:%' AND unit_id=$1", [cell2.id]);
+  it("reminds the cell leader from the next day, in the daytime, once a week, until complete", async () => {
+    await query("UPDATE people SET archived_at=now() WHERE unit_id=$1", [cell2.id]);
+    await query("DELETE FROM notifications WHERE dedupe_key LIKE 'details:%'");
+    const { id } = await cell2.api("POST", "people", { unitId: cell2.id, name: "Akua New", phone: "0245550009" });
+    await remindDetails(10);
+    expect(await notes()).toHaveLength(0); // added today
+    await query("UPDATE people SET created_at = now() - interval '1 day' WHERE id=$1", [id]);
+    await remindDetails(3);
+    expect(await notes()).toHaveLength(0); // night
+    await remindDetails(10); await remindDetails(11);
+    expect(await notes()).toEqual([{ body: "Empowered Cell 3: Akua New's details are incomplete. Open People in the app to add them.", sms_phone: "0240000012" }]);
+    await query("UPDATE notifications SET created_at = now() - interval '8 days', dedupe_key = dedupe_key || 'old' WHERE dedupe_key LIKE 'details:%'");
+    await remindDetails(10);
+    expect(await notes()).toHaveLength(2);
+    await query("UPDATE notifications SET created_at = now() - interval '8 days', dedupe_key = dedupe_key || 'old' WHERE dedupe_key LIKE 'details:%'");
+    await cell2.api("PATCH", `people/${id}`, { residence: "Tema", schoolWork: "Nurse", birthMonth: 4, joinedYear: 2026 });
+    await remindDetails(10);
+    expect(await notes()).toHaveLength(2);
   });
 });
 

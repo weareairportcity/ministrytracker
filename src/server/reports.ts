@@ -177,6 +177,9 @@ export async function submit(q: Q, ctx: Ctx, id: string, s: Submission) {
   return { status, version: o.version + 1, late: Boolean(o.late || (!inTime && reopened)), photoNeeded: !none && meeting && !o.photo_key };
 }
 
+/** A member (alias p) added with just a name and number, whose other details are still to come. */
+export const INCOMPLETE = "(p.archived_at IS NULL AND (COALESCE(p.residence, '') = '' OR COALESCE(p.school_work, '') = '' OR p.birth_month IS NULL OR p.joined_year IS NULL))";
+
 export async function addPerson(q: Q, actor: string, p: Row) {
   const [row] = await q(
     `INSERT INTO people (id, unit_id, name, phone, designation_id, residence, school_work, email, birth_day, birth_month, birth_year, joined_day, joined_month, joined_year, foundation, created_by)

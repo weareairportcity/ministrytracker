@@ -13,7 +13,7 @@ export type Report = {
 export type Member = Contact & { cellId: string; designation: string | null };
 export type LedUnit = {
   id: string; name: string; level: string; role: string; termId: string; leader: string | null; holdsMembers: boolean; hasMeetings: boolean; hasBelow: boolean; balance: number;
-  cells: { id: string; name: string }[]; people: Member[]; visitors: Contact[]; obligations: Report[];
+  incomplete: number; cells: { id: string; name: string }[]; people: Member[]; visitors: Contact[]; obligations: Report[];
 };
 export type Bundle = {
   now: string; me: { kind: "user" | "leader"; id: string; name: string; role: string; perms: Permission[]; mustChange: boolean };

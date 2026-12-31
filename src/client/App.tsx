@@ -80,7 +80,7 @@ function Screen({ route: [a, b, c], b: bundle, items }: { route: string[]; b: Bu
     case "overview": return <Overview key={b ?? "own"} unit={b} />;
     case "event": return <EventReports key={`${b}${c}`} id={b} unit={c} />;
     case "view": return <ReportView key={b} id={b} />;
-    case "people": return <People />;
+    case "people": return <People key={b ?? "all"} incomplete={b === "incomplete"} />;
     case "member": return <MemberPage key={b} id={b} />;
     case "units": return <UnitPage key="top" />;
     case "unit": return <UnitPage key={b} id={b} />;
