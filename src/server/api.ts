@@ -298,6 +298,10 @@ add("GET", "people", null, async ({ q, ctx, search }) => {
   const s = `%${(search.get("q") ?? "").trim().replace(/[%_\\]/g, "\\$&")}%`;
   return {
     designations: await q("SELECT id, name FROM designations ORDER BY sort, name"),
+    totals: (await q(
+      `SELECT count(*)::int members, count(DISTINCT p.unit_id)::int cells, count(*) FILTER (WHERE p.created_at > now() - interval '7 days')::int fresh, count(*) FILTER (WHERE ${INCOMPLETE})::int incomplete,
+        (SELECT count(*)::int FROM visitors v WHERE v.created_at > now() - interval '7 days' AND v.unit_id IN (SELECT unit_tree($1))) visitors
+       FROM people p WHERE p.archived_at IS NULL AND p.unit_id IN (SELECT unit_tree($1))`, [unit]))[0],
     people: await q(
       `SELECT p.id, p.code, p.unit_id "unitId", u.name cell, p.name, p.phone, p.designation_id "designationId", d.name designation, p.residence, p.school_work "schoolWork", p.email, p.birth_day "birthDay", p.birth_month "birthMonth", p.birth_year "birthYear",
         p.joined_day "joinedDay", p.joined_month "joinedMonth", p.joined_year "joinedYear", p.foundation, p.created_at "createdAt"
