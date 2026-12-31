@@ -388,3 +388,67 @@ describe("security", () => {
     expect(r.status).toBe(403);
   });
 });
+
+describe("church IDs", () => {
+  const add = (name: string, phone: string, extra = {}) => cell.api("POST", "people", { unitId: cell.id, name, phone, ...extra });
+  const codeOf = async (id: string) => (await query("SELECT code FROM people WHERE id=$1", [id]))[0].code as string;
+  it("gives every unit its own ID that survives a rename and a move", async () => {
+    const codes = (await query("SELECT code FROM units")).map((u) => u.code);
+    expect(new Set(codes).size).toBe(codes.length);
+    expect((await query("SELECT code FROM units WHERE parent_id IS NULL"))[0].code).toMatch(/^TACCCH0001\d{4}$/);
+    const made = await admin.api("POST", "units", { parentId: fel.id, levelId: await level("Cell"), name: "Mover", leader: null, text: false });
+    const other = await admin.api("POST", "units", { parentId: await root(), levelId: await level("Fellowship"), name: "Elsewhere", leader: null, text: false });
+    const before = (await query("SELECT code FROM units WHERE id=$1", [made.id]))[0].code;
+    expect(before).toMatch(/^TACCCELL\d{8}$/);
+    expect((await admin.api("PATCH", `units/${made.id}`, { name: "Moved", parentId: other.id })).status).toBe(200);
+    expect((await query("SELECT code FROM units WHERE id=$1", [made.id]))[0].code).toBe(before);
+  });
+  it("keeps one ID when a visitor joins, changes number, leaves and comes back, or leads", async () => {
+    await query("INSERT INTO visitors (id, unit_id, name, phone) VALUES ($1,$2,'Efua Id','0247770001')", [randomUUID(), cell.id]);
+    const [{ code }] = await query("SELECT code FROM visitors WHERE phone='0247770001'");
+    expect(code).toMatch(/^TACCP\d{8}$/);
+    const a = await add(" efua  ID ", "0247770001");
+    expect(await codeOf(a.id)).toBe(code);
+    await cell.api("PATCH", `people/${a.id}`, { phone: "0247770002" });
+    expect(await codeOf(a.id)).toBe(code);
+    await cell.api("PATCH", `people/${a.id}`, { archive: true });
+    expect(await codeOf((await add("Efua Id", "0247770002")).id)).toBe(code);
+    await query("INSERT INTO leadership_terms (unit_id, role, name, phone) VALUES ($1,'assistant','Efua Id','0247770002')", [cell.id]);
+    expect((await query("SELECT code FROM leadership_terms WHERE phone='0247770002'"))[0].code).toBe(code);
+  });
+  it("never gives two people one ID, even with one phone or one name", async () => {
+    const ids = [await add("Twin", "0247770003"), await add("Other", "0247770003", { sharedPhone: true }), await add("Twin", "0247770003", { sharedPhone: true })];
+    expect(new Set(await Promise.all(ids.map((r) => codeOf(r.id)))).size).toBe(3);
+  });
+  it("agrees on one ID when two phones add the same visitor at once", async () => {
+    await Promise.all(Array.from({ length: 8 }, () => query("INSERT INTO visitors (id, unit_id, name, phone) VALUES ($1,$2,'Same Time','0247770004')", [randomUUID(), cell.id])));
+    expect((await query("SELECT DISTINCT code FROM visitors WHERE phone='0247770004'")).length).toBe(1);
+  });
+  it("can't be changed, finds the person, and reaches the leader's phone", async () => {
+    const { id } = await add("Findable", "0247770005");
+    const code = await codeOf(id);
+    await expect(query("UPDATE people SET code='P-1' WHERE id=$1", [id])).rejects.toThrow("never changes");
+    expect((await admin.api("GET", `people?q=${code.toLowerCase()}`)).people.map((p: { id: string }) => p.id)).toEqual([id]);
+    const b = await cell.api("GET", "bundle");
+    expect(b.units[0].code).toMatch(/^TACCCELL/);
+    expect(b.me.code).toMatch(/^TACCP\d/);
+    expect(b.units[0].people.find((p: { id: string }) => p.id === id).code).toBe(code);
+  });
+  it("carries the church and the year, and keeps counting past 9999", async () => {
+    const yy = new Date().toISOString().slice(0, 4);
+    expect((await query("SELECT church_id('P', 9999) a, church_id('P', 123456) b"))[0]).toEqual({ a: `TACCP9999${yy}`, b: `TACCP123456${yy}` });
+    const { id } = await add("Before Change", "0247770006");
+    const before = await codeOf(id);
+    expect((await cell.api("PUT", "settings/church", { abbr: "ABC" })).status).toBe(403);
+    expect((await admin.api("PUT", "settings/church", { abbr: "a b" })).status).toBe(400);
+    expect((await admin.api("PUT", "settings/church", { abbr: "acc" })).status).toBe(200);
+    expect(await codeOf((await add("After Change", "0247770007")).id)).toMatch(/^ACCP\d/);
+    expect(await codeOf(id)).toBe(before);
+    await admin.api("PUT", "settings/church", { abbr: "TACC" });
+  });
+  it("gives a new kind of unit its own prefix", async () => {
+    await query("INSERT INTO levels (name, rank) VALUES ('Fellow circle', 90), ('Fellow band', 91), ('123', 92)");
+    expect((await query("SELECT prefix FROM levels WHERE rank >= 90 ORDER BY rank")).map((l) => l.prefix)).toEqual(["FELL", "FELLB", "UNIT"]);
+    await query("DELETE FROM levels WHERE rank >= 90");
+  });
+});
