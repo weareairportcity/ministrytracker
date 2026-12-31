@@ -5,7 +5,7 @@ import * as auth from "./auth";
 import { need, needManage, needView, type Ctx } from "./auth";
 import { checkPayment, paymentsReady, sendPaymentCode, startPayment } from "./moolre";
 import { readPhoto, savePhoto } from "./photos";
-import { INCOMPLETE, addPerson, cancelService, decide, notify, OB, reopen, submit, syncObligations, waive } from "./reports";
+import { INCOMPLETE, addPerson, askToReopen, cancelService, decide, notify, OB, reopen, submit, syncObligations, waive } from "./reports";
 import { createWeek, saveService, weekWarnings } from "./weeks";
 
 type In = { q: Q; ctx: Ctx; p: Record<string, string>; body: Row; search: URLSearchParams; req: Request };
@@ -33,6 +33,8 @@ add("POST", "auth/logout", null, async ({ q, ctx }) => { await q("DELETE FROM se
 
 // Everything a signed-in phone keeps for offline use -------------------------
 add("GET", "bundle", null, async ({ q, ctx }) => {
+  // Using the app keeps you signed in: 90 days from the last time, not from the first. The cookie is renewed beside it.
+  await q("UPDATE sessions SET expires_at = now() + interval '90 days' WHERE token_hash = $1 AND expires_at < now() + interval '89 days'", [ctx.tokenHash]);
   const units = [];
   for (const u of ctx.units) {
     const [info] = await q(
@@ -60,8 +62,11 @@ add("GET", "bundle", null, async ({ q, ctx }) => {
   return {
     now: new Date(), me: { kind: ctx.kind, id: ctx.id, code: ctx.code, name: ctx.name, role: ctx.roleName, perms: [...ctx.perms], mustChange: ctx.mustChange },
     units, paymentsReady: paymentsReady(),
+    counts: ctx.kind === "leader" ? null : (await q(
+      `SELECT (SELECT count(*)::int FROM people WHERE archived_at IS NULL) people, (SELECT count(*)::int FROM units WHERE archived_at IS NULL) units,
+        (SELECT count(*)::int FROM obligations WHERE status LIKE 'review_%') reviews, (SELECT count(*)::int FROM obligations WHERE recipient_id = $1 AND offering_status = 'pending') offerings`, [ctx.id]))[0],
     recipients: await q("SELECT u.id, u.name FROM users u JOIN roles r ON r.id = u.role_id WHERE u.active AND 'offering.receive' = ANY(r.permissions) ORDER BY u.name"),
-    notifications: await q(`SELECT id, title, body, created_at, read_at FROM notifications WHERE ${mine[0]} ORDER BY id DESC LIMIT 30`, [mine[1]]),
+    notifications: await q(`SELECT id, title, body, link, created_at, read_at FROM notifications WHERE ${mine[0]} ORDER BY id DESC LIMIT 30`, [mine[1]]),
   };
 });
 const slim = (o: Row): Row => ({
@@ -119,6 +124,8 @@ add("GET", "reviews", null, async ({ q, ctx }) => {
 add("POST", "reviews/:id", z.object({ approve: z.boolean(), note: z.string().max(500) }), async ({ q, ctx, p, body }) => { need(ctx, "reviews.decide"); await decide(q, ctx, p.id, body.approve, body.note); return {}; });
 add("POST", "reopen", z.object({ ids: z.array(id).min(1).max(1000), until: z.iso.datetime() }), async ({ q, ctx, body }) => { need(ctx, "reports.reopen"); return { reopened: await reopen(q, ctx, body.ids, new Date(body.until)) }; });
 
+add("POST", "reports/:id/ask", null, async ({ q, ctx, p }) => { await askToReopen(q, ctx, p.id); return {}; });
+
 // Overview -------------------------------------------------------------------
 const rootId = async (q: Q) => (await q("SELECT id FROM units WHERE parent_id IS NULL"))[0].id as string;
 add("GET", "overview", null, async ({ q, ctx, search }) => {
@@ -156,9 +163,11 @@ add("GET", "events/:id/reports", null, async ({ q, ctx, p, search }) => {
   const unit = search.get("unit") || (ctx.units[0]?.id ?? (await rootId(q)));
   await needView(q, ctx, unit);
   return (await q(`SELECT x.*, (SELECT array_agg(n.name ORDER BY i) FROM unnest(x.path[2:cardinality(x.path)-1]) WITH ORDINALITY t(uid,i) JOIN units n ON n.id=t.uid) trail,
+      (SELECT phone FROM leadership_terms t WHERE t.unit_id=x.unit_id AND t.role='leader' AND t.ended_at IS NULL) phone,
+      (SELECT name FROM leadership_terms t WHERE t.unit_id=x.unit_id AND t.role='leader' AND t.ended_at IS NULL) head,
       (SELECT count(*)::int FROM attendance_marks m WHERE m.obligation_id=x.id AND mark<>'absent') + (SELECT count(*)::int FROM visitor_marks v WHERE v.obligation_id=x.id) total
     FROM (${OB}) x WHERE (x.service_id=$1 OR x.meeting_id=$1) AND x.path @> ARRAY[$2::uuid] AND x.status<>'cancelled' ORDER BY x.path, x.unit_name`, [p.id, unit]))
-    .map((o) => ({ ...slim(o), trail: o.trail ?? [], total: o.total }));
+    .map((o) => ({ ...slim(o), leader: o.leader_name ?? o.head, phone: ctx.kind === "leader" || ctx.perms.has("view.contacts") ? o.phone : null, trail: o.trail ?? [], total: o.total }));
 });
 
 // Structure ------------------------------------------------------------------

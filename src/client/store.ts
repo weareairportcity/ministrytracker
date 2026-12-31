@@ -19,7 +19,8 @@ export type LedUnit = {
 export type Bundle = {
   now: string; me: { kind: "user" | "leader"; id: string; code: string; name: string; role: string; perms: Permission[]; mustChange: boolean };
   units: LedUnit[]; recipients: { id: string; name: string }[]; paymentsReady: boolean;
-  notifications: { id: number; title: string; body: string; created_at: string; read_at: string | null }[];
+  counts: { people: number; units: number; reviews: number; offerings: number } | null;
+  notifications: { id: number; title: string; body: string; link: string | null; created_at: string; read_at: string | null }[];
 };
 export type NewPerson = Contact & { cellId: string };
 export type Draft = { reportId: string; baseVersion: number; marks: Record<string, Mark>; newPeople: NewPerson[]; visitors: Contact[]; offering: string; recipientId: string; photo: ArrayBuffer | null };
