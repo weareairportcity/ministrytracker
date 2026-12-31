@@ -18,10 +18,11 @@ const sha = (s: string) => createHash("sha256").update(s).digest("hex");
 const ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789"; // no look-alikes: it gets read out and typed
 export const tempPassword = () => Array.from({ length: 10 }, () => ALPHABET[randomInt(ALPHABET.length)]).join("");
 
-export type LedUnit = { id: string; name: string; level: string; role: "leader" | "assistant"; termId: string };
+export type LedUnit = { id: string; code: string; name: string; level: string; role: "leader" | "assistant"; termId: string };
 export type Ctx = {
   kind: "user" | "leader";
   id: string; // users.id or leadership_terms.id
+  code: string; // the person's church ID
   name: string;
   phone: string;
   actor: string;
@@ -59,7 +60,7 @@ export async function startLogin(username: string, password: string, ip: string)
   const [user] = phone ? await query("SELECT id, name, phone, password_hash FROM users WHERE phone = $1 AND active", [phone]) : [];
   const [unit] = user ? [] : await query("SELECT a.unit_id, a.password_hash FROM unit_accounts a JOIN units u ON u.id = a.unit_id WHERE a.username = $1 AND u.archived_at IS NULL", [name]);
   const ok = await checkPassword(password, (user ?? unit)?.password_hash ?? (await (dummy ??= hashPassword("no such account"))));
-  if (!ok || !(user ?? unit)) throw new Oops(401, "That username and password don't match.");
+  if (!ok || !(user ?? unit)) throw new Oops(401, "Wrong username or password.");
   for (const u of undo) await u();
   const [c] = await query("INSERT INTO login_challenges (user_id, unit_id) VALUES ($1,$2) RETURNING id", [user?.id ?? null, unit?.unit_id ?? null]);
   const people = user
@@ -96,7 +97,7 @@ export async function verifyCode(challenge: string, code: string) {
   // Counted first, in its own statement, so parallel guesses can't share one attempt.
   const [c] = await query("UPDATE login_challenges SET attempts = attempts + 1 WHERE id = $1 AND used_at IS NULL AND code_hash IS NOT NULL AND code_expires_at > now() AND attempts < 5 RETURNING *", [challenge]);
   if (!c) throw new Oops(410, "This code has expired. Send a new one.");
-  if (c.code_hash !== sha(challenge + code.trim())) throw new Oops(401, c.attempts >= 5 ? "Wrong code too many times. Send a new one." : "That code isn't right. Check the text and try again.");
+  if (c.code_hash !== sha(challenge + code.trim())) throw new Oops(401, c.attempts >= 5 ? "Wrong code too many times. Send a new one." : "Wrong code. Check your SMS.");
   const token = randomBytes(32).toString("base64url");
   await tx(async (q) => {
     const [won] = await q("UPDATE login_challenges SET used_at = now() WHERE id = $1 AND used_at IS NULL RETURNING id", [challenge]);
@@ -110,17 +111,17 @@ export async function readSession(token: string | undefined): Promise<Ctx | null
   if (!token) return null;
   const tokenHash = sha(token);
   const [s] = await query(
-    `SELECT s.user_id, s.term_id, u.name uname, u.phone uphone, u.must_change, r.name role, r.permissions, t.name tname, t.phone tphone, a.must_change unit_must
+    `SELECT s.user_id, s.term_id, COALESCE(u.code, t.code) code, u.name uname, u.phone uphone, u.must_change, r.name role, r.permissions, t.name tname, t.phone tphone, a.must_change unit_must
      FROM sessions s LEFT JOIN users u ON u.id = s.user_id LEFT JOIN roles r ON r.id = u.role_id
      LEFT JOIN leadership_terms t ON t.id = s.term_id LEFT JOIN unit_accounts a ON a.unit_id = t.unit_id
      WHERE s.token_hash = $1 AND s.expires_at > now() AND (u.active OR (t.id IS NOT NULL AND t.ended_at IS NULL))`, [tokenHash]);
   if (!s) return null;
-  if (s.user_id) return { kind: "user", id: s.user_id, name: s.uname, phone: s.uphone, actor: `${s.uname} (${s.role})`, perms: new Set(s.permissions), roleName: s.role, units: [], mustChange: s.must_change, tokenHash };
+  if (s.user_id) return { kind: "user", id: s.user_id, code: s.code, name: s.uname, phone: s.uphone, actor: `${s.uname} (${s.role})`, perms: new Set(s.permissions), roleName: s.role, units: [], mustChange: s.must_change, tokenHash };
   // One person can lead at several levels: the code proved the phone, so every unit led from it opens.
   const units = await query<LedUnit>(
-    `SELECT u.id, u.name, l.name level, t.role, t.id "termId" FROM leadership_terms t JOIN units u ON u.id = t.unit_id JOIN levels l ON l.id = u.level_id
+    `SELECT u.id, u.code, u.name, l.name level, t.role, t.id "termId" FROM leadership_terms t JOIN units u ON u.id = t.unit_id JOIN levels l ON l.id = u.level_id
      WHERE t.phone = $1 AND t.ended_at IS NULL AND u.archived_at IS NULL ORDER BY (t.id = $2) DESC, l.rank`, [s.tphone, s.term_id]);
-  return { kind: "leader", id: s.term_id, name: s.tname, phone: s.tphone, actor: `${s.tname} (${units[0]?.name ?? "leader"})`, perms: new Set(), roleName: "Leader", units, mustChange: s.unit_must ?? false, tokenHash };
+  return { kind: "leader", id: s.term_id, code: s.code, name: s.tname, phone: s.tphone, actor: `${s.tname} (${units[0]?.name ?? "leader"})`, perms: new Set(), roleName: "Leader", units, mustChange: s.unit_must ?? false, tokenHash };
 }
 
 export async function changePassword(ctx: Ctx, password: string) {

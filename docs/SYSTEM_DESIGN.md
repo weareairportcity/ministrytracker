@@ -41,6 +41,22 @@ graph TD
 - A leader can create units, leaders and logins **anywhere below their own unit**, but not beside or above it.
 - Units are archived, not deleted, once they have history.
 
+### Church IDs
+
+Every unit and every person has one short ID, given by the database. It is never typed in, never changes and is never used again for anyone else.
+
+| What | Example |
+|---|---|
+| Church, PFCC, Group, Fellowship, Cell | `TACCCH00012027`, `TACCPFCC00012027`, `TACCGRP00012027`, `TACCFEL00032027`, `TACCCELL00122027` |
+| Any person | `TACCP02142027` |
+
+- The parts are the church's abbreviation, the kind, a number, and the year the ID was given, with no dashes. The number carries on from year to year and gets longer when needed, so IDs can't run out. Admins can change the abbreviation for new IDs.
+- An ID says what something is, not where it sits, so moving a cell or a member keeps it. A new level gets its own prefix from its name.
+- **One person, one ID:** a visitor who joins, a member who leads, and somebody who leaves and comes back all keep the same ID. The same name with the same phone number is taken to be the same person. Earlier names and numbers stay known.
+- Two members on the list at once always have different IDs, even if they share a phone.
+- Known gap: someone entered with a different spelling **and** never matched before gets a second ID. Joining two records into one is not built yet.
+- People can be searched by ID. A person added offline gets theirs when the phone next connects.
+
 **Starting data:** the 2 PFCCs, Children's Church, 5 groups and 29 fellowships in TACC web can be imported once. After that they are ordinary editable records. Cells are created by the leaders above them.
 
 ## 3. People and access
@@ -61,9 +77,13 @@ graph TD
 
 This keeps the shared login you asked for, while every action still records **which person** did it.
 
-- The device stays signed in for 90 days **[Assumed]**.
+- The device stays signed in for 90 days after its last use.
 - Someone who leads several units gets a switcher and does not sign in again.
 - **Changing a leader** ends the old term, starts the new one, signs out the old leader's devices and requires a new password, in one step. Reports and fees stay with the unit.
+
+### First sign-in
+
+A leader's first sign-in goes: welcome, **new password (required)**, list or swipe for attendance, add the first few people, all set. The last two choices can be skipped. The new password is already enforced by the server: nothing else opens until it is chosen. After a login is reset, steps already done are skipped. The last screen shows the person's ID and their unit's ID. If they came from a reminder link, the button opens that report.
 
 ### Roles
 
@@ -107,7 +127,7 @@ Fields come from the Membership Database template:
 - A matching phone number shows a warning with the existing person. It does not block, because families share phones.
 - The template can be filled in and imported, with a preview of errors before anything is saved.
 
-**Consistency** is calculated from the last 8 services the member was expected at: Green 75% or more, Yellow 40–74%, Red below 40% **[Assumed]**. The thresholds are editable. It appears as a word with a filled, half-filled or empty dot, keeping the interface monochrome.
+**Consistency** is calculated from the last 8 services the member was expected at: Green 75% or more, Yellow 40–74%, Red below 40% **[Assumed]**. The thresholds are editable. It appears as a word with a filled, half-filled or empty dot, so it never relies on colour.
 
 ### Visitors and first timers
 
@@ -187,18 +207,17 @@ The leader picks the receiving staff member from a list. The report counts as su
 One screen, two modes. Switching modes keeps every mark.
 
 **List (default)**
-- Everyone starts unmarked. "Mark all present", then tap whoever is absent.
+- Tap whoever is here, or "Everyone is here" and then tap whoever is not. Anyone not tapped counts as absent; the foot of the screen says how many.
 - Search appears for larger cells.
 
 **Swipe**
-- Right is present, left is absent, down returns the card to the back of the deck.
-- Undo, plus visible Absent / Later / Present buttons. Arrow keys on a laptop.
-- When only skipped people remain, the deck goes round again.
+- Right is here, left is absent. Undo brings the last card back.
+- Visible Absent and Here buttons. Arrow keys on a laptop.
 
 **Both**
-- "Add person" opens a short form: member, visitor or first timer.
-- Nobody can be left unmarked at submission.
-- Review shows the familiar format, then Submit. "Share" sends the same text to WhatsApp:
+- "Add person" opens a short form: first timer, visitor or member.
+- "Check and send" lists every absent person by name before anything is sent.
+- Once sent, "Share to WhatsApp" sends the familiar text:
 
 ```text
 SUNDAY SERVICE ATTENDANCE
@@ -355,17 +374,25 @@ Two decisions protect the store apps: leader screens run on the device rather th
 
 ## 13. Design system
 
-The supplied style is used with these phone adjustments:
+`DESIGN.md` is the source of truth: the "Tide" look approved on 31 December. In short:
 
-- Touch targets at least 44px. Buttons may look 36–40px, but the tappable area is larger.
-- Input text is 16px on phones, which stops iPhones zooming in.
-- Red (`#e7000b`) is only for errors, overdue items, fees and destructive actions.
-- Present is solid black with a tick; absent is outlined with a cross. Neither relies on colour.
-- Bottom navigation on phones; the `#fafafa` sidebar on laptops.
+- Light only for now: white cards on a pale blue-green page, blue for the main action, and pale colours to tell the numbers apart.
+- Short, plain English on every screen.
+- Main buttons are 48px or more; every touch target is at least 44px. Input text is 16px, which stops iPhones zooming in.
+- Here is a filled tick; not here is an empty ring. Neither relies on colour alone.
+- A floating round bar on phones; a sidebar on laptops.
 - Swipes follow the finger and can be interrupted. Reduced-motion settings are respected.
 
-**Leader app:** Home, Attendance, People, Reports, Fees.
-**Admin:** Overview, Weeks & Services, Structure, People, Reviews, Offerings, Fees, Settings.
+### Time savers
+
+- A reminder text has a short link that opens the report that is due, even if they have to sign in first.
+- Leaders stay signed in while they use the app. The 90 days start again at each visit.
+- "Given to" starts with the person who received the last offering.
+- A leader who missed a deadline can ask the office to reopen the report with one tap.
+- On the attendance list, only people who are here need a tap. Everyone else is listed by name as absent before anything is sent.
+
+**Leader app:** Home, People, Fees, and Units and Overview for those with units below them.
+**Admin:** Overview, Weeks, People, Units, Offerings, Fees, Reviews, Accounts, History, Settings.
 
 ## 14. Assumptions to confirm
 

@@ -11,9 +11,9 @@ export const OB = `
   FROM obligations o JOIN units u ON u.id = o.unit_id JOIN levels l ON l.id = u.level_id
   LEFT JOIN services s ON s.id = o.service_id LEFT JOIN week_meetings m ON m.id = o.meeting_id LEFT JOIN users r ON r.id = o.recipient_id`;
 
-export async function notify(q: Q, n: { unitId?: string; userId?: string; title: string; body: string; key: string; sms?: string | null }) {
-  await q(`INSERT INTO notifications (unit_id, user_id, title, body, dedupe_key, sms_phone, sms_status) VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (dedupe_key) DO NOTHING`,
-    [n.unitId ?? null, n.userId ?? null, n.title, n.body, n.key, n.sms ?? null, n.sms ? "queued" : null]);
+export async function notify(q: Q, n: { unitId?: string; userId?: string; title: string; body: string; key: string; sms?: string | null; link?: string }) {
+  await q(`INSERT INTO notifications (unit_id, user_id, title, body, dedupe_key, sms_phone, sms_status, link) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (dedupe_key) DO NOTHING`,
+    [n.unitId ?? null, n.userId ?? null, n.title, n.body, n.key, n.sms ?? null, n.sms ? "queued" : null, n.link ?? null]);
 }
 
 /**
@@ -64,7 +64,7 @@ async function charge(q: Q, id: string, actor: string) {
     `INSERT INTO ledger_entries (unit_id, obligation_id, kind, pesewas, leader_name, reason, actor) VALUES ($1,$2,'charge',$3,$4,$5,$6)
      ON CONFLICT (obligation_id) WHERE kind = 'charge' DO NOTHING RETURNING id`,
     [o.unit_id, id, rate.pesewas, o.leader_name, `${o.title} not submitted, ${day(o.happens_at)}`, actor]);
-  if (row) await notify(q, { unitId: o.unit_id, key: `fee:${id}`, title: `Fee added: ${cedis(rate.pesewas)}`, body: `${o.title} was not submitted by ${when(o.due_at)}.` });
+  if (row) await notify(q, { unitId: o.unit_id, key: `fee:${id}`, link: `report/${id}`, title: `Fee added: ${cedis(rate.pesewas)}`, body: `${o.title} was not submitted by ${when(o.due_at)}.` });
   return Boolean(row);
 }
 
@@ -207,6 +207,17 @@ export async function decide(q: Q, ctx: Ctx, id: string, approve: boolean, note:
 }
 
 /** Opens closed reports again. The fee and the Late mark both stay. */
+/** A leader who missed a deadline asks the office to open the report again. One notice a day is enough. */
+export async function askToReopen(q: Q, ctx: Ctx, id: string) {
+  const [o] = await q(`${OB} WHERE o.id = $1`, [id]);
+  if (!o || !ctx.units.some((u) => u.id === o.unit_id)) throw new Oops(403, "Only this unit's leader can ask.");
+  if (o.status !== "missed" || (o.reopened_until && o.reopened_until > new Date())) throw new Oops(409, "This report isn't closed.");
+  const today = new Date().toISOString().slice(0, 10);
+  for (const u of await q("SELECT u.id FROM users u JOIN roles r ON r.id = u.role_id WHERE u.active AND 'reports.reopen' = ANY(r.permissions)"))
+    await notify(q, { userId: u.id, key: `ask:${id}:${today}:${u.id}`, link: `event/${o.service_id ?? o.meeting_id}`, title: `${o.unit_name} wants to send a late report`, body: `${ctx.name} asks you to open ${o.title}, ${day(o.happens_at)}.` });
+  await audit(q, ctx.actor, "report.ask", "obligation", id);
+}
+
 export async function reopen(q: Q, ctx: Ctx, ids: string[], until: Date) {
   if (!(until.getTime() > Date.now())) throw new Oops(400, "Choose a closing time in the future.");
   const rows = await q(`UPDATE obligations SET reopened_until = $2 WHERE id = ANY($1::uuid[]) AND status = 'missed' AND closed_at IS NOT NULL RETURNING id`, [ids, until]);
@@ -214,7 +225,7 @@ export async function reopen(q: Q, ctx: Ctx, ids: string[], until: Date) {
   for (const r of rows) {
     const [o] = await q(`${OB} WHERE o.id = $1`, [r.id]);
     const [t] = await q("SELECT phone FROM leadership_terms WHERE unit_id = $1 AND role='leader' AND ended_at IS NULL", [o.unit_id]);
-    await notify(q, { unitId: o.unit_id, key: `reopen:${r.id}:${until.toISOString()}`, sms: t?.phone, title: `${o.title} is open again`, body: `${o.unit_name}: send it before ${when(until)}. It will be marked late and the fee stays.` });
+    await notify(q, { unitId: o.unit_id, key: `reopen:${r.id}:${until.toISOString()}`, sms: t?.phone, link: `report/${r.id}`, title: `${o.title} is open again`, body: `${o.unit_name}: send it before ${when(until)}. It will be marked late and the fee stays.` });
   }
   await audit(q, ctx.actor, "report.reopen", "obligation", null, { ids: rows.map((r) => r.id), until });
   return rows.length;

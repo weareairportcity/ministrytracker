@@ -69,3 +69,6 @@ export function reportText(r: Counts & { title: string; date: string; level: str
   if (r.offering != null) lines.push(`Offering: ${cedis(r.offering)}${r.recipient ? `, given to ${r.recipient}` : ""}`);
   return lines.join("\n");
 }
+
+/** What to call someone: "Pastor John" keeps the title, everyone else is their first name. */
+export const firstName = (name: string) => name.match(/^(?:(?:pastor|ps|rev|bishop|deacon|deaconess|mr|mrs|ms|dr)\.?\s+)?\S+/i)?.[0] ?? name;

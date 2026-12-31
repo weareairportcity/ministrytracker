@@ -1,12 +1,21 @@
 "use client";
-import { useState } from "react";
-import { cedis, day, when } from "@/shared/rules";
+import { CalendarClock, CalendarX, CheckCheck, Check as CheckIcon, Church, CircleCheck, Clock, FileSearch, HandCoins, Hourglass, ImageOff, Inbox, LockOpen, MonitorPlay, Phone, ReceiptText, Send, UserPlus, UsersRound, X, type LucideIcon } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { cedis, clock, day, when, firstName } from "@/shared/rules";
+import { Avatar } from "./avatars";
+import { greeting, longDay } from "./Home";
+import { Leaving } from "./motion";
+import type { UnitsRes } from "./People";
+import { OfferingBadge } from "./ReportFlow";
 import { statusOf } from "./status";
-import { api, can, toast, useApi, useStore, type Report } from "./store";
-import { Badge, Empty, List, Loading, Page, Problem, Row, Section, Segments, Select, Sheet, Submit, Text, useAction } from "./ui";
+import { api, can, refresh, toast, useApi, useStore, type Report } from "./store";
+import { Badge, Bar, cx, Empty, Fact, Hole, Kpi, Kpis, line, List, Loading, Page, Problem, Row, Section, Segments, Select, Sheet, Submit, Text, Tick, Tile, Tip, useAction, type Hue } from "./ui";
 
 type Ev = { id: string; title: string; startsAt: string | null; venue: string | null; service: boolean; mode?: string; online: number | null; dueAt: string; expected: number; submitted: number; present: number; first: number; visitors: number; offering: number; below: { id: string; name: string; expected: number; submitted: number; total: number }[] };
 type Data = { unit: { id: string; name: string; level: string; parent_id: string | null }; weeks: { id: string; name: string }[]; week: { id: string; name: string } | null; events: Ev[] };
+type Line = Report & { trail: string[]; total: number; phone: string | null };
+const Status = ({ o }: { o: Report }) => { const s = statusOf(o); return <span className="shrink-0"><Badge key={s.text} tone={s.tone}>{s.text}</Badge></span>; };
+const reports = (n: number) => `${n} ${n === 1 ? "report" : "reports"}`;
 
 export function Overview({ unit }: { unit?: string }) {
   const { bundle } = useStore();
@@ -14,42 +23,71 @@ export function Overview({ unit }: { unit?: string }) {
   const [week, setWeek] = useState("");
   const [mine, setMine] = useState(led[0]?.id ?? "");
   const r = useApi<Data>(`overview?unit=${unit ?? mine}&week=${week}`);
-  const d = r.data;
-  const own = !unit;
-  const leader = bundle!.me.kind === "leader";
-  if (!d) return <Page title="Overview" back={own ? undefined : leader ? "overview" : ""}><Loading error={r.error} retry={r.reload} rows={6} /></Page>;
+  const d = r.data, own = !unit, leader = bundle!.me.kind === "leader", office = own && !leader;
+  // The one to look at: the latest that has begun, or the next one.
+  const begun = (e: Ev) => +new Date(e.startsAt ?? 0) <= Date.now();
+  const focus = d ? [...d.events].filter((e) => e.service && begun(e)).pop() ?? d.events.find((e) => e.service) ?? d.events[0] : undefined;
+  const late = d ? [...d.events].filter((e) => e.submitted < e.expected && begun(e)).sort((a, b) => +new Date(a.dueAt) - +new Date(b.dueAt) || b.expected - b.submitted - (a.expected - a.submitted))[0] : undefined;
+  const missing = useApi<Line[]>(d && late ? `events/${late.id}/reports?unit=${d.unit.id}` : null);
+  const reviews = useApi<Report[]>(office && bundle!.counts?.reviews ? "reviews" : null), offerings = useApi<Report[]>(office && bundle!.counts?.offerings ? "offerings" : null);
+  if (!d) return <Page title="Overview" crumb="Church" back={own ? undefined : leader ? "overview" : ""}><Loading error={r.error} retry={r.reload} rows={5} kpis /></Page>;
+  if (!d.week && office) return <Setup />;
+  const due = d.events.reduce((n, e) => n + e.expected, 0), sent = d.events.reduce((n, e) => n + e.submitted, 0);
   const up = !own && (d.unit.parent_id && !led.some((u) => u.id === d.unit.id) ? `overview/${d.unit.parent_id}` : leader ? "overview" : "");
+  const gone = (missing.data ?? []).filter((o) => ["expected", "missed"].includes(o.status));
+  const mineToConfirm = (offerings.data ?? []).filter((o) => o.recipientId === bundle!.me.id && o.offeringStatus === "pending");
+  const total = (e: Ev) => e.present + e.first + e.visitors;
+  const need: ReactNode[] = [
+    ...(reviews.data ?? []).slice(0, 3).map((o) => <Need key={`r${o.id}`} o={o} icon={o.status === "review_no_meeting" ? CalendarX : Clock} hue="orange" sub={o.status === "review_no_meeting" ? o.noMeetingReason : `${o.title}, came late`} end={<a className="btn btn-line !min-h-11" href="#/reviews">Review</a>} />),
+    ...mineToConfirm.slice(0, 3).map((o) => <Need key={`o${o.id}`} o={o} icon={HandCoins} hue="green" sub={`${o.leader ?? "The leader"} gave you ${cedis(o.offering!)}`} end={<a className="btn btn-line !min-h-11" href="#/offerings">Confirm</a>} />),
+    ...gone.slice(0, 6).map((o) => <Need key={o.id} o={o} icon={Clock} hue="red" sub={line(o.title, o.leader ? `${o.leader} leads it` : "no leader yet")} end={o.phone ? <a className="btn btn-line !min-h-11" href={`tel:${o.phone}`} aria-label={`Call ${o.leader}`}><Phone size={16} strokeWidth={1.75} aria-hidden className="md:hidden" />Call</a> : undefined} />),
+  ];
+  const below = new Map<string, { id: string; name: string; expected: number; submitted: number }>();
+  for (const e of d.events) for (const b of e.below) { const x = below.get(b.id) ?? { id: b.id, name: b.name, expected: 0, submitted: 0 }; x.expected += b.expected; x.submitted += b.submitted; below.set(b.id, x); }
   return (
-    <Page title={own && !leader ? "Overview" : d.unit.name} back={own ? undefined : (up || "")} lead={own && !leader ? d.unit.name : d.unit.level}>
-      {own && led.length > 1 && <Select label="Unit" value={mine} onChange={setMine}>{led.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</Select>}
-      {d.weeks.length > 1 && <Select label="Week" value={d.week!.id} onChange={setWeek}>{d.weeks.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}</Select>}
-      {!d.week ? <Empty title="No week is published yet"><p className="mb-3">Totals show here once leaders start reporting.</p>{can("weeks.manage") && <a className="btn btn-main" href="#/weeks">Set up a week</a>}</Empty>
-        : !d.events.length ? <Empty title={`Nothing was expected in ${d.week.name}`} /> : d.events.map((e) => <Event key={e.id} e={e} unit={d.unit.id} />)}
+    <Page title={office ? greeting(bundle!.me.name) : d.unit.name} bar="Overview" crumb={d.week?.name ?? "Church"} back={own ? undefined : (up || "")} over={office ? longDay(new Date()) : d.unit.level}
+      lead={!d.week ? "No week yet." : due === 0 ? "No reports are due." : sent === due ? "Every report is in." : late ? `${late.title}: ${reports(late.expected - late.submitted)} not sent. Due ${when(late.dueAt)}.` : `${sent} of ${reports(due)} in so far.`}
+      action={late && <a className="btn btn-main" href={`#/event/${late.id}/${d.unit.id}`}>See the {late.expected - late.submitted} not sent</a>}>
+      {(own && led.length > 1 || d.weeks.length > 1) && <div className="grid gap-3 sm:grid-cols-2 lg:max-w-[600px]">{own && led.length > 1 && <Select label="Unit" value={mine} onChange={setMine}>{led.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</Select>}
+        {d.weeks.length > 1 && <Select label="Week" value={d.week!.id} onChange={setWeek}>{d.weeks.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}</Select>}</div>}
+      {focus && <Kpis four>
+        <Kpi icon={Church} hue="blue" label={focus.service ? "At church" : "Here"} value={total(focus)} note={`From ${reports(focus.submitted)}`} />
+        <Kpi icon={MonitorPlay} hue="violet" label="Online" value={focus.online ?? 0} note={focus.mode === "onsite" || !focus.mode ? "Not online" : focus.online === null ? "Not entered yet" : focus.title} />
+        <Kpi icon={UserPlus} hue="teal" label="First timers" value={focus.first} note="Joining a cell" />
+        <Kpi icon={Send} hue="orange" label="Reports in" value={focus.submitted} of={focus.expected} note={focus.title} />
+      </Kpis>}
+      <div className="grid items-start gap-4 md:gap-5 xl:grid-cols-[minmax(0,1.9fr)_minmax(280px,1fr)]">
+        {need.length > 0 && <Section title="Needs attention" count={(reviews.data?.length ?? 0) + mineToConfirm.length + gone.length} hint="Oldest first"><List>{need}</List></Section>}
+        {below.size > 0 && <Section title="Reports in" hint="This week"><div className="flex flex-col py-2">{[...below.values()].map((b) => { const k = b.submitted / b.expected; return <a key={b.id} href={`#/overview/${b.id}`} className="flex min-h-12 flex-col justify-center gap-1.5 px-[18px] py-2 text-[15px] hover:bg-soft"><span className="flex justify-between gap-3"><span className="min-w-0 break-words">{b.name}</span><span className="shrink-0 text-mute tabular-nums">{b.submitted} of {b.expected}</span></span><Bar value={k} hue={k > 0.8 ? "green" : k > 0.6 ? "yellow" : "orange"} /></a>; })}</div></Section>}
+      </div>
+      {!d.week ? <div className="card"><Empty art icon={Inbox} title="No reports yet"><p>They show here once a week is published.</p></Empty></div>
+        : <Section title="This week" hint="Tap one to see every report"><List>{d.events.map((e) => { const wait = e.startsAt && +new Date(e.startsAt) > Date.now() && !e.submitted; return <Row key={e.id} href={e.expected ? `event/${e.id}/${d.unit.id}` : undefined} icon={e.service ? Church : UsersRound} hue={e.service ? "blue" : "teal"} title={e.title}
+            sub={<>{line(e.startsAt ? when(e.startsAt) : `Due ${when(e.dueAt)}`, e.venue)}{!wait && <span className="block">{line(e.expected > 0 && `${total(e)} here`, e.online !== null && `${e.online} online`, e.first > 0 && `${e.first} first ${e.first === 1 ? "timer" : "timers"}`, e.offering > 0 && `${cedis(e.offering)} offering`)}</span>}</>}
+            end={wait ? <Badge>Coming up</Badge> : e.expected ? <span className="shrink-0 text-right text-[15px] tabular-nums"><span className="font-semibold">{e.submitted} of {e.expected}</span><span className="sub block">reports in</span></span> : undefined} />; })}</List></Section>}
     </Page>
   );
 }
-function Event({ e, unit }: { e: Ev; unit: string }) {
-  const total = e.present + e.first + e.visitors;
-  const future = e.startsAt && +new Date(e.startsAt) > Date.now();
+const Need = ({ o, icon, hue, sub, end }: { o: Report; icon: LucideIcon; hue: Hue; sub: ReactNode; end?: ReactNode }) => <div className="row"><Tile icon={icon} hue={hue} /><a href={`#/view/${o.id}`} className="flex min-w-0 flex-1 flex-col gap-0.5"><span className="flex flex-wrap items-center gap-x-2 gap-y-1 leading-[1.4] font-medium break-words">{o.unit}<Status o={o} /></span><span className="sub">{sub}</span></a>{end}</div>;
+
+/** The first days, before any week is published. */
+function Setup() {
+  const { bundle } = useStore();
+  const units = useApi<UnitsRes>("units"), weeks = useApi<{ id: string; name: string }[]>(can("weeks.manage") ? "weeks" : null);
+  const n = bundle!.counts?.units ?? 0, led = units.data?.units.filter((u) => u.parentId && u.leaders.some((l) => l.role === "leader")).length ?? 0, w = weeks.data?.[0];
+  const steps = [
+    { done: n > 1, title: "Add your units", sub: n > 1 ? `${n} added` : "From church to cell", act: can("structure.manage"), href: "units", go: "Add units" },
+    { done: led > 0, title: "Add the leaders", sub: led ? `${led} added` : "Each one gets a login by SMS", act: can("structure.manage"), href: "units", go: "Add leaders" },
+    { done: false, title: w ? `Publish ${w.name}` : "Publish a week", sub: "Leaders see their first reports", act: can("weeks.manage"), href: w ? `week/${w.id}` : "weeks", go: "Open week" },
+  ];
+  const next = steps.find((s) => !s.done);
   return (
-    <section className="card overflow-hidden">
-      <div className="flex flex-col gap-4 p-5">
-        <div className="flex flex-wrap items-baseline justify-between gap-x-4"><h2>{e.title}</h2><p className="text-muted">{[e.startsAt ? when(e.startsAt) : `Due ${when(e.dueAt)}`, e.venue].filter(Boolean).join(" · ")}</p></div>
-        {future && !e.submitted && e.online === null ? <p className="text-muted">Not held yet.</p> : <div className="flex flex-wrap items-end gap-x-10 gap-y-3">
-          {e.expected > 0 && <div><p className="text-[36px] leading-[1.11] font-semibold tracking-[-0.9px] tabular-nums">{total.toLocaleString()}</p><p className="text-muted">{e.service ? "onsite" : "attended"}</p></div>}
-          {e.online !== null && <div><p className="text-[36px] leading-[1.11] font-semibold tracking-[-0.9px] tabular-nums">{e.online.toLocaleString()}</p><p className="text-muted">online</p></div>}
-          {e.expected > 0 && <p className="text-muted tabular-nums">{e.present} members, {e.first} first timers, {e.visitors} visitors{e.offering > 0 && <><br />Offerings {cedis(e.offering)}</>}</p>}
-        </div>}
-      </div>
-      {e.expected > 0 && <div className="rows border-t border-hairline">
-        <Row href={`event/${e.id}/${unit}`} title={<span className="tabular-nums">{e.submitted} of {e.expected} reports sent</span>} sub={e.submitted < e.expected ? "See who hasn't sent" : "See every report"} />
-        {e.below.map((b) => <Row key={b.id} href={`overview/${b.id}`} title={b.name} sub={<span className="tabular-nums">{b.submitted} of {b.expected} sent</span>} end={<span className="text-[16px] font-semibold tabular-nums">{b.total}</span>} />)}
-      </div>}
-    </section>
+    <Page title={`Welcome, ${firstName(bundle!.me.name)}`} bar="Overview" over={longDay(new Date())} lead="3 steps to start.">
+      <Section title="Set up the church" hint={`${steps.filter((s) => s.done).length} of 3 done`}><List>{steps.map((s) => <Row key={s.title} lead={s.done ? <Tick /> : <Hole />} title={s.title} sub={s.sub} end={!s.done && s.act ? <a className={cx("btn", s === next ? "btn-main" : "btn-line")} href={`#/${s.href}`}>{s.go}</a> : undefined} />)}</List></Section>
+      <Empty art icon={Inbox} title="Reports will show here." />
+    </Page>
   );
 }
 
-type Line = Report & { trail: string[]; total: number };
 export function EventReports({ id, unit }: { id: string; unit?: string }) {
   const { bundle } = useStore();
   const r = useApi<Line[]>(`events/${id}/reports?unit=${unit ?? ""}`);
@@ -62,71 +100,86 @@ export function EventReports({ id, unit }: { id: string; unit?: string }) {
   const list = show === "missing" ? missing : r.data;
   const canOpen = can("reports.reopen"), missed = missing.filter((o) => o.status === "missed");
   return (
-    <Page title={r.data[0]?.title ?? "Reports"} back={back} lead={r.data[0] && `${day(r.data[0].at)}. Due ${when(r.data[0].dueAt)}.`}>
+    <Page title={r.data[0]?.title ?? "Reports"} crumb="Overview" back={back} lead={r.data[0] && `${day(r.data[0].at)}. Due ${when(r.data[0].dueAt)}.`}
+      action={canOpen && show === "missing" && missed.length > 0 && <><button className="btn btn-line" onClick={() => setPicked(picked.size === missed.length ? new Set() : new Set(missed.map((o) => o.id)))}>{picked.size === missed.length ? "Choose none" : `Choose all ${missed.length} missed`}</button><button className="btn btn-main" disabled={!picked.size} onClick={() => setOpen(true)}><LockOpen size={18} strokeWidth={1.75} aria-hidden />Reopen {picked.size || ""}</button></>}>
       <Segments label="Show" value={show} onChange={setShow} options={[["missing", `Not sent (${missing.length})`], ["all", `All (${r.data.length})`]]} />
-      {canOpen && show === "missing" && missed.length > 0 && <div className="flex flex-wrap items-center gap-2"><button className="btn btn-line" onClick={() => setPicked(picked.size === missed.length ? new Set() : new Set(missed.map((o) => o.id)))}>{picked.size === missed.length ? "Choose none" : `Choose all ${missed.length} missed`}</button><button className="btn btn-main" disabled={!picked.size} onClick={() => setOpen(true)}>Reopen {picked.size || ""}</button></div>}
       {list.length ? <List>{list.map((o) => {
-        const s = statusOf(o);
-        const row = <><span className="flex min-w-0 flex-1 flex-col"><span className="font-medium">{o.unit}</span><span className="text-muted">{[o.trail.slice(-1)[0], o.leader].filter(Boolean).join(" · ")}</span></span>{o.version > 0 && !o.noMeetingReason && <span className="font-semibold tabular-nums">{o.total}</span>}<Badge tone={s.tone}>{s.text}</Badge></>;
-        return canOpen && show === "missing" && o.status === "missed"
-          ? <label key={o.id} className="row cursor-pointer"><input type="checkbox" className="size-5" checked={picked.has(o.id)} onChange={(e) => setPicked((p) => { const n = new Set(p); if (e.target.checked) n.add(o.id); else n.delete(o.id); return n; })} />{row}</label>
-          : <a key={o.id} className="row" href={`#/view/${o.id}`}>{row}</a>;
-      })}</List> : <Empty title={r.data.length ? "Every report is in" : "No reports are expected here"} />}
-      {open && <Reopen ids={[...picked]} onClose={() => setOpen(false)} onDone={async () => { setOpen(false); setPicked(new Set()); await r.reload(); }} />}
+        const inner = <><span className="flex min-w-0 flex-1 flex-col gap-0.5"><span className="leading-[1.4] font-medium break-words">{o.unit}</span><span className="sub">{line(o.trail.slice(-1)[0], o.leader ?? "no leader yet")}</span></span>{o.version > 0 && !o.noMeetingReason && <span className="font-semibold tabular-nums">{o.total}</span>}<Status o={o} /></>;
+        const call = o.phone && ["expected", "missed"].includes(o.status) && <a className="btn btn-icon mr-2" href={`tel:${o.phone}`} aria-label={`Call ${o.leader}`}><Phone size={20} strokeWidth={1.75} aria-hidden /></a>;
+        return <div key={o.id} className="flex items-center">{canOpen && show === "missing" && o.status === "missed"
+          ? <label className="row min-w-0 flex-1 cursor-pointer"><input type="checkbox" className="tickbox" checked={picked.has(o.id)} onChange={(e) => setPicked((p) => { const n = new Set(p); if (e.target.checked) n.add(o.id); else n.delete(o.id); return n; })} />{inner}</label>
+          : <a className="row min-w-0 flex-1" href={`#/view/${o.id}`}>{inner}</a>}{call}</div>;
+      })}</List> : <div className="card"><Empty art icon={r.data.length ? CheckCheck : Inbox} hue={r.data.length ? "green" : "blue"} title={r.data.length ? "Every report is in" : "No reports are due here"} /></div>}
+      <Leaving>{open && <Reopen key="open" ids={[...picked]} onClose={() => setOpen(false)} onDone={async () => { setOpen(false); setPicked(new Set()); await r.reload(); }} />}</Leaving>
     </Page>
   );
 }
 function Reopen({ ids, onClose, onDone }: { ids: string[]; onClose: () => void; onDone: () => Promise<void> }) {
   const [until, setUntil] = useState(() => new Date(Date.now() + 864e5).toISOString().slice(0, 14) + "00");
   const a = useAction();
-  return <Sheet title={`Reopen ${ids.length} ${ids.length === 1 ? "report" : "reports"}`} onClose={onClose}><form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); void a.run(async () => { const r = await api<{ reopened: number }>("POST", "reopen", { ids, until: `${until}:00.000Z` }); toast(`${r.reopened} reopened. Their leaders will be texted.`); await onDone(); }); }}><p className="text-muted">The leader can send it until the time you choose. It stays marked late and the fee stays.</p><Text label="Close again at" type="datetime-local" value={until} onChange={setUntil} required /><Problem error={a.error} /><Submit busy={a.busy}>Reopen</Submit></form></Sheet>;
+  return <Sheet title={`Reopen ${reports(ids.length)}`} icon={LockOpen} hue="teal" onClose={onClose}><form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); void a.run(async () => { const r = await api<{ reopened: number }>("POST", "reopen", { ids, until: `${until}:00.000Z` }); toast(`${r.reopened} reopened`, false, { sub: "Their leaders get an SMS" }); await onDone(); }); }}><p className="lead">They can send it until the time you choose. It still counts as late, and they still pay the fee.</p><Text label="Close again at" type="datetime-local" value={until} onChange={setUntil} required /><Problem error={a.error} /><Submit busy={a.busy}>Reopen</Submit></form></Sheet>;
 }
 
-type Full = Report & { reviewedBy: string | null; counts: { present: number; absent: number; firstTimers: number; visitors: number }; marks: never } & { marks: { name: string; mark: string; cell: string }[]; visitorNames: { name: string; phone: string }[] };
+type Full = Omit<Report, "marks"> & { reviewedBy: string | null; counts: { present: number; absent: number; firstTimers: number; visitors: number }; marks: { name: string; mark: string; cell: string }[]; visitorNames: { name: string; phone: string }[] };
 export function ReportView({ id }: { id: string }) {
   const { bundle } = useStore();
   const r = useApi<Full>(`reports/${id}`);
   const o = r.data;
   const back = bundle!.me.kind === "leader" ? "overview" : "";
-  if (!o) return <Page title="Report" back={back}><Loading error={r.error} retry={r.reload} rows={6} /></Page>;
-  const s = statusOf(o), marks = o.marks as { name: string; mark: string; cell: string }[];
-  const names = (m: string) => marks.filter((x) => x.mark === m).map((x) => x.name);
-  const block = (title: string, list: string[]) => list.length > 0 && <Section title={`${title} (${list.length})`}><p className="px-1">{list.join(", ")}</p></Section>;
+  if (!o) return <Page title="Report" back={back}><Loading error={r.error} retry={r.reload} rows={6} kpis /></Page>;
+  const names = (m: string) => o.marks.filter((x) => x.mark === m).map((x) => x.name);
+  const block = (title: string, list: string[]) => list.length > 0 && <Section title={title} count={list.length}><div className="grid gap-x-2 py-1.5 sm:grid-cols-2 xl:grid-cols-3">{list.map((n, i) => <span key={i} className="flex min-h-12 items-center gap-3 px-[18px] text-[15px] font-medium"><Avatar name={n} size={32} />{n}</span>)}</div></Section>;
+  const c = o.counts;
   return (
-    <Page title={o.unit} back={back} lead={`${o.title}, ${day(o.at)}`} action={<Badge tone={s.tone}>{s.text}</Badge>}>
+    <Page title={o.unit} bar="Report" crumb={o.title} back={back} lead={`${o.title}, ${day(o.at)}`} action={<Status o={o as unknown as Report} />}>
       {o.version ? <>
-        <p className="px-1 text-muted">Sent by {o.submittedBy}, {when(o.receivedAt!)}.{o.reviewedBy && ` Reviewed by ${o.reviewedBy}.`}</p>
-        {o.noMeetingReason ? <Section title="No meeting"><p className="px-1">{o.noMeetingReason}</p></Section> : <>
-          <List>{([["Members", o.counts.present], ["Visitors", o.counts.visitors], ["First timers", o.counts.firstTimers], ["Total attendance", o.counts.present + o.counts.visitors + o.counts.firstTimers], ["Absent", o.counts.absent]] as const).map(([k, v]) => <div key={k} className="row justify-between"><span>{k}</span><span className="font-medium tabular-nums">{v}</span></div>)}
-            {o.kind === "meeting" && <div className="row justify-between"><span>Offering{o.recipient && <span className="text-muted">, given to {o.recipient}</span>}</span><span className="font-medium tabular-nums">{cedis(o.offering ?? 0)}</span></div>}</List>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          {o.hasPhoto ? <img src={`/api/v1/reports/${id}/photo`} alt={`${o.unit} meeting`} className="card w-full object-cover" /> : o.photoExpected && <p className="px-1 text-ember">The photo hasn&rsquo;t arrived.</p>}
-          {block("Present", names("present"))}{block("First timers", names("first_timer"))}{block("Absent", names("absent"))}{block("Visitors", o.visitorNames.map((v) => v.name))}
-        </>}
-      </> : <Empty title="Nothing has been sent"><p>Due {when(o.dueAt)}.</p></Empty>}
-      {o.owed > 0 && <p className="px-1 text-ember">Fee: {cedis(o.owed)}</p>}
+        {o.noMeetingReason ? <Tip icon={CalendarX} hue="orange"><span className="font-medium">No meeting.</span> {o.noMeetingReason}</Tip> : <Kpis four>
+          <Kpi icon={UsersRound} hue="blue" label={o.kind === "meeting" ? "Here" : "At church"} value={c.present + c.visitors + c.firstTimers} note={`${c.present} ${c.present === 1 ? "member" : "members"}`} /><Kpi icon={CalendarX} hue="red" label="Absent" value={c.absent} note="Members" />
+          <Kpi icon={UserPlus} hue="teal" label="First timers" value={c.firstTimers} note="New that day" /><Kpi icon={UsersRound} hue="orange" label="Visitors" value={c.visitors} note="For the day" /></Kpis>}
+        <List><Fact label="Sent">{line(when(o.receivedAt!), o.submittedBy)}</Fact>{o.reviewedBy && <Fact label="Reviewed by">{o.reviewedBy}</Fact>}
+          {o.kind === "meeting" && !o.noMeetingReason && <Fact label="Offering">{cedis(o.offering ?? 0)}{o.offeringStatus && <OfferingBadge status={o.offeringStatus} />}</Fact>}{o.recipient && <Fact label="Given to">{o.recipient}</Fact>}
+          {o.owed > 0 && <Fact label="Fee"><span className="text-danger">{cedis(o.owed)}</span></Fact>}</List>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        {o.hasPhoto ? <img src={`/api/v1/reports/${id}/photo`} alt={`${o.unit} meeting`} className="w-full max-w-[720px] rounded-[20px] bg-soft object-cover" /> : o.photoExpected && !o.noMeetingReason && <Tip icon={ImageOff} hue="orange">The photo hasn&rsquo;t come yet.</Tip>}
+        {block("Here", names("present"))}{block("First timers", names("first_timer"))}{block("Absent", names("absent"))}{block("Visitors", o.visitorNames.map((v) => v.name))}
+      </> : <><div className="card"><Empty art icon={Hourglass} hue="orange" title="Not sent yet"><p>Due {when(o.dueAt)}.</p></Empty></div>{o.owed > 0 && <List><Fact label="Fee"><span className="text-danger">{cedis(o.owed)}</span></Fact></List>}</>}
     </Page>
   );
 }
 
+const short = (o: Report) => (o.status === "review_no_meeting" ? o.noMeetingReason : o.status === "review_late" ? `${o.title}, no signal` : `${o.title}, the app was down`);
 export function Reviews() {
   const r = useApi<Report[]>("reviews");
-  const [open, setOpen] = useState<Report | null>(null);
+  const [chosen, setChosen] = useState<string | null>(null);
+  const o = r.data?.find((x) => x.id === chosen) ?? r.data?.[0];
+  const n = r.data?.length ?? 0;
   return (
-    <Page title="Reviews" lead="Cases where a person decides if the fee applies.">
-      {!r.data ? <Loading error={r.error} retry={r.reload} /> : r.data.length ? <List>{r.data.map((o) => <Row key={o.id} onClick={() => setOpen(o)} title={o.unit} sub={<>{o.title}, {day(o.at)}<br />{why(o)}</>} />)}</List> : <Empty title="Nothing to review" />}
-      {open && <Decide o={open} onClose={() => setOpen(null)} onDone={async () => { setOpen(null); await r.reload(); }} />}
+    <Page title="Reviews" lead={r.data && (n ? `${n} ${n === 1 ? "leader is" : "leaders are"} waiting for your answer.` : "Nobody is waiting for you.")}>
+      {!r.data ? <Loading error={r.error} retry={r.reload} /> : !o ? <div className="card"><Empty art icon={CheckCheck} hue="green" title="Nothing to review"><p>Late reports and missed meetings show here.</p></Empty></div>
+        : <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
+          <Section title="Waiting" count={n}><div className="rows">{r.data.map((x) => <button key={x.id} type="button" aria-pressed={x === o} onClick={() => setChosen(x.id)} className={cx("row", x === o && "!bg-tint")}><Avatar name={x.leader ?? x.unit} /><span className="flex min-w-0 flex-1 flex-col gap-0.5"><span className="flex flex-wrap items-center gap-2 leading-[1.4] font-medium break-words">{x.unit}<Status o={x} /></span><span className="sub">{short(x)}</span></span></button>)}</div></Section>
+          <Decide key={o.id} o={o} onDone={async () => { setChosen(null); await r.reload(); void refresh().catch(() => {}); }} /></div>}
     </Page>
   );
 }
-const why = (o: Report) => (o.status === "review_no_meeting" ? `No meeting: ${o.noMeetingReason}` : o.status === "review_late" ? `Phone says finished ${when(o.finishedAt!)}, arrived ${when(o.receivedAt!)}` : "The app was down before the deadline");
-function Decide({ o, onClose, onDone }: { o: Report; onClose: () => void; onDone: () => Promise<void> }) {
+function Decide({ o, onDone }: { o: Report; onDone: () => Promise<void> }) {
   const [note, setNote] = useState("");
   const a = useAction();
-  const act = (approve: boolean) => a.run(async () => { await api("POST", `reviews/${o.id}`, { approve, note }); toast(approve ? "Approved" : "Fee applied"); await onDone(); });
-  return <Sheet title={o.unit} onClose={onClose}><div className="flex flex-col gap-4"><p>{o.title}, {day(o.at)}. Due {when(o.dueAt)}.</p><p className="rounded-control bg-canvas p-4">{why(o)}</p>
-    {o.status === "review_late" && <a className="underline underline-offset-4" href={`#/view/${o.id}`}>See the report</a>}
-    {can("reviews.decide") ? <><Text label="Note to the leader" hint="Needed if you apply the fee." value={note} onChange={setNote} maxLength={500} /><Problem error={a.error} /><div className="grid grid-cols-2 gap-2"><button className="btn btn-danger" disabled={a.busy} onClick={() => act(false)}>Apply the fee</button><Submit type="button" busy={a.busy} onClick={() => act(true)}>Approve, no fee</Submit></div></> : <p className="text-muted">Your account can&rsquo;t decide reviews.</p>}</div></Sheet>;
+  const act = (approve: boolean) => a.run(async () => { if (!approve && !note.trim()) throw new Error("Write a note so they know why."); await api("POST", `reviews/${o.id}`, { approve, note }); toast(approve ? "No fee" : "Fee charged"); await onDone(); });
+  const step = (icon: LucideIcon, hue: Hue, title: string, sub: string) => <li className="relative flex gap-3 pb-4 last:pb-0 [&:not(:last-child)]:before:absolute [&:not(:last-child)]:before:top-8 [&:not(:last-child)]:before:bottom-0 [&:not(:last-child)]:before:left-4 [&:not(:last-child)]:before:w-px [&:not(:last-child)]:before:bg-line"><Tile icon={icon} hue={hue} size={32} /><span><span className="block font-medium">{title}</span><span className="sub">{sub}</span></span></li>;
+  return (
+    <Section title={o.unit} hint={line(o.leader, o.title, day(o.at))}>
+      <div className="pop flex flex-col gap-4 p-[18px]" key={o.id}>
+        {o.status === "review_no_meeting" ? <Tip icon={CalendarX} hue="orange"><span className="font-medium">No meeting.</span> {o.noMeetingReason}</Tip> : <ol>
+          {o.finishedAt && step(CircleCheck, "green", "Leader finished", when(o.finishedAt))}{step(CalendarClock, "orange", "Deadline", when(o.dueAt))}
+          {o.receivedAt ? step(Send, "blue", "We received it", `${day(o.receivedAt)}, ${clock(o.receivedAt)}`) : step(Hourglass, "red", "Not received", "The app was down before the deadline")}</ol>}
+        {o.version > 0 && !o.noMeetingReason && <a className="link self-start" href={`#/view/${o.id}`}><FileSearch size={18} strokeWidth={1.75} aria-hidden className="mr-2" />See the report</a>}
+        {can("reviews.decide") ? <Text label="Note to the leader" hint="Only if you charge the fee." value={note} onChange={(v) => { setNote(v); a.clear(); }} maxLength={500} /> : <p className="lead">Only an admin can decide this.</p>}
+        <Problem error={a.error} />
+      </div>
+      {can("reviews.decide") && <div className="flex justify-end gap-2.5 border-t border-line px-[18px] py-3.5 max-sm:[&>.btn]:flex-1"><button type="button" className="btn btn-line" disabled={a.busy} onClick={() => act(false)}><ReceiptText size={18} strokeWidth={1.75} aria-hidden />Charge the fee</button><Submit type="button" icon={CheckIcon} busy={a.busy} onClick={() => act(true)}>No fee</Submit></div>}
+    </Section>
+  );
 }
 
 export function Offerings() {
@@ -135,22 +188,24 @@ export function Offerings() {
   const [open, setOpen] = useState<Report | null>(null);
   const mine = r.data?.filter((o) => o.recipientId === bundle!.me.id && o.offeringStatus !== "confirmed") ?? [];
   const rest = r.data?.filter((o) => !mine.includes(o)) ?? [];
-  const row = (o: Report, act: boolean) => <Row key={o.id} onClick={act ? () => setOpen(o) : undefined} href={act ? undefined : `view/${o.id}`} title={<span className="tabular-nums">{cedis(o.offering!)}</span>} sub={<>{o.unit}, {day(o.at)}{!act && ` · to ${o.recipient}`}{o.offeringNote && <><br />{o.offeringNote}</>}</>} end={<Badge tone={o.offeringStatus === "confirmed" ? "solid" : o.offeringStatus === "disputed" ? "red" : "soft"}>{{ pending: "Pending", confirmed: "Confirmed", disputed: "Disputed" }[o.offeringStatus!]}</Badge>} />;
+  const sum = (s: string[]) => (r.data ?? []).filter((o) => s.includes(o.offeringStatus!)).reduce((n, o) => n + (o.offering ?? 0), 0);
+  const row = (o: Report, act: boolean) => <Row key={o.id} onClick={act ? () => setOpen(o) : undefined} href={act ? undefined : `view/${o.id}`} icon={HandCoins} hue={o.offeringStatus === "confirmed" ? "green" : o.offeringStatus === "disputed" ? "red" : "orange"} title={<span className="tabular-nums">{cedis(o.offering!)}</span>} sub={<>{o.unit}, {day(o.at)}{!act && `, to ${o.recipient}`}{o.offeringNote && <span className="block">{o.offeringNote}</span>}</>} end={<OfferingBadge key={o.offeringStatus!} status={o.offeringStatus!} />} />;
   return (
-    <Page title="Offerings" lead="The person who received the money confirms the amount.">
-      {!r.data ? <Loading error={r.error} retry={r.reload} /> : !r.data.length ? <Empty title="No offerings yet"><p>They appear when cells and fellowships send meeting reports.</p></Empty> : <>
-        {mine.length > 0 && <Section title="Waiting for you"><List>{mine.map((o) => row(o, true))}</List></Section>}
+    <Page title="Offerings" lead="Whoever got the money confirms the amount.">
+      {!r.data ? <Loading error={r.error} retry={r.reload} kpis /> : !r.data.length ? <div className="card"><Empty art icon={HandCoins} hue="violet" title="No offerings yet"><p>They come with meeting reports.</p></Empty></div> : <>
+        <Kpis><Kpi icon={CircleCheck} hue="green" label="Confirmed" value={cedis(sum(["confirmed"]))} note="Received" /><Kpi icon={Hourglass} hue="orange" label="Waiting" value={cedis(sum(["pending", "disputed"]))} note="Not confirmed yet" /></Kpis>
+        {mine.length > 0 && <Section title="Waiting for you" count={mine.length}><List>{mine.map((o) => row(o, true))}</List></Section>}
         {rest.length > 0 && <Section title={mine.length ? "Others" : "All offerings"}><List>{rest.map((o) => row(o, false))}</List></Section>}
       </>}
-      {open && <Confirm o={open} onClose={() => setOpen(null)} onDone={async () => { setOpen(null); await r.reload(); }} />}
+      <Leaving>{open && <Confirm key={open.id} o={open} onClose={() => setOpen(null)} onDone={async () => { setOpen(null); await r.reload(); void refresh().catch(() => {}); }} />}</Leaving>
     </Page>
   );
 }
 function Confirm({ o, onClose, onDone }: { o: Report; onClose: () => void; onDone: () => Promise<void> }) {
   const [wrong, setWrong] = useState(false), [note, setNote] = useState("");
   const a = useAction();
-  const act = (confirm: boolean) => a.run(async () => { await api("POST", `offerings/${o.id}`, { confirm, note: confirm ? "" : note }); toast(confirm ? "Confirmed" : "The leader has been told"); await onDone(); });
-  return <Sheet title={`${o.unit}'s offering`} onClose={onClose}><div className="flex flex-col gap-4"><p>{o.submittedBy} says they gave you</p><p className="text-[36px] leading-[1.11] font-semibold tracking-[-0.9px] tabular-nums">{cedis(o.offering!)}</p>
-    {wrong && <Text label="What is wrong?" hint="For example, the amount you received." value={note} onChange={setNote} maxLength={300} autoFocus />}<Problem error={a.error} />
-    <div className="grid grid-cols-2 gap-2">{wrong ? <button className="btn btn-danger" disabled={a.busy} onClick={() => act(false)}>Send</button> : <button className="btn btn-soft" onClick={() => setWrong(true)}>That&rsquo;s not right</button>}<Submit type="button" busy={a.busy} onClick={() => act(true)}>I received it</Submit></div></div></Sheet>;
+  const act = (confirm: boolean) => a.run(async () => { await api("POST", `offerings/${o.id}`, { confirm, note: confirm ? "" : note }); toast(confirm ? "Confirmed" : "We told the leader"); await onDone(); });
+  return <Sheet title={o.unit} icon={HandCoins} hue="violet" onClose={onClose}><div className="flex flex-col gap-4"><p className="lead">{o.submittedBy} says they gave you</p><p className="digit text-[36px] leading-tight font-bold tracking-[-0.03em] tabular-nums">{cedis(o.offering!)}</p>
+    {wrong && <Text label="What is wrong?" hint="For example, the amount you got." value={note} onChange={setNote} maxLength={300} autoFocus />}<Problem error={a.error} />
+    <div className="grid gap-2.5 sm:grid-cols-2">{wrong ? <button className="btn btn-danger" disabled={a.busy} onClick={() => act(false)}>Tell the leader</button> : <button className="btn btn-line" onClick={() => setWrong(true)}><X size={18} strokeWidth={1.75} aria-hidden />That&rsquo;s not right</button>}<Submit type="button" icon={CheckIcon} busy={a.busy} onClick={() => act(true)}>I received it</Submit></div></div></Sheet>;
 }

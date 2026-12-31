@@ -3,7 +3,8 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "
 import type { Permission } from "@/shared/rules";
 
 export type Mark = "present" | "absent" | "first_timer";
-export type Contact = { id: string; name: string; phone: string };
+/** `code` is the church ID, such as TACCP02142027. Someone added offline has none until the server gives it. */
+export type Contact = { id: string; code?: string; name: string; phone: string };
 export type Report = {
   id: string; unitId: string; unit: string; level: string; kind: "service" | "meeting"; title: string; venue: string | null; at: string; dueAt: string; weekId: string;
   status: string; late: boolean; reopenedUntil: string | null; version: number; submittedBy: string | null; finishedAt: string | null; receivedAt: string | null; leader: string | null;
@@ -12,13 +13,14 @@ export type Report = {
 };
 export type Member = Contact & { cellId: string; designation: string | null };
 export type LedUnit = {
-  id: string; name: string; level: string; role: string; termId: string; leader: string | null; holdsMembers: boolean; hasMeetings: boolean; hasBelow: boolean; balance: number;
-  incomplete: number; cells: { id: string; name: string }[]; people: Member[]; visitors: Contact[]; obligations: Report[];
+  id: string; code: string; name: string; level: string; role: string; termId: string; leader: string | null; holdsMembers: boolean; hasMeetings: boolean; hasBelow: boolean; balance: number;
+  incomplete: number; cells: { id: string; code: string; name: string }[]; people: Member[]; visitors: Contact[]; obligations: Report[];
 };
 export type Bundle = {
-  now: string; me: { kind: "user" | "leader"; id: string; name: string; role: string; perms: Permission[]; mustChange: boolean };
+  now: string; me: { kind: "user" | "leader"; id: string; code: string; name: string; role: string; perms: Permission[]; mustChange: boolean };
   units: LedUnit[]; recipients: { id: string; name: string }[]; paymentsReady: boolean;
-  notifications: { id: number; title: string; body: string; created_at: string; read_at: string | null }[];
+  counts: { people: number; units: number; reviews: number; offerings: number } | null;
+  notifications: { id: number; title: string; body: string; link: string | null; created_at: string; read_at: string | null }[];
 };
 export type NewPerson = Contact & { cellId: string };
 export type Draft = { reportId: string; baseVersion: number; marks: Record<string, Mark>; newPeople: NewPerson[]; visitors: Contact[]; offering: string; recipientId: string; photo: ArrayBuffer | null };
@@ -58,26 +60,31 @@ export async function api<T = Record<string, unknown>>(method: string, path: str
     if (res.status === 401 && data.code === "signed_out" && state.phase === "in") {
       // Someone who no longer leads here shouldn't keep the names and numbers. Unsent reports and drafts stay for signing in again.
       void del("kv", "bundle").catch(() => {});
-      set({ phase: "out", bundle: null });
+      set({ phase: "out", bundle: null, ended: true });
     }
     throw new ApiError(res.status, data.error ?? "Something went wrong.", data.code, data.fields);
   }
   return data as T;
 }
 
-type State = { phase: "loading" | "out" | "in"; bundle: Bundle | null; outbox: Outgoing[]; online: boolean; sending: boolean; toast: { id: number; text: string } | null };
-let state: State = { phase: "loading", bundle: null, outbox: [], online: true, sending: false, toast: null };
+export type Toast = { id: number; text: string; sub?: string; bad?: boolean; to?: [string, string] };
+/** `fresh`: the server has answered since the app was opened. `ended`: signed out by the server, not by choice. `photo`: how much of a photo has gone, 0 to 1. */
+type State = { phase: "loading" | "out" | "in"; bundle: Bundle | null; outbox: Outgoing[]; online: boolean; sending: boolean; fresh: boolean; ended: boolean; photo: number; toast: Toast | null };
+let state: State = { phase: "loading", bundle: null, outbox: [], online: true, sending: false, fresh: false, ended: false, photo: 0, toast: null };
 const subs = new Set<() => void>();
 const set = (s: Partial<State>) => { state = { ...state, ...s }; subs.forEach((f) => f()); };
 export const useStore = () => useSyncExternalStore((f) => { subs.add(f); return () => subs.delete(f); }, () => state, () => state);
-export const toast = (text: string) => { const id = Date.now(); set({ toast: { id, text } }); setTimeout(() => { if (state.toast?.id === id) set({ toast: null }); }, 4500); };
+/** A short message at the bottom. Good news leaves by itself; a problem stays until it is closed. */
+export const toast = (text: string, bad = false, more: Pick<Toast, "sub" | "to"> = {}) => { const id = Date.now(); set({ toast: { id, text, bad, ...more } }); if (!bad) setTimeout(() => { if (state.toast?.id === id) set({ toast: null }); }, 4500); };
+export const closeToast = () => set({ toast: null });
+export const askSignIn = () => set({ ended: false });
 export const useMe = () => useStore().bundle!.me;
 export const can = (p: Permission) => Boolean(state.bundle?.me.perms.includes(p));
 
 export async function refresh() {
   const bundle = await api<Bundle>("GET", "bundle");
   await put("kv", "bundle", bundle);
-  set({ bundle, phase: "in" });
+  set({ bundle, phase: "in", fresh: true, ended: false });
 }
 
 export async function boot() {
@@ -119,6 +126,21 @@ export async function discard(submissionId: string) {
   set({ outbox: state.outbox.filter((o) => o.submissionId !== submissionId) });
 }
 
+/** Like `api`, but counts how much of the photo has gone. */
+function sendPhoto(reportId: string, photo: ArrayBuffer) {
+  set({ photo: 0 });
+  return new Promise<void>((ok, no) => {
+    const x = new XMLHttpRequest();
+    x.open("PUT", `/api/v1/reports/${reportId}/photo`);
+    x.setRequestHeader("Content-Type", "image/jpeg");
+    x.timeout = 90_000;
+    x.upload.onprogress = (e) => { if (e.lengthComputable) set({ photo: e.loaded / e.total }); };
+    x.onload = () => { if (x.status < 300) return ok(); let d: { error?: string; code?: string } = {}; try { d = JSON.parse(x.responseText); } catch { /* not our server */ } no(new ApiError(d.error ? x.status : 0, d.error ?? "The photo didn't send.", d.code)); };
+    x.onerror = x.ontimeout = () => { set({ online: navigator.onLine }); no(new ApiError(0, "The photo didn't send.")); };
+    x.send(photo);
+  });
+}
+
 /** Sends everything waiting. Only one tab does this at a time. */
 export async function flush() {
   if (!state.bundle || state.sending || !state.outbox.length) return;
@@ -130,11 +152,13 @@ export async function flush() {
       const all = await idb<Outgoing[]>("outbox", "readonly", (s) => s.getAll());
       set({ outbox: all });
       for (const o of all.filter((o) => o.owner === state.bundle?.me.id && !o.problem)) {
+        const late = Date.now() - Date.parse(o.savedAt) > 30_000; // waited for signal, so say when it goes
         const update = async (p: Partial<Outgoing>) => { const next = { ...state.outbox.find((x) => x.submissionId === o.submissionId)!, ...p }; if (!next.submissionId) return; await put("outbox", o.submissionId, next); set({ outbox: state.outbox.map((x) => (x.submissionId === o.submissionId ? next : x)) }); };
         try {
           if (!o.sent) { await api("POST", `reports/${o.reportId}/submit`, o.body); any = true; if (o.photo) await update({ sent: true }); }
-          if (o.photo) await api("PUT", `reports/${o.reportId}/photo`, undefined, o.photo);
+          if (o.photo) await sendPhoto(o.reportId, o.photo);
           await discard(o.submissionId);
+          if (late) toast(`${o.title} sent`, false, { sub: "Your signal is back", to: ["View", `report/${o.reportId}/sent`] });
           any = true;
         } catch (e) {
           const err = e as ApiError;
@@ -158,7 +182,7 @@ export function useSync() {
     const t = setInterval(() => { if (state.outbox.length) void flush(); }, 20_000);
     if ("serviceWorker" in navigator && process.env.NODE_ENV === "production")
       navigator.serviceWorker.register("/sw.js").then(() => navigator.serviceWorker.ready).then((r) => {
-        const urls = ["/icon-192.png", ...performance.getEntriesByType("resource").map((e) => new URL(e.name)).filter((u) => u.origin === location.origin && u.pathname.startsWith("/_next/static/")).map((u) => u.pathname + u.search)];
+        const urls = ["/icon-192.png", "/church.png", ...performance.getEntriesByType("resource").map((e) => new URL(e.name)).filter((u) => u.origin === location.origin && u.pathname.startsWith("/_next/static/")).map((u) => u.pathname + u.search)];
         r.active?.postMessage({ type: "keep", urls });
       }).catch(() => {});
     return () => { removeEventListener("online", go); removeEventListener("offline", go); document.removeEventListener("visibilitychange", seen); clearInterval(t); };
@@ -178,6 +202,9 @@ export function useApi<T>(path: string | null) {
   useEffect(() => { void reload(); }, [reload]);
   return { data: r.data, error: r.error, stale: r.path !== path, reload };
 }
+
+// A reminder text opens /r/3fa85f64. Turn it into a screen before anything is drawn.
+if (typeof window !== "undefined" && location.pathname.startsWith("/r/")) history.replaceState(null, "", `/#${location.pathname}`);
 
 /** The part after #, so Back works and nothing needs the server. */
 export function useRoute() {

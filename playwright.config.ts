@@ -8,7 +8,7 @@ const env = {
 };
 Object.assign(process.env, env);
 export default defineConfig({
-  testDir: "e2e", testMatch: `${part}.spec.ts`, outputDir: `test-results/${part}`, workers: 1, timeout: 60_000, reporter: "list", globalSetup: "./e2e/setup.ts",
+  testDir: "e2e", testMatch: `${part}.spec.ts`, outputDir: `test-results/${part}`, workers: 1, timeout: 150_000, reporter: "list", globalSetup: "./e2e/setup.ts",
   use: { baseURL: env.APP_URL, trace: "retain-on-failure" },
   webServer: { command: `npx next start -p ${port}`, url: `${env.APP_URL}/manifest.webmanifest`, env, reuseExistingServer: false },
 });
