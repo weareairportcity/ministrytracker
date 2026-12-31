@@ -1,15 +1,16 @@
 "use client";
-import { Plus } from "lucide-react";
-import { useState } from "react";
-import { cedis, toPesewas } from "@/shared/rules";
-import { SignOut } from "./App";
+import { Award, Banknote, CalendarClock, Church, Layers, PencilLine, Plus, Trash2, type LucideIcon } from "lucide-react";
+import { Fragment, useState } from "react";
+import { cedis, clock, toPesewas } from "@/shared/rules";
 import { api, can, toast, useApi } from "./store";
 import { Times, type ServiceType } from "./Weeks";
-import { Check, List, Loading, Page, Problem, Section, Select, Sheet, Submit, Text, useAction } from "./ui";
+import { Leaving } from "./motion";
+import { Check, List, Loading, Page, Problem, Section, Select, Sheet, Submit, Text, Tile, useAction, type Hue } from "./ui";
 
 type Level = { id: string; name: string; rank: number; holdsMembers: boolean; hasMeetings: boolean; units: number };
 type Slot = { day: number; time: string };
 type S = { levels: Level[]; designations: { id: string; name: string }[]; serviceTypes: ServiceType[]; meetings: { reminders: Slot[]; due: Slot }; rates: { serviceTypeId: string | null; levelId: string | null; pesewas: number }[] };
+const icon = (I: LucideIcon, hue: Hue) => <Tile icon={I} hue={hue} />;
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
 export function SettingsPage() {
@@ -19,53 +20,52 @@ export function SettingsPage() {
   const d = r.data, edit = can("settings.manage");
   const close = () => setSheet(null);
   const done = async () => { close(); toast("Saved"); await r.reload(); };
-  const Edit = ({ label, onClick }: { label: string; onClick: () => void }) => (edit ? <button className="btn btn-line" onClick={onClick}>Edit<span className="sr-only"> {label}</span></button> : null);
+  const Edit = ({ label, onClick }: { label: string; onClick: () => void }) => (edit ? <button className="btn btn-icon -mr-2" onClick={onClick}><PencilLine size={18} strokeWidth={1.75} aria-hidden /><span className="sr-only">Edit {label}</span></button> : null);
   const base = d.rates.find((x) => !x.serviceTypeId && !x.levelId)?.pesewas ?? 0;
   const rates = [{ label: "Standard fee", key: {}, pesewas: base, own: true }, ...d.serviceTypes.map((t) => ({ label: `${t.name} attendance`, key: { serviceTypeId: t.id }, x: d.rates.find((y) => y.serviceTypeId === t.id) })), ...d.levels.filter((l) => l.hasMeetings).map((l) => ({ label: `${l.name} meeting report`, key: { levelId: l.id }, x: d.rates.find((y) => y.levelId === l.id) }))]
     .map((x) => ("x" in x ? { label: x.label, key: x.key, pesewas: x.x?.pesewas ?? base, own: Boolean(x.x) } : x));
-  const slot = (s: Slot) => `${DAYS[s.day]} ${s.time}`;
+  const at = (t: string) => clock(`2026-01-01T${t}:00Z`), slot = (s: Slot) => `${DAYS[s.day]} ${at(s.time)}`;
   return (
-    <Page title="Settings" lead="Changes apply from now on. Past fees and weeks already created stay as they are.">
-      <Section title="Fees for missed reports"><List>{rates.map((x) => <div key={x.label} className="row"><span className="flex flex-1 flex-col"><span className="font-medium">{x.label}</span>{!x.own && <span className="text-muted">Uses the standard fee</span>}</span><span className="font-semibold tabular-nums">{cedis(x.pesewas)}</span><Edit label={x.label} onClick={() => setSheet(<RateForm label={x.label} target={x.key} pesewas={x.pesewas} onClose={close} onDone={done} />)} /></div>)}</List></Section>
-      <Section title="Meeting deadlines"><List><div className="row"><span className="flex flex-1 flex-col"><span className="font-medium">Due {slot(d.meetings.due)}</span><span className="text-muted">Reminders: {d.meetings.reminders.map(slot).join(", ") || "none"}</span></span><Edit label="meeting deadlines" onClick={() => setSheet(<MeetingTimes m={d.meetings} onClose={close} onDone={done} />)} /></div></List></Section>
-      <Section title="Kinds of service" action={edit && <button className="btn btn-line" onClick={() => setSheet(<TypeForm onClose={close} onDone={done} />)}><Plus size={16} aria-hidden />Add</button>}><List>{d.serviceTypes.map((t) => <div key={t.id} className="row"><span className="flex flex-1 flex-col"><span className="font-medium">{t.name}</span><span className="text-muted">{DAYS[t.weekday]} {t.start_time}, due {t.due_time}. Reminders: {t.reminder_times.join(", ") || "none"}</span></span><Edit label={t.name} onClick={() => setSheet(<TypeForm t={t} onClose={close} onDone={done} />)} /></div>)}</List></Section>
-      <Section title="Levels" action={edit && <button className="btn btn-line" onClick={() => setSheet(<LevelForm levels={d.levels} onClose={close} onDone={done} />)}><Plus size={16} aria-hidden />Add</button>}><List>{d.levels.map((l) => <div key={l.id} className="row"><span className="flex flex-1 flex-col"><span className="font-medium">{l.name}</span><span className="text-muted">{[l.holdsMembers && "Holds members and takes service attendance", l.hasMeetings && "Sends meeting reports"].filter(Boolean).join(". ") || `${l.units} ${l.units === 1 ? "unit" : "units"}`}</span></span><Edit label={l.name} onClick={() => setSheet(<LevelForm l={l} levels={d.levels} onClose={close} onDone={done} />)} /></div>)}</List></Section>
-      <Section title="Designations" action={edit && <button className="btn btn-line" onClick={() => setSheet(<Name title="Add designation" onClose={close} save={async (name) => { await api("POST", "settings/designations", { name }); await done(); }} />)}><Plus size={16} aria-hidden />Add</button>}><List>{d.designations.map((x) => <div key={x.id} className="row"><span className="flex-1 font-medium">{x.name}</span><Edit label={x.name} onClick={() => setSheet(<Name title="Rename designation" value={x.name} onClose={close} save={async (name) => { await api("PATCH", `settings/designations/${x.id}`, { name }); await done(); }} />)} /></div>)}</List></Section>
-      <SignOut />
-      {sheet}
+    <Page title="Settings" lead="Changes start now. Old weeks and fees stay the same.">
+      <Section title="Fees for missed reports"><List>{rates.map((x) => <div key={x.label} className="row">{icon(Banknote, "red")}<span className="flex min-w-0 flex-1 flex-col"><span className="font-semibold break-words text-ink">{x.label}</span>{!x.own && <span className="sub">Same as the standard fee</span>}</span><span className="font-medium tabular-nums">{cedis(x.pesewas)}</span><Edit label={x.label} onClick={() => setSheet(<RateForm label={x.label} target={x.key} pesewas={x.pesewas} onClose={close} onDone={done} />)} /></div>)}</List></Section>
+      <Section title="Meeting deadlines"><List><div className="row">{icon(CalendarClock, "orange")}<span className="flex min-w-0 flex-1 flex-col"><span className="font-semibold break-words text-ink">Due {slot(d.meetings.due)}</span><span className="sub">Reminders: {d.meetings.reminders.map(slot).join(", ") || "none"}</span></span><Edit label="meeting deadlines" onClick={() => setSheet(<MeetingTimes m={d.meetings} onClose={close} onDone={done} />)} /></div></List></Section>
+      <Section title="Kinds of service" action={edit && <button className="link" onClick={() => setSheet(<TypeForm onClose={close} onDone={done} />)}>Add</button>}><List>{d.serviceTypes.map((t) => <div key={t.id} className="row">{icon(Church, "blue")}<span className="flex min-w-0 flex-1 flex-col"><span className="font-semibold break-words text-ink">{t.name}</span><span className="sub">{DAYS[t.weekday]} {at(t.start_time)}, due {at(t.due_time)}. Reminders: {t.reminder_times.map(at).join(", ") || "none"}</span></span><Edit label={t.name} onClick={() => setSheet(<TypeForm t={t} onClose={close} onDone={done} />)} /></div>)}</List></Section>
+      <Section title="Levels" action={edit && <button className="link" onClick={() => setSheet(<LevelForm levels={d.levels} onClose={close} onDone={done} />)}>Add</button>}><List>{d.levels.map((l) => <div key={l.id} className="row">{icon(Layers, "violet")}<span className="flex min-w-0 flex-1 flex-col"><span className="font-semibold break-words text-ink">{l.name}</span><span className="sub">{[l.holdsMembers && "Holds members and takes service attendance", l.hasMeetings && "Sends meeting reports"].filter(Boolean).join(". ") || `${l.units} ${l.units === 1 ? "unit" : "units"}`}</span></span><Edit label={l.name} onClick={() => setSheet(<LevelForm l={l} levels={d.levels} onClose={close} onDone={done} />)} /></div>)}</List></Section>
+      <Section title="Designations" action={edit && <button className="link" onClick={() => setSheet(<Name title="Add designation" onClose={close} save={async (name) => { await api("POST", "settings/designations", { name }); await done(); }} />)}>Add</button>}><List>{d.designations.map((x) => <div key={x.id} className="row">{icon(Award, "teal")}<span className="flex-1 font-medium">{x.name}</span><Edit label={x.name} onClick={() => setSheet(<Name title="Rename designation" value={x.name} onClose={close} save={async (name) => { await api("PATCH", `settings/designations/${x.id}`, { name }); await done(); }} />)} /></div>)}</List></Section>
+      <Leaving>{sheet && <Fragment key="sheet">{sheet}</Fragment>}</Leaving>
     </Page>
   );
 }
 type P = { onClose: () => void; onDone: () => Promise<void> };
 function Name({ title, value = "", onClose, save }: { title: string; value?: string; onClose: () => void; save: (n: string) => Promise<void> }) {
   const [n, setN] = useState(value); const a = useAction();
-  return <Sheet title={title} onClose={onClose}><form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); void a.run(() => save(n)); }}><Text label="Name" value={n} onChange={setN} required /><Problem error={a.error} /><Submit busy={a.busy}>Save</Submit></form></Sheet>;
+  return <Sheet title={title} icon={Award} hue="teal" onClose={onClose}><form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); void a.run(() => save(n)); }}><Text label="Name" value={n} onChange={setN} required /><Problem error={a.error} /><Submit busy={a.busy}>Save</Submit></form></Sheet>;
 }
 function RateForm({ label, target, pesewas, onClose, onDone }: P & { label: string; target: object; pesewas: number }) {
   const [v, setV] = useState(String(pesewas / 100)); const a = useAction();
-  return <Sheet title={label} onClose={onClose}><form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); void a.run(async () => { const p = toPesewas(v); if (p === null) throw new Error("Enter an amount, like 100."); await api("POST", "settings/rates", { ...target, pesewas: p }); await onDone(); }); }}><Text label="Fee (GHS)" hint="0 means no fee. Reports already due keep the old fee." inputMode="decimal" value={v} onChange={setV} required /><Problem error={a.error} /><Submit busy={a.busy}>Save</Submit></form></Sheet>;
+  return <Sheet title={label} icon={Banknote} hue="red" onClose={onClose}><form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); void a.run(async () => { const p = toPesewas(v); if (p === null) throw new Error("Enter an amount, like 100."); await api("POST", "settings/rates", { ...target, pesewas: p }); await onDone(); }); }}><Text label="Fee (GHS)" hint="0 means no fee. Reports already due keep the old fee." inputMode="decimal" value={v} onChange={setV} required /><Problem error={a.error} /><Submit busy={a.busy}>Save</Submit></form></Sheet>;
 }
 const DaySelect = ({ label, value, onChange }: { label: string; value: number; onChange: (n: number) => void }) => <Select label={label} value={String(value)} onChange={(v) => onChange(Number(v))}>{DAYS.map((d, i) => <option key={d} value={i}>{d}</option>)}</Select>;
 function MeetingTimes({ m, onClose, onDone }: P & { m: S["meetings"] }) {
   const [due, setDue] = useState(m.due), [rem, setRem] = useState(m.reminders); const a = useAction();
   const upd = (i: number, p: Partial<Slot>) => setRem((r) => r.map((x, j) => (i === j ? { ...x, ...p } : x)));
-  return <Sheet title="Meeting deadlines" onClose={onClose}><form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); void a.run(async () => { await api("PUT", "settings/meetings", { due, reminders: rem }); await onDone(); }); }}>
+  return <Sheet title="Meeting deadlines" icon={CalendarClock} hue="orange" onClose={onClose}><form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); void a.run(async () => { await api("PUT", "settings/meetings", { due, reminders: rem }); await onDone(); }); }}>
     <div className="grid grid-cols-2 gap-3"><DaySelect label="Due day" value={due.day} onChange={(day) => setDue({ ...due, day })} /><Text label="Due time" type="time" value={due.time} onChange={(time) => setDue({ ...due, time })} required /></div>
-    {rem.map((r, i) => <div key={i} className="flex flex-col gap-2 border-t border-hairline pt-4"><div className="grid grid-cols-2 gap-3"><DaySelect label={`Reminder ${i + 1}`} value={r.day} onChange={(day) => upd(i, { day })} /><Text label="Time" type="time" value={r.time} onChange={(time) => upd(i, { time })} required /></div><button type="button" className="btn btn-soft self-start" onClick={() => setRem(rem.filter((_, j) => j !== i))}>Remove reminder</button></div>)}
-    {rem.length < 6 && <button type="button" className="btn btn-line self-start" onClick={() => setRem([...rem, { day: 6, time: "18:00" }])}><Plus size={16} aria-hidden />Add reminder</button>}
+    {rem.map((r, i) => <div key={i} className="flex flex-col gap-2 border-t border-line pt-4"><div className="grid grid-cols-2 gap-3"><DaySelect label={`Reminder ${i + 1}`} value={r.day} onChange={(day) => upd(i, { day })} /><Text label="Time" type="time" value={r.time} onChange={(time) => upd(i, { time })} required /></div><button type="button" className="btn btn-text self-start" onClick={() => setRem(rem.filter((_, j) => j !== i))}><Trash2 size={18} strokeWidth={1.75} aria-hidden />Remove reminder</button></div>)}
+    {rem.length < 6 && <button type="button" className="btn btn-line self-start" onClick={() => setRem([...rem, { day: 6, time: "18:00" }])}><Plus size={18} strokeWidth={1.75} aria-hidden />Add reminder</button>}
     <Problem error={a.error} /><Submit busy={a.busy}>Save</Submit></form></Sheet>;
 }
 function TypeForm({ t, onClose, onDone }: P & { t?: ServiceType }) {
   const [f, setF] = useState({ name: t?.name ?? "", weekday: t?.weekday ?? 0, startTime: t?.start_time ?? "09:00", dueTime: t?.due_time ?? "23:59", reminders: t?.reminder_times ?? ["15:00"], inNewWeeks: t?.in_new_weeks ?? true }); const a = useAction();
   const set = (p: Partial<typeof f>) => setF((o) => ({ ...o, ...p }));
-  return <Sheet title={t ? t.name : "Add kind of service"} onClose={onClose}><form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); void a.run(async () => { await api(t ? "PATCH" : "POST", `settings/service-types${t ? `/${t.id}` : ""}`, { ...f, reminders: f.reminders.filter(Boolean) }); await onDone(); }); }}>
+  return <Sheet title={t ? t.name : "Add kind of service"} icon={Church} hue="blue" onClose={onClose}><form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); void a.run(async () => { await api(t ? "PATCH" : "POST", `settings/service-types${t ? `/${t.id}` : ""}`, { ...f, reminders: f.reminders.filter(Boolean) }); await onDone(); }); }}>
     <Text label="Name" value={f.name} onChange={(name) => set({ name })} required /><DaySelect label="Usual day" value={f.weekday} onChange={(weekday) => set({ weekday })} />
     <div className="grid grid-cols-2 gap-3"><Text label="Starts" type="time" value={f.startTime} onChange={(startTime) => set({ startTime })} required /><Text label="Attendance due" type="time" value={f.dueTime} onChange={(dueTime) => set({ dueTime })} required /></div>
     <Times label="Reminders" type="time" values={f.reminders} onChange={(reminders) => set({ reminders })} /><Check label="Add to every new week" checked={f.inNewWeeks} onChange={(inNewWeeks) => set({ inNewWeeks })} /><Problem error={a.error} /><Submit busy={a.busy}>Save</Submit></form></Sheet>;
 }
 function LevelForm({ l, levels, onClose, onDone }: P & { l?: Level; levels: Level[] }) {
   const [name, setName] = useState(l?.name ?? ""), [after, setAfter] = useState("0"), [holds, setHolds] = useState(false), [meets, setMeets] = useState(l?.hasMeetings ?? false); const a = useAction();
-  return <Sheet title={l ? l.name : "Add level"} onClose={onClose}><form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); void a.run(async () => { await (l ? api("PATCH", `settings/levels/${l.id}`, { name, hasMeetings: meets }) : api("POST", "settings/levels", { name, afterRank: Number(after), holdsMembers: holds, hasMeetings: meets })); await onDone(); }); }}>
+  return <Sheet title={l ? l.name : "Add level"} icon={Layers} hue="violet" onClose={onClose}><form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); void a.run(async () => { await (l ? api("PATCH", `settings/levels/${l.id}`, { name, hasMeetings: meets }) : api("POST", "settings/levels", { name, afterRank: Number(after), holdsMembers: holds, hasMeetings: meets })); await onDone(); }); }}>
     <Text label="Name" value={name} onChange={setName} required />{!l && <><Select label="Comes below" value={after} onChange={setAfter}>{levels.map((x) => <option key={x.id} value={x.rank}>{x.name}</option>)}</Select><Check label="Members belong to it" hint="These units take service attendance. This can't be changed later." checked={holds} onChange={setHolds} /></>}
     <Check label="Sends meeting reports" hint="Applies to weeks you create from now on." checked={meets} onChange={setMeets} /><Problem error={a.error} /><Submit busy={a.busy}>Save</Submit></form></Sheet>;
 }

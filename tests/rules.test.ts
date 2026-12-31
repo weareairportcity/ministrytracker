@@ -93,7 +93,7 @@ describe("who can do what", () => {
     const c = await unit(fel.api, fel.id, "Cell", "Changing Cell", { name: "Old Leader", phone: "0240000020" });
     const r = await fel.api("POST", `units/${c.id}/leader`, { name: "New Leader", phone: "0240000021", text: false });
     expect((await c.api("GET", "bundle")).status).toBe(401);
-    await expect(signIn(c.login.username, "password1", "0240000020")).rejects.toThrow("don't match");
+    await expect(signIn(c.login.username, "password1", "0240000020")).rejects.toThrow("Wrong username");
     const now = client(await signIn(r.login.username, r.login.password, "0240000021"));
     expect((await now("GET", "bundle")).me).toMatchObject({ name: "New Leader", mustChange: true });
     expect((await now("GET", "people")).status).toBe(403); // until they choose a password
@@ -286,7 +286,7 @@ describe("sign-in", () => {
   });
   it("slows down password guessing", async () => {
     const { startLogin } = await import("@/server/auth");
-    for (let i = 0; i < 10; i++) await expect(startLogin("nobody", "x", "y")).rejects.toThrow("don't match");
+    for (let i = 0; i < 10; i++) await expect(startLogin("nobody", "x", "y")).rejects.toThrow("Wrong username");
     await expect(startLogin("nobody", "x", "y")).rejects.toThrow("Too many");
   });
 });

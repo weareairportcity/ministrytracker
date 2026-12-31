@@ -1,7 +1,7 @@
 "use client";
 import { opensAt, when } from "@/shared/rules";
 import { useStore, type Report } from "./store";
-import { Badge } from "./ui";
+import { Badge, type Tone } from "./ui";
 
 /** A service that hasn't begun can't be reported yet. */
 export const early = (r: Report) => r.kind === "service" && +opensAt(r.at) > Date.now();
@@ -11,21 +11,30 @@ export function isOpen(r: Report, now = Date.now()) {
   if (["cancelled", "excused", "review_late", "review_outage"].includes(r.status)) return false;
   return +new Date(r.dueAt) > now || Boolean(r.reopenedUntil && +new Date(r.reopenedUntil) > now);
 }
-export function statusOf(r: Report): { text: string; tone: "solid" | "soft" | "line" | "red" } {
+type Status = { text: string; tone: Tone };
+export function statusOf(r: Report): Status {
   switch (r.status) {
-    case "submitted": return r.photoExpected && !r.hasPhoto ? { text: "Photo missing", tone: "red" } : r.late ? { text: "Late", tone: "red" } : { text: "Received", tone: "solid" };
-    case "expected": return +new Date(r.dueAt) > Date.now() ? { text: early(r) ? "Coming up" : "Not sent", tone: "line" } : { text: "Closed", tone: "red" };
-    case "missed": return isOpen(r) ? { text: "Reopened", tone: "red" } : { text: "Missed", tone: "red" };
-    case "review_no_meeting": return { text: "No meeting, in review", tone: "soft" };
-    case "review_late": return { text: "Arrived late, in review", tone: "soft" };
-    case "review_outage": return { text: "App was down, in review", tone: "soft" };
+    case "submitted": return r.photoExpected && !r.hasPhoto ? { text: "Photo missing", tone: "warn" } : r.late ? { text: "Late", tone: "warn" } : { text: "Received", tone: "good" };
+    case "expected": return +new Date(r.dueAt) > Date.now() ? (early(r) ? { text: "Coming up", tone: "soft" } : { text: "Not sent", tone: "info" }) : { text: "Closed", tone: "bad" };
+    case "missed": return isOpen(r) ? { text: "Reopened", tone: "warn" } : { text: "Missed", tone: "bad" };
+    case "review_no_meeting": return { text: "No meeting", tone: "warn" };
+    case "review_late": return { text: "Came late", tone: "warn" };
+    case "review_outage": return { text: "App was down", tone: "warn" };
     case "excused": return { text: "Excused", tone: "soft" };
     default: return { text: "Cancelled", tone: "soft" };
   }
 }
 export function StatusBadge({ report }: { report: Report }) {
   const out = useStore().outbox.find((o) => o.reportId === report.id);
-  const s = out ? (out.problem ? { text: "Needs attention", tone: "red" as const } : { text: out.sent ? "Sending photo" : "Saved on this phone", tone: "line" as const }) : statusOf(report);
-  return <span className="self-start"><Badge tone={s.tone}>{s.text}</Badge></span>;
+  const s: Status = out ? (out.problem ? { text: "Needs fixing", tone: "bad" } : out.sent ? { text: "Sending photo", tone: "info" } : { text: "On this phone", tone: "info" }) : statusOf(report);
+  return <span key={s.text} className="pop inline-flex shrink-0"><Badge tone={s.tone}>{s.text}</Badge></span>;
 }
 export const dueText = (r: Report) => (+new Date(r.dueAt) > Date.now() ? `Due ${when(r.dueAt)}` : r.reopenedUntil && +new Date(r.reopenedUntil) > Date.now() ? `Open until ${when(r.reopenedUntil)}` : `Was due ${when(r.dueAt)}`);
+/** How long is left, in the largest whole unit. */
+export function timeLeft(r: Report) {
+  const end = +new Date(r.dueAt) > Date.now() ? r.dueAt : r.reopenedUntil;
+  const m = end ? Math.floor((+new Date(end) - Date.now()) / 60_000) : 0;
+  if (m < 1) return null;
+  const [n, word] = m >= 2880 ? [Math.floor(m / 1440), "day"] : m >= 60 ? [Math.floor(m / 60), "hour"] : [m, "minute"];
+  return `${n} ${word}${n === 1 ? "" : "s"} left`;
+}

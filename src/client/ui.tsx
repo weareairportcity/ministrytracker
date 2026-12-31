@@ -1,85 +1,210 @@
 "use client";
-import { ChevronLeft, ChevronRight, LoaderCircle, WifiOff, X } from "lucide-react";
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import type { ApiError } from "./store";
+import { ArrowLeft, Bell, Check as CheckIcon, ChevronRight, CircleAlert, CloudUpload, Copy, Eye, EyeOff, Info, LoaderCircle, RefreshCw, RotateCcw, Search, WifiOff, X, type LucideIcon } from "lucide-react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { ChurchLogo, Crowd, Gather, Mark } from "./art";
+import { Avatar } from "./avatars";
+import { usePresence } from "./motion";
+import { toast, useStore, type ApiError } from "./store";
 
 export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
+/** Joins the parts of a small line, leaving out what is missing. */
+export const line = (...parts: (string | false | null | undefined)[]) => parts.filter(Boolean).join(", ");
 
-export function Page({ title, back, action, lead, children }: { title: string; back?: string; action?: ReactNode; lead?: ReactNode; children: ReactNode }) {
+export type Hue = "blue" | "teal" | "orange" | "violet" | "green" | "yellow" | "red";
+const PALE: Record<Hue, string> = { blue: "#e9f1fe", teal: "#def5f2", orange: "#fff1de", violet: "#f0edfe", green: "#e4f5e6", yellow: "#fdf6dc", red: "#fdeceb" };
+/** A white icon on a small coloured square. */
+export const Tile = ({ icon: Icon, hue = "blue", size = 34 }: { icon: LucideIcon; hue?: Hue; size?: number }) => <span aria-hidden className="grid shrink-0 place-items-center text-white" style={{ width: size, height: size, borderRadius: size > 30 ? 9 : 7, background: `var(--color-${hue})` }}><Icon size={Math.round(size * 0.6)} strokeWidth={2.25} /></span>;
+
+/** Names the tab and moves the reader to the top of a new screen. */
+function useTop(title: string) {
   const h = useRef<HTMLHeadingElement>(null);
   useEffect(() => { document.title = `${title} · Ministry Tracker`; scrollTo(0, 0); h.current?.focus({ preventScroll: true }); }, [title]);
+  return h;
+}
+
+/** Says when there is no signal, or when something is still going out. */
+function Signal() {
+  const { online, sending, outbox, bundle } = useStore();
+  const waiting = outbox.filter((o) => o.owner === bundle?.me.id && !o.sent).length;
+  if (online && !waiting) return <div role="status" />;
+  const Icon = online ? CloudUpload : WifiOff;
+  return <div role="status" className="pop flex min-h-10 items-center justify-center gap-2 bg-[#fff0da] px-4 py-2 text-center text-[14px] font-medium text-[#8f4304]"><Icon size={18} strokeWidth={1.75} aria-hidden className="shrink-0" />{!online ? "No signal. You can still take attendance." : sending ? "Sending your report." : "1 report will send when you have signal."}</div>;
+}
+function Notices() {
+  const unread = useStore().bundle?.notifications.filter((n) => !n.read_at).length ?? 0;
+  return <a href="#/notices" aria-label={unread ? `Notices, ${unread} new` : "Notices"} className="btn-icon press relative grid place-items-center"><Bell key={unread} size={20} strokeWidth={1.75} aria-hidden className={cx(unread > 0 && "swing")} />{unread > 0 && <span className="pop absolute top-0.5 right-0 min-w-[18px] rounded-full bg-danger px-1 text-center text-[12px] leading-[18px] font-semibold text-white">{unread > 9 ? "9+" : unread}</span>}</a>;
+}
+
+type PageProps = { title: string; bar?: string; crumb?: string; back?: string; over?: ReactNode; lead?: ReactNode; face?: ReactNode; action?: ReactNode; right?: ReactNode; foot?: ReactNode; tight?: boolean; quiet?: boolean; children?: ReactNode };
+/** `bar` is the small name at the top of a phone. `foot` stays at the bottom, within reach of a thumb. `quiet` hides the heading from the eye when the bar already says it. */
+export function Page({ title, bar, crumb = "Church", back, over, lead, face, action, right, foot, tight, quiet, children }: PageProps) {
+  const h = useTop(title);
+  const { bundle } = useStore();
+  const head = <h1 ref={h} tabIndex={-1} className={cx("min-w-0 break-words outline-none", quiet && "sr-only")}>{title}</h1>;
   return (
-    <div className="mx-auto flex w-full max-w-3xl flex-col gap-5">
-      <header className="flex flex-col gap-1">
-        {back !== undefined && <a href={`#/${back}`} className="-ml-2 inline-flex min-h-11 w-fit items-center gap-1 rounded-control pr-3 pl-1 text-muted hover:text-ink"><ChevronLeft size={18} aria-hidden />Back</a>}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h1 ref={h} tabIndex={-1} className="min-w-0 break-words outline-none">{title}</h1>
-          {action}
+    <div className="flex min-h-dvh flex-1 flex-col md:min-h-0">
+      <div className="sticky top-0 z-40 bg-card pt-[env(safe-area-inset-top)] md:static">
+        <div className={cx("flex h-[60px] items-center gap-1 border-b border-line pr-2.5 md:h-14 md:pr-3 md:pl-6", back === undefined ? "pl-5" : "pl-2")}>
+          {back !== undefined && <a href={`#/${back}`} aria-label="Back" className="btn-icon press grid place-items-center md:-ml-3"><ArrowLeft size={20} strokeWidth={1.75} aria-hidden /></a>}
+          <p className="min-w-0 flex-1 truncate font-medium md:hidden">{bar ?? title}</p>
+          <p className="hidden min-w-0 flex-1 truncate text-[15px] text-mute md:block">{crumb} <span aria-hidden className="px-1">/</span> <span className="font-medium text-ink">{bar ?? title}</span></p>
+          {right}
+          {back === undefined && <><Notices /><a href="#/me" aria-label="My profile" className="press ml-1 rounded-full md:hidden"><Avatar name={bundle?.me.name ?? ""} size={34} /></a></>}
         </div>
-        {lead && <div className="max-w-prose text-muted">{lead}</div>}
-      </header>
-      {children}
+        <Signal />
+      </div>
+      <div className={cx("in flex w-full flex-1 flex-col px-4 md:px-6", tight ? "gap-3.5 pt-3.5" : "gap-4 pt-5 md:gap-5 md:pt-6", foot ? "pb-4" : "pb-[calc(110px+env(safe-area-inset-bottom))] md:pb-8")}>
+        {(!quiet || over || lead || action) ? <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+          <div className="flex min-w-0 items-center gap-4">{face}<div className="min-w-0">{over && <p className="sub mb-0.5">{over}</p>}{head}{lead && <div className="lead mt-1.5">{lead}</div>}</div></div>
+          {action && <div className="flex flex-wrap gap-2 max-sm:w-full max-sm:[&>.btn]:flex-1">{action}</div>}
+        </header> : head}
+        {children}
+      </div>
+      {foot && <div className="sticky bottom-0 z-30 bg-card px-4 pt-2 pb-[calc(20px+env(safe-area-inset-bottom))] md:px-6">{foot}</div>}
     </div>
   );
 }
 
-export function Section({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
+/**
+ * The big moments: sign in, all set, sent, nothing here. People on a soft sky with the church's logo, and a white
+ * sheet over their feet. `split` puts the two side by side on a wide screen.
+ */
+export function Moment({ title, sub, icon: Icon, hue = "blue", logo, names, rows = 3, back, nav, split, children, foot }: { title: string; sub?: ReactNode; icon?: LucideIcon; hue?: Hue; logo?: boolean; names?: string[]; rows?: number; back?: () => void; nav?: boolean; split?: boolean; children?: ReactNode; foot?: ReactNode }) {
+  const h = useTop(title);
+  const { bundle } = useStore();
+  const Box = split || !bundle ? "main" : "div"; // the signed-in screens already stand inside a <main>
   return (
-    <section className="flex flex-col gap-2">
-      <div className="flex min-h-8 items-center justify-between gap-3 px-1"><h2>{title}</h2>{action}</div>
-      {children}
+    <Box id={split ? "main" : undefined} className={cx("flex min-h-dvh flex-1 flex-col bg-page", split ? "md:grid md:grid-cols-2 md:gap-2 md:p-2" : "md:min-h-0 md:items-center md:justify-center md:bg-card md:p-6")}>
+      <div className={cx("relative flex flex-1 flex-col overflow-hidden", split ? "md:hidden" : "md:w-full md:max-w-[440px] md:flex-none md:rounded-t-[28px] md:bg-page")}>
+        {back && <button type="button" onClick={back} aria-label="Back" className="press absolute top-[calc(16px+env(safe-area-inset-top))] left-4 z-10 grid size-11 place-items-center rounded-full bg-card"><ArrowLeft size={20} strokeWidth={1.75} aria-hidden /></button>}
+        {names ? <div className="flex flex-1 flex-col items-center justify-center gap-4 pt-[calc(20px+env(safe-area-inset-top))] pb-14"><ChurchLogo width={83} name={false} /><Gather names={names} /></div>
+          : <><div className="grid min-h-28 flex-1 place-items-center pt-[calc(20px+env(safe-area-inset-top))] pb-1"><ChurchLogo width={rows < 3 ? 127 : 145} /></div><Crowd rows={rows} /></>}
+      </div>
+      <div className={cx("moment-sheet relative -mt-11 flex flex-col gap-5 rounded-t-[40px] bg-card px-6 pt-3 shadow-[0_-8px_28px_rgb(8_28_84/0.07)]", nav ? "pb-[calc(100px+env(safe-area-inset-bottom))]" : "pb-[calc(20px+env(safe-area-inset-bottom))]",
+        split ? "md:mt-0 md:items-center md:justify-center md:rounded-2xl md:shadow-none" : "md:w-full md:max-w-[440px] md:rounded-[28px] md:border md:border-line md:pb-6 md:shadow-none")}>
+        <span aria-hidden className="mb-1 h-1 w-[42px] shrink-0 self-center rounded bg-control md:hidden" />
+        <div className={cx("flex flex-col gap-5", split && "md:w-full md:max-w-[350px]")}>
+          <div className="flex flex-col items-center gap-3.5 text-center md:pt-3">
+            {(Icon || logo) && <span aria-hidden className="pop grid size-[54px] place-items-center rounded-2xl border border-line bg-card shadow-[0_6px_14px_rgb(13_27_42/0.1)]" style={{ color: `var(--color-${hue})` }}>{logo ? <Mark size={34} /> : Icon && <Icon size={26} strokeWidth={2.25} />}</span>}
+            <div><h1 ref={h} tabIndex={-1} className="outline-none">{title}</h1>{sub && <div className="lead mt-1.5">{sub}</div>}</div>
+          </div>
+          {children}
+          {foot && <div className={cx("-mx-6 flex flex-col gap-1 border-t border-line px-6 pt-5", split && "md:mx-0 md:border-0 md:px-0 md:pt-0")}>{foot}</div>}
+        </div>
+      </div>
+      {split && <div className="hidden flex-col justify-between overflow-hidden md:flex" aria-hidden><div className="flex flex-col gap-10 px-10 pt-8"><ChurchLogo width={165} left /><p className="max-w-[420px] text-[44px] leading-[1.1] font-semibold tracking-[-0.03em]">See who came to church.</p></div><Crowd rows={4} width={640} height={440} size={116} /></div>}
+    </Box>
+  );
+}
+
+/** One white card with a name at the top. Cards inside it lose their own edge. */
+export function Section({ title, hint, count, action, children }: { title: string; hint?: ReactNode; count?: number; action?: ReactNode; children: ReactNode }) {
+  return (
+    <section className="card">
+      <div className="flex min-h-[60px] items-center justify-between gap-3 border-b border-line px-[18px] py-2"><div className="min-w-0"><h2 className="flex items-center gap-2 break-words">{title}{count !== undefined && <span className="code">{count}</span>}</h2>{hint && <div className="sub mt-0.5">{hint}</div>}</div>{action}</div>
+      <div className="[&_.card]:rounded-none [&_.card]:border-0">{children}</div>
     </section>
   );
 }
-export const List = ({ children }: { children: ReactNode }) => <div className="card rows overflow-hidden">{children}</div>;
+export const List = ({ children }: { children: ReactNode }) => <div className="card rows">{children}</div>;
+/** A grey line of advice. */
+export const Tip = ({ icon = Info, hue = "blue", children, end }: { icon?: LucideIcon; hue?: Hue; children: ReactNode; end?: ReactNode }) => <div className="flex items-center gap-3 rounded-2xl bg-soft px-[18px] py-3.5"><Tile icon={icon} hue={hue} size={32} /><div className="min-w-0 flex-1 text-[15px]">{children}</div>{end}</div>;
 
-export function Row({ href, onClick, title, sub, end }: { href?: string; onClick?: () => void; title: ReactNode; sub?: ReactNode; end?: ReactNode }) {
+export function Row({ href, onClick, icon, hue, lead, title, sub, end }: { href?: string; onClick?: () => void; icon?: LucideIcon; hue?: Hue; lead?: ReactNode; title: ReactNode; sub?: ReactNode; end?: ReactNode }) {
   const inner = (<>
-    <span className="flex min-w-0 flex-1 flex-col"><span className="font-medium break-words">{title}</span>{sub && <span className="text-muted break-words">{sub}</span>}</span>
+    {lead ?? (icon && <Tile icon={icon} hue={hue} />)}
+    <span className="flex min-w-0 flex-1 flex-col gap-0.5"><span className="leading-[1.4] font-medium break-words">{title}</span>{sub && <span className="sub break-words">{sub}</span>}</span>
     {end}
-    {(href || onClick) && <ChevronRight size={18} className="shrink-0 text-muted" aria-hidden />}
+    {(href || onClick) && !end && <ChevronRight size={18} strokeWidth={1.75} className="shrink-0 text-mute" aria-hidden />}
   </>);
-  if (href) return <a className="row" href={`#/${href}`}>{inner}</a>;
+  if (href !== undefined) return <a className="row" href={`#/${href}`}>{inner}</a>;
   if (onClick) return <button type="button" className="row" onClick={onClick}>{inner}</button>;
   return <div className="row">{inner}</div>;
 }
+/** Done, and still to do. */
+export const Tick = ({ size = 28 }: { size?: number }) => <span aria-hidden className="pop draw grid shrink-0 place-items-center rounded-full bg-primary" style={{ width: size, height: size }}><CheckIcon size={size * 0.6} color="#fff" strokeWidth={3} /></span>;
+export const Hole = ({ size = 28 }: { size?: number }) => <span aria-hidden className="shrink-0 rounded-full border-2 border-ring" style={{ width: size, height: size }} />;
+export const Find = ({ label, value, onChange, placeholder = "Name, phone or ID" }: { label: string; value: string; onChange: (v: string) => void; placeholder?: string }) => <div className="relative"><Search size={18} strokeWidth={1.75} className="pointer-events-none absolute top-1/2 left-[13px] -translate-y-1/2 text-mute" aria-hidden /><input className="field !min-h-11 !py-1.5 !pl-10" type="search" aria-label={label} placeholder={placeholder} value={value} onChange={(e) => onChange(e.target.value)} /></div>;
+export const CopyId = ({ code }: { code: string }) => <button type="button" aria-label={`Copy ID ${code}`} onClick={() => void navigator.clipboard.writeText(code).then(() => toast("ID copied"), () => toast("Couldn't copy it", true))} className="press flex min-h-[52px] w-full items-center justify-between rounded-2xl bg-soft px-[18px] font-semibold tabular-nums"><span>{code}</span><Copy size={18} strokeWidth={1.75} className="text-mute" aria-hidden /></button>;
+/** A label with its value on the right. */
+export const Fact = ({ label, children }: { label: ReactNode; children: ReactNode }) => <div className="flex min-h-[50px] items-center justify-between gap-3 px-[18px] py-2 text-[15px]"><span className="text-mute">{label}</span><span className="flex flex-wrap items-center justify-end gap-2 text-right font-medium break-words tabular-nums">{children}</span></div>;
 
-export function Badge({ tone = "soft", children }: { tone?: "solid" | "soft" | "line" | "red"; children: ReactNode }) {
-  return <span className={cx("badge", tone === "solid" && "bg-ink-soft text-surface", tone === "soft" && "bg-canvas text-ink-soft", tone === "line" && "border border-hairline", tone === "red" && "border border-ember/30 text-ember")}>{children}</span>;
-}
+export type Tone = "soft" | "info" | "good" | "warn" | "bad";
+const TONE: Record<Tone, [string, string]> = { soft: ["#f2f6f8", "#52606d"], info: ["#e6f0fd", "#184bb4"], good: ["#e2f4ea", "#0c6532"], warn: ["#fff0da", "#8f4304"], bad: ["#fdeae8", "#b11f25"] };
+export const Badge = ({ tone = "soft", children }: { tone?: Tone; children: ReactNode }) => <span className="badge" style={{ background: TONE[tone][0], color: TONE[tone][1] }}>{tone !== "soft" && <i />}{children}</span>;
+export const Code = ({ children }: { children?: string }) => (children ? <span className="code">{children}</span> : null);
 
-export function Empty({ title, children }: { title: string; children?: ReactNode }) {
-  return <div className="card flex flex-col items-start gap-3 p-5"><div><p className="font-medium">{title}</p></div>{children && <div className="max-w-prose text-muted [&_.btn]:text-ink [&_.btn-main]:text-surface">{children}</div>}</div>;
-}
-/** Shows grey rows while loading and a way out when it fails. */
-export function Loading({ error, retry, rows = 4 }: { error?: string | null; retry?: () => void; rows?: number }) {
-  if (error) return <Empty title={error.startsWith("No connection") ? "You're offline" : "This couldn't load"}><p className="mb-3">{error}</p><button className="btn btn-line" onClick={retry}>Try again</button></Empty>;
-  return <div className="card rows overflow-hidden" role="status" aria-label="Loading">{Array.from({ length: rows }, (_, i) => <div key={i} className="row"><span className="h-3 animate-pulse rounded-full bg-hairline" style={{ width: `${62 - i * 9}%` }} /></div>)}</div>;
-}
+export const Bar = ({ value, hue = "blue" }: { value: number; hue?: Hue }) => <span className="bar" aria-hidden><i style={{ width: `${Math.max(0, Math.min(1, value || 0)) * 100}%`, background: `var(--color-${hue})` }} /></span>;
 
-export function Field({ label, hint, error, children }: { label: string; hint?: string; error?: string; children: (p: { id: string; "aria-describedby"?: string; "aria-invalid"?: boolean }) => ReactNode }) {
-  const id = useId();
-  const note = error || hint;
+export const Kpis = ({ children, four }: { children: ReactNode; four?: boolean }) => <div className={cx("grid grid-cols-2 gap-2.5 max-[339px]:grid-cols-1", four && "lg:grid-cols-4")}>{children}</div>;
+/** One number, big, on its own pale card. Small totals show as blocks you can count. */
+export function Kpi({ icon, hue, label, value, of, note, red, href }: { icon: LucideIcon; hue: Hue; label: string; value: ReactNode; of?: number; note: ReactNode; red?: boolean; href?: string }) {
+  const n = Number(value), Box = href ? "a" : "div";
   return (
-    <div className="flex flex-col gap-1.5">
-      <label htmlFor={id} className="px-1 font-medium">{label}</label>
-      {children({ id, "aria-describedby": note ? `${id}-n` : undefined, "aria-invalid": error ? true : undefined })}
-      {note && <p id={`${id}-n`} className={cx("px-1", error ? "text-ember" : "text-muted")}>{note}</p>}
+    <Box {...(href ? { href: `#/${href}` } : {})} className={cx("flex min-h-[132px] flex-col rounded-[20px] py-3.5 pr-3.5 pl-4", href && "press")} style={{ background: PALE[hue] }}>
+      <span className="flex items-center justify-between gap-2 text-[15px] leading-[1.35] font-medium">{label}<Tile icon={icon} hue={hue} size={32} /></span>
+      <span key={String(value)} className={cx("digit mt-1.5 text-[32px] leading-[1.15] font-bold tracking-[-0.03em] break-words tabular-nums max-[374px]:text-[26px]", red && "text-danger")}>{value}{of !== undefined && <span className="ml-1.5 text-[16px] font-medium tracking-normal text-note">of {of}</span>}</span>
+      <span className="min-h-1.5 flex-1" />
+      {of !== undefined && of > 0 && (of <= 6 ? <span aria-hidden className="mb-[7px] flex gap-1">{Array.from({ length: of }, (_, i) => <span key={i} className="bar !h-[7px] flex-1 !bg-white">{i < n && <i style={{ background: `var(--color-${hue})`, animationDelay: `${200 + i * 90}ms` }} />}</span>)}</span>
+        : <span aria-hidden className="bar mb-[7px] !h-[7px] !bg-white"><i style={{ width: `${(100 * n) / of}%`, background: `var(--color-${hue})` }} /></span>)}
+      <span className="text-[14px] leading-[1.4] text-note">{note}</span>
+    </Box>
+  );
+}
+
+/** Nothing here yet, or nothing found. `art` shows the people when it is the only thing on the screen. */
+export function Empty({ title, icon: Icon, hue = "blue", art, children }: { title: string; icon: LucideIcon; hue?: Hue; art?: boolean; children?: ReactNode }) {
+  return (
+    <div className="mx-auto flex w-full max-w-[360px] flex-col items-center gap-3 px-4 py-8 text-center">
+      {art ? <div className="relative mb-8 w-full rounded-3xl bg-page"><div className="overflow-hidden rounded-3xl pt-4"><Crowd rows={2} width={320} height={136} size={58} /></div><span aria-hidden className="pop absolute -bottom-7 left-1/2 -ml-[27px] grid size-[54px] place-items-center rounded-2xl border border-line bg-card shadow-[0_6px_14px_rgb(13_27_42/0.1)]" style={{ color: `var(--color-${hue})` }}><Icon size={26} strokeWidth={2.25} /></span></div> : <Tile icon={Icon} hue={hue} size={40} />}
+      <p className="text-[18px] leading-[1.35] font-semibold">{title}</p>{children && <div className="lead flex flex-col items-center gap-4">{children}</div>}
     </div>
   );
 }
-type InputProps = Omit<React.InputHTMLAttributes<HTMLInputElement>, "onChange"> & { label: string; hint?: string; error?: string; value: string; onChange: (v: string) => void };
-export const Text = ({ label, hint, error, onChange, className, ...p }: InputProps) => <Field label={label} hint={hint} error={error}>{(a) => <input {...a} {...p} className={cx("field", className)} onChange={(e) => onChange(e.target.value)} />}</Field>;
-export const Select = ({ label, hint, error, value, onChange, children }: { label: string; hint?: string; error?: string; value: string; onChange: (v: string) => void; children: ReactNode }) =>
+/** Grey shapes while loading, and a way out when it fails. */
+export function Loading({ error, retry, rows = 4, kpis }: { error?: string | null; retry?: () => void; rows?: number; kpis?: boolean }) {
+  if (error) { const off = error.startsWith("No connection"); return <Empty art icon={off ? WifiOff : RefreshCw} hue="orange" title={off ? "No signal" : "This couldn't load"}><p>{off ? "Connect, then try again." : error}</p><button className="btn btn-line" onClick={retry}><RotateCcw size={18} strokeWidth={1.75} aria-hidden />Try again</button></Empty>; }
+  return (
+    <div role="status" aria-label="Loading" className="flex flex-col gap-4">
+      {kpis && <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">{[0, 1, 2, 3].map((i) => <span key={i} className="flex h-[132px] flex-col justify-between rounded-[20px] bg-soft p-4"><span className="sk h-3 w-2/3" /><span className="sk h-6 w-10" /><span className="sk h-2.5 w-1/2" /></span>)}</div>}
+      <div className="card rows">{Array.from({ length: rows }, (_, i) => <div key={i} className="row"><span className="sk size-9 !rounded-full" /><span className="flex flex-1 flex-col gap-2"><span className="sk h-3.5" style={{ width: `${54 - (i % 4) * 8}%` }} /><span className="sk h-2.5" style={{ width: `${70 - (i % 3) * 9}%` }} /></span></div>)}</div>
+    </div>
+  );
+}
+
+export function Field({ label, hint, error, children }: { label: string; hint?: ReactNode; error?: string; children: (p: { id: string; "aria-describedby"?: string; "aria-invalid"?: boolean }) => ReactNode }) {
+  const id = useId();
+  const note = error || hint;
+  return (
+    <div className="flex min-w-0 flex-col gap-1.5">
+      <label htmlFor={id} className="text-[14px] font-medium">{label}</label>
+      {children({ id, "aria-describedby": note ? `${id}-n` : undefined, "aria-invalid": error ? true : undefined })}
+      {note && <p key={error ? "e" : "h"} id={`${id}-n`} className={cx("sub", error && "pop flex items-start gap-1.5 !text-danger")}>{error && <CircleAlert size={18} strokeWidth={1.75} aria-hidden className="shrink-0" />}{note}</p>}
+    </div>
+  );
+}
+type InputProps = Omit<React.InputHTMLAttributes<HTMLInputElement>, "onChange"> & { shown?: boolean; label: string; hint?: ReactNode; error?: string; value: string; onChange: (v: string) => void };
+export function Text({ label, hint, error, onChange, className, type, shown = false, ...p }: InputProps) {
+  const [seen, setSeen] = useState(shown);
+  const secret = type === "password";
+  const Icon = seen ? EyeOff : Eye;
+  return <Field label={label} hint={hint} error={error}>{(a) => <span className="relative block">
+    <input {...a} {...p} type={secret && seen ? "text" : type} className={cx("field", secret && "!pr-12", className)} onChange={(e) => onChange(e.target.value)} />
+    {secret && <button type="button" aria-pressed={seen} aria-label="Show what I typed" onClick={() => setSeen(!seen)} className="absolute top-0.5 right-0.5 grid size-11 place-items-center rounded-[10px] text-mute"><Icon size={20} strokeWidth={1.75} aria-hidden /></button>}
+  </span>}</Field>;
+}
+export const Select = ({ label, hint, error, value, onChange, children }: { label: string; hint?: ReactNode; error?: string; value: string; onChange: (v: string) => void; children: ReactNode }) =>
   <Field label={label} hint={hint} error={error}>{(a) => <select {...a} className="field" value={value} onChange={(e) => onChange(e.target.value)}>{children}</select>}</Field>;
 export const Check = ({ label, hint, checked, onChange, disabled }: { label: string; hint?: string; checked: boolean; onChange: (v: boolean) => void; disabled?: boolean }) => (
-  <label className="flex min-h-11 cursor-pointer items-center gap-3 py-1"><input type="checkbox" className="size-5 shrink-0" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} /><span className="flex flex-col"><span className="font-medium">{label}</span>{hint && <span className="text-muted">{hint}</span>}</span></label>
+  <label className={cx("flex min-h-12 items-center gap-3 py-1.5", disabled ? "cursor-not-allowed" : "cursor-pointer")}><input type="checkbox" className="tickbox" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} /><span className="flex flex-col"><span className="font-medium">{label}</span>{hint && <span className="sub">{hint}</span>}</span></label>
 );
 
-export function Segments<T extends string>({ label, value, onChange, options }: { label: string; value: T; onChange: (v: T) => void; options: [T, string][] }) {
+export function Segments<T extends string>({ label, value, onChange, options }: { label: string; value: T; onChange: (v: T) => void; options: [T, string, LucideIcon?][] }) {
+  const i = options.findIndex(([v]) => v === value);
   return (
-    <div role="group" aria-label={label} className="flex w-full gap-1 rounded-control bg-hairline/60 p-1">
-      {options.map(([v, text]) => <button key={v} type="button" aria-pressed={v === value} onClick={() => onChange(v)} className={cx("min-h-11 flex-1 rounded-[14px] px-3 font-medium transition-colors duration-150 md:min-h-9", v === value ? "bg-paper shadow-card" : "text-muted hover:text-ink")}>{text}</button>)}
+    <div role="group" aria-label={label} className="relative grid w-full shrink-0 rounded-xl bg-soft p-[3px] md:max-w-[480px]" style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}>
+      <span aria-hidden className="slide absolute inset-y-[3px] left-[3px] rounded-[10px] bg-card shadow-[0_1px_2px_rgb(13_27_42/0.12)]" style={{ width: `calc((100% - 6px) / ${options.length})`, transform: `translateX(${Math.max(0, i) * 100}%)`, opacity: i < 0 ? 0 : 1 }} />
+      {options.map(([v, text, Icon]) => <button key={v} type="button" aria-pressed={v === value} onClick={() => onChange(v)} className={cx("relative inline-flex min-h-11 items-center justify-center gap-2 rounded-[10px] px-1.5 text-[15px] leading-tight font-medium transition-colors duration-200", v === value ? "text-ink" : "text-mute")}>{Icon && <Icon size={18} strokeWidth={1.75} aria-hidden />}{text}</button>)}
     </div>
   );
 }
@@ -95,20 +220,50 @@ export function useAction() {
   };
   return { busy, error, run, clear: () => setError(null) };
 }
-export function Submit({ busy, children, className, ...p }: { busy: boolean; children: ReactNode } & React.ButtonHTMLAttributes<HTMLButtonElement>) {
-  return <button type="submit" {...p} disabled={busy || p.disabled} aria-busy={busy} className={cx("btn btn-main", className)}>{busy && <LoaderCircle size={16} className="animate-spin" aria-hidden />}{children}</button>;
+export function Submit({ busy, icon: Icon, children, className, pill, ...p }: { busy: boolean; pill?: boolean; icon?: LucideIcon; children: ReactNode } & React.ButtonHTMLAttributes<HTMLButtonElement>) {
+  return <button type="submit" {...p} disabled={busy || p.disabled} aria-busy={busy} className={cx("btn", pill ? "pill" : "btn-main", className)}>{busy ? <LoaderCircle size={18} strokeWidth={2} className="spin" aria-hidden /> : Icon && <Icon size={18} strokeWidth={1.75} aria-hidden />}{children}</button>;
 }
-export const Problem = ({ error }: { error: Error | null }) => (error ? <p role="alert" className="rounded-control border border-ember/30 px-4 py-3 text-ember">{error.message}</p> : null);
+export const Problem = ({ error }: { error: Error | null }) => (error ? <p role="alert" className="pop flex items-start gap-2 text-[15px] text-danger"><CircleAlert size={20} strokeWidth={1.75} aria-hidden className="mt-px shrink-0" />{error.message}</p> : null);
 
-export function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+/** Slides up on a phone and can be dragged down to close. Put it inside <Leaving> so it can leave the same way. */
+export function Sheet({ title, icon, hue = "blue", onClose, children }: { title: string; icon?: LucideIcon; hue?: Hue; onClose: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
   const id = useId();
-  useEffect(() => { const d = ref.current!; if (!d.open) d.showModal(); return () => d.close(); }, []);
+  const [here, gone] = usePresence();
+  const drag = useRef<{ y: number; t: number; dy: number; last: { y: number; t: number } } | null>(null);
+  useLayoutEffect(() => { const d = ref.current!; if (!d.open) d.showModal(); return () => d.close(); }, []);
+  useEffect(() => {
+    if (here) return;
+    const s = ref.current!.style;
+    s.transition = ""; s.transform = "";
+    const t = setTimeout(gone, 220);
+    return () => clearTimeout(t);
+  }, [here, gone]);
+  const move = (dy: number, live: boolean) => { const s = ref.current!.style; s.transition = live ? "none" : ""; s.transform = live ? `translateY(${dy < 0 ? -Math.sqrt(-dy) : dy}px)` : ""; };
+  const end = (e: React.PointerEvent) => {
+    const g = drag.current;
+    drag.current = null;
+    if (!g) return;
+    const speed = (g.dy - g.last.y) / Math.max(1, e.timeStamp - g.last.t);
+    if (e.type !== "pointercancel" && (g.dy > 120 || (g.dy > 12 && speed > 0.4))) { ref.current!.style.transition = ""; return onClose(); }
+    move(0, false);
+  };
   return (
-    <dialog ref={ref} className="sheet" aria-labelledby={id} onCancel={(e) => { e.preventDefault(); onClose(); }} onPointerDown={(e) => { if (e.target === ref.current && e.clientY < ref.current.getBoundingClientRect().top) onClose(); }}>
-      <div className="mb-3 flex items-center justify-between gap-3"><h2 id={id} className="text-[18px]">{title}</h2><button type="button" className="btn btn-soft !px-0 w-11 md:w-10" aria-label="Close" onClick={onClose}><X size={18} aria-hidden /></button></div>
+    <dialog ref={ref} className="sheet" data-leaving={here ? undefined : ""} aria-labelledby={id} onCancel={(e) => { e.preventDefault(); onClose(); }}
+      onPointerDown={(e) => { if (e.target !== ref.current) return; const r = ref.current.getBoundingClientRect(); if (e.clientY < r.top || e.clientY > r.bottom || e.clientX < r.left || e.clientX > r.right) onClose(); }}>
+      <div className="sticky top-0 z-10 -mx-5 mb-3 touch-none bg-card px-5 pt-3 pb-1 md:-mx-6 md:touch-auto md:px-6 md:pt-5"
+        onPointerDown={(e) => { if (innerWidth >= 768 || e.button || (e.target as HTMLElement).closest("button")) return; e.currentTarget.setPointerCapture(e.pointerId); drag.current = { y: e.clientY, t: e.timeStamp, dy: 0, last: { y: 0, t: e.timeStamp } }; }}
+        onPointerMove={(e) => { const g = drag.current; if (!g) return; if (e.timeStamp - g.last.t > 60) g.last = { y: g.dy, t: e.timeStamp }; g.dy = e.clientY - g.y; move(g.dy, true); }}
+        onPointerUp={end} onPointerCancel={end}>
+        <span className="mx-auto mb-2 block h-1 w-[42px] rounded bg-control md:hidden" aria-hidden />
+        <div className="flex items-center gap-3">{icon && <Tile icon={icon} hue={hue} />}<h2 id={id} className="min-w-0 flex-1 !text-[20px] !tracking-[-0.015em] break-words">{title}</h2><button type="button" className="btn btn-icon -mr-2" aria-label="Close" onClick={onClose}><X size={20} strokeWidth={1.75} aria-hidden /></button></div>
+      </div>
       {children}
     </dialog>
   );
 }
-export const Offline = () => <p className="flex items-center gap-2 text-muted"><WifiOff size={16} aria-hidden />You&rsquo;re offline. This needs a connection.</p>;
+/** Asks once before something that can't be taken back. */
+export const Sure = ({ title, children, icon: Icon, yes, no, busy, error, onYes, onClose }: { title: string; children: ReactNode; icon: LucideIcon; yes: string; no: string; busy: boolean; error?: Error | null; onYes: () => void; onClose: () => void }) => (
+  <Sheet title={title} icon={Icon} hue="red" onClose={onClose}><p className="lead mb-5">{children}</p><Problem error={error ?? null} /><div className="mt-4 flex flex-col gap-1 border-t border-line pt-5"><Submit pill type="button" className="!bg-danger" busy={busy} onClick={onYes}>{yes}</Submit><button type="button" className="quiet" onClick={onClose}>{no}</button></div></Sheet>
+);
+export const delay = (ms: number) => ({ animationDelay: `${ms}ms` }) as CSSProperties;
