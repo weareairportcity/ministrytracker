@@ -1,87 +1,127 @@
 "use client";
-import { Bell, CalendarDays, ChartNoAxesColumn, ClipboardCheck, Ellipsis, HandCoins, History, House, Network, ReceiptText, Settings, UserCog, Users, WifiOff, type LucideIcon } from "lucide-react";
-import { useEffect } from "react";
+import { CalendarDays, ChartNoAxesColumn, CircleAlert, CircleCheck, ClipboardCheck, Ellipsis, HandCoins, History, House, LogOut, MapPinOff, Network, Plus, ReceiptText, Search, Settings, UserCog, Users, X, type LucideIcon } from "lucide-react";
+import { AnimatePresence, domAnimation, LazyMotion, MotionConfig } from "motion/react";
+import * as m from "motion/react-m";
+import { useEffect, useState } from "react";
 import { Accounts, HistoryPage } from "./Accounts";
+import { ChurchLogo, Mark } from "./art";
+import { Avatar } from "./avatars";
 import { FeesPage, UnitFees } from "./Fees";
-import { Home, Notices } from "./Home";
+import { FirstSteps, firstSteps } from "./First";
+import { Home, Me, Notices } from "./Home";
+import { EASE_OUT } from "./motion";
 import { EventReports, Offerings, Overview, ReportView, Reviews } from "./Overview";
 import { MemberPage, People } from "./People";
-import { ReportFlow } from "./ReportFlow";
+import { ReportFlow, ShortLink } from "./ReportFlow";
 import { SettingsPage } from "./Settings";
-import { NewPassword, SignIn } from "./SignIn";
-import { signOut, toast, useRoute, useStore, useSync, type Bundle } from "./store";
+import { SignedOut, SignIn } from "./SignIn";
+import { can, closeToast, go, signOut, toast, useRoute, useStore, useSync, type Bundle } from "./store";
 import { UnitPage } from "./Units";
 import { ServicePage, WeekPage, Weeks } from "./Weeks";
-import { cx, Empty, List, Page, Row } from "./ui";
+import { cx, Empty, List, Page, Row, Tile } from "./ui";
 
-type Item = { to: string; label: string; icon: LucideIcon };
+type Item = { to: string; label: string; icon: LucideIcon; count?: number };
 function itemsFor(b: Bundle): Item[] {
-  const p = new Set(b.me.perms);
-  if (b.me.kind === "leader") return [
-    { to: "", label: "Home", icon: House }, { to: "people", label: "People", icon: Users },
-    ...(b.units.some((u) => u.hasBelow) ? [{ to: "overview", label: "Overview", icon: ChartNoAxesColumn }] : []),
-    { to: "units", label: "Units", icon: Network }, { to: "fees", label: "Fees", icon: ReceiptText },
-  ];
+  const p = new Set(b.me.perms), c = b.counts;
+  if (b.me.kind === "leader") {
+    const above = b.units.some((u) => u.hasBelow), below = above || b.units.some((u) => !u.holdsMembers); // a new fellowship has no cells yet, and must be able to add the first
+    const own = { to: "units", label: below ? "Units" : "My cell", icon: Network };
+    return [
+      { to: "", label: "Home", icon: House }, { to: "people", label: "People", icon: Users },
+      ...(below ? [own, ...(above ? [{ to: "overview", label: "Overview", icon: ChartNoAxesColumn }] : []), { to: "fees", label: "Fees", icon: ReceiptText }] : [{ to: "fees", label: "Fees", icon: ReceiptText }]),
+    ];
+  }
   return ([
-    [{ to: "", label: "Overview", icon: ChartNoAxesColumn }, true], [{ to: "weeks", label: "Weeks", icon: CalendarDays }, true], [{ to: "units", label: "Units", icon: Network }, true],
-    [{ to: "people", label: "People", icon: Users }, p.has("view.contacts")], [{ to: "reviews", label: "Reviews", icon: ClipboardCheck }, true], [{ to: "offerings", label: "Offerings", icon: HandCoins }, true],
-    [{ to: "fees", label: "Fees", icon: ReceiptText }, true], [{ to: "settings", label: "Settings", icon: Settings }, true], [{ to: "accounts", label: "Accounts", icon: UserCog }, p.has("accounts.manage")], [{ to: "history", label: "History", icon: History }, p.has("accounts.manage")],
+    [{ to: "", label: "Overview", icon: ChartNoAxesColumn }, true], [{ to: "weeks", label: "Weeks", icon: CalendarDays }, true],
+    [{ to: "people", label: "People", icon: Users, count: c?.people }, p.has("view.contacts")], [{ to: "units", label: "Units", icon: Network, count: c?.units }, true],
+    [{ to: "offerings", label: "Offerings", icon: HandCoins, count: c?.offerings }, true], [{ to: "fees", label: "Fees", icon: ReceiptText }, true], [{ to: "reviews", label: "Reviews", icon: ClipboardCheck, count: c?.reviews }, true],
+    [{ to: "accounts", label: "Accounts", icon: UserCog }, p.has("accounts.manage")], [{ to: "history", label: "History", icon: History }, p.has("accounts.manage")], [{ to: "settings", label: "Settings", icon: Settings }, true],
   ] as [Item, boolean][]).filter((x) => x[1]).map((x) => x[0]);
 }
 
 export function App() {
-  useSync();
-  const s = useStore();
-  const route = useRoute();
-  useEffect(() => { if (s.phase === "out") document.title = "Sign in · Ministry Tracker"; }, [s.phase]);
-  if (s.phase === "loading") return <div className="grid min-h-dvh place-items-center" role="status"><span className="text-muted">Opening…</span></div>;
-  if (s.phase === "out" || !s.bundle) return <SignIn />;
-  if (s.bundle.me.mustChange) return <NewPassword />;
-  const items = itemsFor(s.bundle);
-  const small = items.length > 5 ? items.slice(0, 4) : items;
-  const here = route[0] ?? "";
-  const section = { report: "", event: s.bundle.me.kind === "leader" ? "overview" : "", view: s.bundle.me.kind === "leader" ? "overview" : "", overview: s.bundle.me.kind === "leader" ? "overview" : "", unit: "units", service: "weeks", week: "weeks", member: "people" }[here] ?? here;
-  const unread = s.bundle.notifications.filter((n) => !n.read_at).length;
-  const waiting = s.outbox.filter((o) => o.owner === s.bundle!.me.id).length;
+  return <LazyMotion features={domAnimation} strict><MotionConfig reducedMotion="user"><Shell /><Toast /></MotionConfig></LazyMotion>;
+}
+
+/** Slides up above the bottom bar and goes back the same way. */
+function Toast() {
+  const { toast: t } = useStore();
   return (
-    <div className="md:grid md:grid-cols-[232px_1fr]">
-      <a href="#main" onClick={(e) => { e.preventDefault(); document.getElementById("main")?.focus(); }} className="btn btn-main fixed top-2 left-2 z-50 -translate-y-20 focus:translate-y-0">Skip to content</a>
-      <nav aria-label="Main" className="sticky top-0 hidden h-dvh flex-col gap-1 overflow-y-auto bg-surface p-4 md:flex">
-        <p className="px-3 pt-2 pb-5 text-[16px] font-semibold tracking-[-0.3px]">Ministry Tracker</p>
-        {items.map((i) => <a key={i.to} href={`#/${i.to}`} aria-current={section === i.to ? "page" : undefined} className={cx("flex min-h-10 items-center gap-3 rounded-control px-3 font-medium transition-colors duration-150", section === i.to ? "bg-ink-soft text-surface" : "text-muted hover:bg-canvas hover:text-ink")}><i.icon size={18} strokeWidth={1.75} aria-hidden />{i.label}</a>)}
-        <div className="mt-auto px-3 pt-6"><p className="font-medium">{s.bundle.me.name}</p><p className="text-muted">{s.bundle.me.kind === "leader" ? s.bundle.units[0]?.name : s.bundle.me.role}</p></div>
-      </nav>
-      <div className="min-w-0">
-        <div className="sticky top-0 z-40 flex min-h-14 items-center justify-between gap-3 bg-canvas/95 px-4 pt-[env(safe-area-inset-top)] md:px-8">
-          <p className="flex min-w-0 items-center gap-2 text-muted" role="status">
-            {!s.online ? <><WifiOff size={16} aria-hidden />Offline{waiting ? `. ${waiting} not sent` : ""}</> : waiting ? `${waiting} ${s.sending ? "sending" : "not sent yet"}` : <span className="truncate md:hidden">{s.bundle.me.kind === "leader" ? s.bundle.units[0]?.name : "Ministry Tracker"}</span>}
-          </p>
-          <a href="#/notices" aria-label={unread ? `Notices, ${unread} new` : "Notices"} className="relative grid size-11 place-items-center rounded-control hover:bg-hairline/60"><Bell size={20} strokeWidth={1.75} aria-hidden />{unread > 0 && <span className="absolute top-1.5 right-1 min-w-4.5 rounded-full bg-ink px-1 text-center text-[11px] leading-4.5 font-medium text-surface tabular-nums">{unread > 9 ? "9+" : unread}</span>}</a>
-        </div>
-        <main id="main" tabIndex={-1} className="px-4 pt-1 pb-[calc(96px+env(safe-area-inset-bottom))] outline-none md:px-8 md:pb-12"><Screen route={route} b={s.bundle} items={items} /></main>
-      </div>
-      <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-40 flex border-t border-hairline bg-paper pb-[env(safe-area-inset-bottom)] md:hidden">
-        {[...small, ...(small.length < items.length ? [{ to: "more", label: "More", icon: Ellipsis }] : [])].map((i) => {
-          const on = section === i.to || (i.to === "more" && !small.some((x) => x.to === section));
-          return <a key={i.to} href={`#/${i.to}`} aria-current={on ? "page" : undefined} className={cx("flex min-h-16 flex-1 flex-col items-center justify-center gap-1 text-[12px] font-medium", on ? "text-ink" : "text-muted")}><span className={cx("grid h-7 w-12 place-items-center rounded-control transition-colors duration-150", on && "bg-ink text-surface")}><i.icon size={18} strokeWidth={1.75} aria-hidden /></span>{i.label}</a>;
-        })}
-      </nav>
-      <div aria-live="polite" className="pointer-events-none fixed inset-x-4 top-[calc(8px+env(safe-area-inset-top))] z-50 flex justify-center">{s.toast && <p key={s.toast.id} className="rounded-control bg-ink px-4 py-2.5 font-medium text-surface">{s.toast.text}</p>}</div>
+    <div aria-live="polite" className="pointer-events-none fixed inset-x-4 bottom-[calc(96px+env(safe-area-inset-bottom))] z-50 grid justify-items-center md:right-6 md:bottom-6 md:left-auto">
+      <AnimatePresence>
+        {t && <m.div key={t.id} initial={{ opacity: 0, transform: "translateY(24px)" }} animate={{ opacity: 1, transform: "translateY(0px)" }} exit={{ opacity: 0, transform: "translateY(24px)", transition: { duration: 0.18, ease: EASE_OUT } }} transition={{ duration: 0.32, ease: EASE_OUT }}
+          className="pointer-events-auto col-start-1 row-start-1 flex min-h-16 w-full max-w-[420px] items-center gap-3 rounded-2xl border border-line bg-card py-2 pr-2 pl-3.5 shadow-[0_10px_30px_rgb(13_27_42/0.14)] md:w-[360px]">
+          <Tile icon={t.bad ? CircleAlert : CircleCheck} hue={t.bad ? "red" : "green"} />
+          <p className="min-w-0 flex-1 text-[15px] leading-[1.4] font-medium break-words">{t.text}{t.sub && <span className="sub block font-normal">{t.sub}</span>}</p>
+          {t.to && <a className="link px-3" href={`#/${t.to[1]}`} onClick={closeToast}>{t.to[0]}</a>}
+          {!t.to && <button type="button" className="btn btn-icon" aria-label="Close message" onClick={closeToast}><X size={20} strokeWidth={1.75} aria-hidden /></button>}
+        </m.div>}
+      </AnimatePresence>
     </div>
   );
 }
 
-function Screen({ route: [a, b, c], b: bundle, items }: { route: string[]; b: Bundle; items: Item[] }) {
+function Shell() {
+  useSync();
+  const s = useStore();
+  const route = useRoute();
+  const [, again] = useState(0);
+  useEffect(() => { if (s.phase === "out") document.title = "Sign in · Ministry Tracker"; }, [s.phase]);
+  if (s.phase === "loading") return <div className="grid min-h-dvh place-items-center bg-page" role="status"><div className="flex flex-col items-center gap-8"><Mark size={84} /><ChurchLogo width={110} /></div><span className="sr-only">Opening…</span></div>;
+  if (s.phase === "out" || !s.bundle) return s.ended ? <SignedOut /> : <SignIn />;
+  if (firstSteps(s.bundle)) return <FirstSteps onEnd={() => again((n) => n + 1)} />;
+  const items = itemsFor(s.bundle);
+  const leader = s.bundle.me.kind === "leader";
+  const here = route[0] ?? "";
+  const section = { report: "", r: "", event: leader ? "overview" : "", view: leader ? "overview" : "", overview: leader ? "overview" : "", unit: "units", service: "weeks", week: "weeks", member: "people" }[here] ?? here;
+  const small = items.length > 3 ? items.slice(0, 2) : items;
+  const tabs = [...small, ...(small.length < items.length ? [{ to: "more", label: "More", icon: Ellipsis }] : [])];
+  const found = small.findIndex((i) => i.to === section);
+  const tab = found >= 0 ? found : ["notices", "me"].includes(section) ? -1 : tabs.length - 1;
+  const side = items.findIndex((i) => i.to === section);
+  const adds = leader ? s.bundle.units.some((u) => u.cells.length) : can("people.manage");
+  // A screen with its own button at the bottom doesn't share that place with the bar.
+  const bar = !["report", "r", "member", "service"].includes(here);
+  return (
+    <div className="md:grid md:min-h-dvh md:grid-cols-[232px_minmax(0,1fr)] md:gap-2 md:p-2 lg:grid-cols-[247px_minmax(0,1fr)]">
+      <a href="#main" onClick={(e) => { e.preventDefault(); document.getElementById("main")?.focus(); }} className="btn btn-main !fixed top-2 left-2 z-50 -translate-y-20 focus:translate-y-0">Skip to content</a>
+      <div className="sticky top-2 hidden h-[calc(100dvh-16px)] flex-col overflow-hidden rounded-2xl border border-line bg-card md:flex">
+        <div className="flex h-[70px] shrink-0 items-center gap-3 border-b border-line px-4"><Mark size={32} still /><p className="min-w-0 text-[15px] leading-[1.3] font-semibold">Ministry Tracker<span className="sub block text-[13px] font-normal">The Airport City Church</span></p></div>
+        {items.some((i) => i.to === "people") && <form role="search" className="relative shrink-0 border-b border-line p-2" onSubmit={(e) => { e.preventDefault(); const q = String(new FormData(e.currentTarget).get("q") ?? "").trim(); if (q) go(`people/q/${encodeURIComponent(q)}`); }}>
+          <Search size={18} strokeWidth={1.75} aria-hidden className="pointer-events-none absolute top-1/2 left-5 -translate-y-1/2" /><input name="q" type="search" aria-label="Search people" placeholder="Search" autoComplete="off" className="min-h-11 w-full rounded-[10px] bg-transparent pr-3 pl-10 text-[15px] placeholder:text-mute focus:bg-soft" /></form>}
+        <nav aria-label="Main" className="min-h-0 flex-1 overflow-y-auto p-2">
+          <div className="relative flex flex-col">
+            <span aria-hidden className="slide absolute inset-x-0 top-0 h-11 rounded-[10px] bg-tint" style={{ transform: `translateY(${Math.max(0, side) * 100}%)`, opacity: side < 0 ? 0 : 1 }} />
+            {items.map((i) => { const on = section === i.to; return <a key={i.to} href={`#/${i.to}`} aria-current={on ? "page" : undefined} className={cx("relative flex h-11 items-center gap-3 rounded-[10px] px-3 text-[15px] transition-colors duration-200", on ? "font-medium text-strong" : "hover:bg-soft")}><i.icon size={18} strokeWidth={1.75} aria-hidden /><span className="flex-1">{i.label}</span>{Boolean(i.count) && <span className={cx("text-[14px] tabular-nums", !on && "text-mute")}>{i.count}</span>}</a>; })}
+          </div>
+        </nav>
+        <a href="#/me" className="flex min-h-[68px] shrink-0 items-center gap-3 border-t border-line px-4 hover:bg-soft" aria-current={section === "me" ? "page" : undefined}><Avatar name={s.bundle.me.name} size={36} /><span className="min-w-0 flex-1 text-[15px] leading-[1.35] font-medium"><span className="block truncate">{s.bundle.me.name}</span><span className="block truncate text-[13px] font-normal text-mute">{leader ? s.bundle.units[0]?.name : s.bundle.me.role}</span></span></a>
+      </div>
+      <main id="main" tabIndex={-1} className="flex min-w-0 flex-col bg-card outline-none md:rounded-2xl md:border md:border-line md:[overflow:clip]"><Screen route={route} b={s.bundle} items={items} rest={items.slice(small.length)} /></main>
+      {bar && <div className="pointer-events-none fixed inset-x-4 bottom-[calc(18px+env(safe-area-inset-bottom))] z-40 flex items-center justify-center gap-2.5 md:hidden">
+        <nav aria-label="Main" className="pointer-events-auto relative grid min-w-0 flex-1 rounded-full border border-line bg-card p-[5px] shadow-[0_6px_20px_rgb(13_27_42/0.08)]" style={{ gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))` }}>
+          <span aria-hidden className="slide absolute inset-y-[5px] left-[5px] rounded-full bg-tint" style={{ width: `calc((100% - 10px) / ${tabs.length})`, transform: `translateX(${Math.max(0, tab) * 100}%)`, opacity: tab < 0 ? 0 : 1 }} />
+          {tabs.map((i, n) => { const on = n === tab; return <a key={i.to} href={`#/${i.to}`} aria-current={on ? "page" : undefined} className={cx("press relative flex h-12 min-w-0 items-center justify-center gap-1.5 rounded-full text-[14px]", on ? "font-semibold text-strong" : "text-mute")}><i.icon size={19} strokeWidth={1.75} aria-hidden className="shrink-0" />{i.label}</a>; })}
+        </nav>
+        {adds && <a href="#/member/new" aria-label="Add a person" className="press pointer-events-auto grid size-[60px] shrink-0 place-items-center rounded-full bg-primary text-white shadow-[0_6px_20px_rgb(13_27_42/0.14)]"><Plus size={24} strokeWidth={2} aria-hidden /></a>}
+      </div>}
+    </div>
+  );
+}
+
+function Screen({ route: [a, b, c], b: bundle, items, rest }: { route: string[]; b: Bundle; items: Item[]; rest: Item[] }) {
   const leader = bundle.me.kind === "leader";
   switch (a ?? "") {
     case "": return leader ? <Home /> : <Overview key="root" />;
     case "report": return <ReportFlow key={b} id={b} step={c} />;
+    case "r": return <ShortLink start={b ?? ""} />;
     case "notices": return <Notices />;
+    case "me": return <Me />;
     case "overview": return <Overview key={b ?? "own"} unit={b} />;
     case "event": return <EventReports key={`${b}${c}`} id={b} unit={c} />;
     case "view": return <ReportView key={b} id={b} />;
-    case "people": return <People key={b ?? "all"} incomplete={b === "incomplete"} />;
-    case "member": return <MemberPage key={b} id={b} />;
+    case "people": return <People key={`${b ?? "all"}${c ?? ""}`} incomplete={b === "incomplete"} find={b === "q" ? c : ""} />;
+    case "member": return <MemberPage key={b} id={b} edit={c === "edit"} />;
     case "units": return <UnitPage key="top" />;
     case "unit": return <UnitPage key={b} id={b} />;
     case "weeks": return <Weeks />;
@@ -93,14 +133,10 @@ function Screen({ route: [a, b, c], b: bundle, items }: { route: string[]; b: Bu
     case "settings": return <SettingsPage />;
     case "accounts": return <Accounts />;
     case "history": return <HistoryPage />;
-    case "more": return <More items={items} />;
-    default: return <Page title="Page not found" back=""><Empty title="There is nothing here"><p>The link may be old.</p></Empty></Page>;
+    case "more": return <Page title="More" quiet><List>{(rest.length ? rest : items).map((i) => <Row key={i.to} href={i.to} icon={i.icon} title={i.label} />)}</List><SignOut /></Page>;
+    default: return <Page title="Page not found" back=""><Empty art icon={MapPinOff} hue="orange" title="Page not found"><p>Go back to Home.</p><a className="btn btn-main" href="#/">Go to Home</a></Empty></Page>;
   }
 }
-function More({ items }: { items: Item[] }) {
-  const { bundle } = useStore();
-  return <Page title="More" lead={`Signed in as ${bundle!.me.name}`}><List>{items.slice(4).map((i) => <Row key={i.to} href={i.to} title={<span className="flex items-center gap-3"><i.icon size={18} strokeWidth={1.75} aria-hidden />{i.label}</span>} />)}</List><SignOut /></Page>;
-}
 export function SignOut() {
-  return <button className="btn btn-line self-start" onClick={() => signOut().catch((e) => toast(e.message))}>Sign out</button>;
+  return <button className="btn btn-line self-start max-sm:w-full" onClick={() => signOut().catch((e) => toast(e.message, true))}><LogOut size={18} strokeWidth={1.75} aria-hidden />Sign out</button>;
 }
