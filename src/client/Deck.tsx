@@ -1,10 +1,13 @@
 "use client";
-import { Check, ChevronsDown, RotateCcw, X } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { Check, Undo2, X } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { Avatar } from "./avatars";
 import type { Mark } from "./store";
+import { Bar, Tick } from "./ui";
 
 type Person = { id: string; name: string; sub: string };
-type Way = "present" | "absent" | "later";
+type Way = "present" | "absent";
 
 /** One axis of a spring. Keeps its velocity when the target changes, so a card can be caught and thrown again. */
 class Spring {
@@ -23,7 +26,7 @@ const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 type Throw = { way: Way; n: number };
 
-function Card({ person, depth, thrown, onGo, onGone }: { person: Person; depth: number; thrown: Throw | null; onGo: (w: Way) => void; onGone: () => void }) {
+function Card({ person, depth, thrown, hint, onGo, onGone }: { hint: boolean; person: Person; depth: number; thrown: Throw | null; onGo: (w: Way) => void; onGone: () => void }) {
   const el = useRef<HTMLDivElement>(null);
   const m = useRef({ sx: new Spring(), sy: new Spring(), raf: 0, held: false, last: 0, grab: { x: 0, y: 0 }, trail: [] as { x: number; y: number; t: number }[], leaving: false });
   const done = useRef(onGone);
@@ -33,9 +36,8 @@ function Card({ person, depth, thrown, onGo, onGone }: { person: Person; depth: 
     const { sx, sy } = m.current, s = el.current?.style;
     if (!s) return;
     s.setProperty("transform", `translate3d(${sx.x}px, ${sy.x}px, 0) rotate(${Math.max(-12, Math.min(12, sx.x / 22))}deg)`);
-    s.setProperty("--p", String(Math.max(0, Math.min(1, sx.x / 90))));
-    s.setProperty("--a", String(Math.max(0, Math.min(1, -sx.x / 90))));
-    s.setProperty("--l", String(Math.abs(sx.x) < 50 ? Math.max(0, Math.min(1, sy.x / 90)) : 0));
+    s.setProperty("--p", String(Math.max(0, Math.min(1, (sx.x - 16) / 24))));
+    s.setProperty("--a", String(Math.max(0, Math.min(1, (-sx.x - 16) / 24))));
   }, []);
   const animate = useCallback(() => {
     const c = m.current;
@@ -64,8 +66,8 @@ function Card({ person, depth, thrown, onGo, onGone }: { person: Person; depth: 
     c.leaving = true;
     if (calm()) { el.current!.style.transition = "opacity 150ms"; el.current!.style.opacity = "0"; const t = setTimeout(() => done.current(), 150); return () => clearTimeout(t); }
     c.sx.response = c.sy.response = 0.5;
-    c.sx.to = thrown.way === "present" ? innerWidth + 300 : thrown.way === "absent" ? -innerWidth - 300 : 0;
-    c.sy.to = thrown.way === "later" ? innerHeight : c.sy.x + project(c.sy.v) * 0.5;
+    c.sx.to = thrown.way === "present" ? innerWidth + 300 : -innerWidth - 300;
+    c.sy.to = c.sy.x + project(c.sy.v) * 0.5;
     animate();
   }, [thrown, animate]);
 
@@ -83,7 +85,7 @@ function Card({ person, depth, thrown, onGo, onGone }: { person: Person; depth: 
     if (!c.held) return;
     c.sx.x = e.clientX - c.grab.x;
     const y = e.clientY - c.grab.y;
-    c.sy.x = y < 0 ? (y * 140 * 0.55) / (140 + 0.55 * -y) : y; // nothing lives upward, so it resists
+    c.sy.x = (y * 140 * 0.55) / (140 + 0.55 * Math.abs(y)); // only left and right mean something, so up and down resist
     c.trail = [...c.trail, { x: e.clientX, y: e.clientY, t: e.timeStamp }].filter((p) => e.timeStamp - p.t < 90);
     paint();
   };
@@ -95,37 +97,38 @@ function Card({ person, depth, thrown, onGo, onGone }: { person: Person; depth: 
     const idle = e.timeStamp - b.t > 80 || c.trail.length < 2;
     c.sx.v = idle ? 0 : (b.x - a.x) / dt;
     c.sy.v = idle ? 0 : (b.y - a.y) / dt;
-    const x = c.sx.x + project(c.sx.v), y = c.sy.x + project(c.sy.v);
-    if (e.type !== "pointercancel") {
-      if (y > 130 && y > Math.abs(x) * 1.2) return onGo("later");
-      if (Math.abs(x) > 110) return onGo(x > 0 ? "present" : "absent");
-    }
+    const x = c.sx.x + project(c.sx.v);
+    if (e.type !== "pointercancel" && Math.abs(x) > 110) return onGo(x > 0 ? "present" : "absent");
     c.sx.to = c.sy.to = 0;
     c.sx.damping = c.sy.damping = 0.82;
     animate();
   };
 
-  const tag = "pointer-events-none absolute top-5 flex items-center gap-1.5 rounded-control px-3 py-1.5 font-medium";
+  const tag = "pointer-events-none absolute top-5 flex items-center gap-2 rounded-[10px] px-3.5 py-2 text-[18px] font-semibold";
   return (
     <div ref={el} data-testid={depth || thrown ? undefined : "card"} aria-hidden={depth > 0 || Boolean(thrown)}
       onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
       className="absolute inset-0 touch-none select-none" style={{ zIndex: thrown ? 20 : 10 - depth, pointerEvents: thrown ? "none" : undefined }}>
-      <div className="card flex h-full cursor-grab flex-col justify-end p-6 transition-transform duration-200 ease-out active:cursor-grabbing" style={{ transform: depth ? `translateY(${depth * 10}px) scale(${1 - depth * 0.04})` : undefined }}>
-        <span className={`${tag} left-5 bg-ink text-surface`} style={{ opacity: "var(--p, 0)" }}><Check size={16} aria-hidden />Present</span>
-        <span className={`${tag} right-5 border-2 border-ink bg-paper`} style={{ opacity: "var(--a, 0)" }}><X size={16} aria-hidden />Absent</span>
-        <span className={`${tag} left-1/2 -translate-x-1/2 bg-canvas`} style={{ opacity: "var(--l, 0)" }}><ChevronsDown size={16} aria-hidden />Later</span>
-        <p className="text-[30px] leading-[1.2] font-semibold tracking-[-0.75px] break-words">{person.name}</p>
-        <p className="mt-1 text-[16px] text-muted">{person.sub}</p>
+      <div className="slide h-full" style={{ transform: `translateY(${depth * 9}px) scale(${1 - depth * 0.05})` }}>
+        <div className={`relative flex h-full cursor-grab flex-col items-center justify-center gap-6 rounded-[22px] border bg-card p-5 active:cursor-grabbing ${depth ? "border-line" : "border-control shadow-[0_10px_30px_rgb(13_27_42/0.08)]"} ${hint ? "peek" : ""}`}>
+          <Avatar name={person.name} size={156} className="max-h-[42%] w-auto object-contain" />
+          <div className="text-center"><p className="text-[32px] leading-[1.2] font-semibold tracking-[-0.025em] break-words">{person.name}</p><p className="mt-1.5 text-mute">{person.sub}</p></div>
+          <span className={`${tag} left-5 bg-primary text-white`} style={{ opacity: "var(--p, 0)" }}><Check size={22} strokeWidth={2.5} aria-hidden />Here</span>
+          <span className={`${tag} right-5 bg-ink text-white`} style={{ opacity: "var(--a, 0)" }}><X size={22} strokeWidth={2.5} aria-hidden />Absent</span>
+        </div>
       </div>
     </div>
   );
 }
 
-export function Deck({ people, marks, onMark, onDone, extra }: { extra: ReactNode; people: Person[]; marks: Record<string, Mark>; onMark: (id: string, m: Mark | null) => void; onDone: () => void }) {
+/** `undoAt` and `keysAt` are the places in the top and bottom bars where its buttons go. */
+export function Deck({ people, marks, onMark, onDone, undoAt, keysAt }: { undoAt: HTMLElement | null; keysAt: HTMLElement | null; people: Person[]; marks: Record<string, Mark>; onMark: (id: string, m: Mark | null) => void; onDone: () => void }) {
   const [queue, setQueue] = useState(() => people.filter((p) => !marks[p.id]).map((p) => p.id));
   const [leaving, setLeaving] = useState<{ id: string; way: Way; n: number; key: string }[]>([]);
   const [past, setPast] = useState<{ id: string; way: Way; was: Mark | null }[]>([]);
   const n = useRef(0);
+  // The first time on this phone, the top card leans both ways to show that it moves.
+  const [hint] = useState(() => { try { if (localStorage.getItem("mt-swiped")) return false; localStorage.setItem("mt-swiped", "1"); return true; } catch { return false; } });
   const byId = new Map(people.map((p) => [p.id, p]));
   const live = queue.filter((id) => byId.has(id));
   const top = live[0];
@@ -135,25 +138,24 @@ export function Deck({ people, marks, onMark, onDone, extra }: { extra: ReactNod
 
   const act = useCallback((way: Way) => {
     if (!top) return;
-    if (way === "later" && live.length === 1) return; // already the only card
     setLeaving((l) => [...l, { id: top, way, n: ++n.current, key: turn(top) }]);
     setPast((h) => [...h, { id: top, way, was: marks[top] ?? null }]);
-    setQueue((q) => (way === "later" ? [...q.filter((x) => x !== top), top] : q.filter((x) => x !== top)));
-    if (way !== "later") { onMark(top, way); navigator.vibrate?.(8); }
-  }, [top, live.length, marks, onMark, turn]);
+    setQueue((q) => q.filter((x) => x !== top));
+    onMark(top, way); navigator.vibrate?.(8);
+  }, [top, marks, onMark, turn]);
   const undo = useCallback(() => {
     const last = past[past.length - 1];
     if (!last) return;
     setPast((h) => h.slice(0, -1));
     setLeaving((l) => l.filter((x) => x.id !== last.id));
     setQueue((q) => [last.id, ...q.filter((x) => x !== last.id)]);
-    if (last.way !== "later") onMark(last.id, last.was);
+    onMark(last.id, last.was);
   }, [past, onMark]);
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement).closest("input, textarea, select, dialog") || e.metaKey || e.ctrlKey || e.altKey) return;
-      const way = ({ ArrowRight: "present", ArrowLeft: "absent", ArrowDown: "later" } as Record<string, Way>)[e.key];
+      const way = ({ ArrowRight: "present", ArrowLeft: "absent" } as Record<string, Way>)[e.key];
       if (way) { e.preventDefault(); act(way); } else if (e.key === "Backspace" || e.key === "z") { e.preventDefault(); undo(); }
     };
     addEventListener("keydown", key);
@@ -162,31 +164,27 @@ export function Deck({ people, marks, onMark, onDone, extra }: { extra: ReactNod
 
   const marked = people.length - live.length;
   return (
-    <div className="-mx-4 flex flex-col gap-3 overflow-x-clip px-4 pb-2">
-      <div className="flex min-h-11 items-center gap-2">
-        <p className="flex-1 pl-1 tabular-nums" aria-live="polite">{marked} of {people.length} marked</p>
-        {extra}
-        <button type="button" className="btn btn-line" onClick={undo} disabled={!past.length}><RotateCcw size={16} aria-hidden />Undo</button>
-      </div>
-      <div className="relative h-[clamp(176px,32dvh,360px)]">
+    <div className="-mx-4 flex flex-1 flex-col gap-4 overflow-x-clip px-4 pb-5">
+      <div><p className="mb-2 flex justify-between text-[14px] font-medium text-mute tabular-nums"><span>{top ? `Person ${marked + 1} of ${people.length}` : `${people.length} of ${people.length}`}</span><span>{live.length} left</span></p><Bar value={marked / people.length} /></div>
+      <div className="relative min-h-[270px] flex-1 md:max-h-[460px] md:min-h-[420px]">
         {!top && (
-          <div className="card absolute inset-0 flex flex-col items-start justify-end gap-3 p-6">
-            <p className="text-[24px] font-semibold tracking-[-0.6px]">Everyone is marked</p>
-            <div className="flex flex-wrap gap-2"><button type="button" className="btn btn-main" onClick={onDone}>Continue</button><button type="button" className="btn btn-soft" onClick={() => { setQueue(people.filter((p) => marks[p.id] !== "first_timer").map((p) => p.id)); setPast([]); }}>Go through again</button></div>
+          <div className="card in absolute inset-0 flex flex-col items-center justify-center gap-5 p-5 text-center">
+            <Tick size={84} />
+            <p className="text-[24px] leading-[1.25] font-semibold tracking-[-0.02em]">Everyone is marked</p>
+            <button type="button" className="link" onClick={() => { setQueue(people.filter((p) => marks[p.id] !== "first_timer").map((p) => p.id)); setPast([]); }}>Go through again</button>
           </div>
         )}
         {[
           ...live.slice(0, 3).map((id, i) => ({ key: turn(id), id, depth: i, thrown: null as (typeof leaving)[number] | null })),
           ...leaving.map((l) => ({ key: l.key, id: l.id, depth: 0, thrown: l })),
-        ].filter((c) => byId.has(c.id)).map((c) => <Card key={c.key} person={byId.get(c.id)!} depth={c.depth} thrown={c.thrown} onGo={act} onGone={() => setLeaving((x) => x.filter((y) => y !== c.thrown))} />)}
+        ].filter((c) => byId.has(c.id)).map((c) => <Card key={c.key} person={byId.get(c.id)!} depth={c.depth} thrown={c.thrown} hint={hint && !past.length && !c.depth && !c.thrown} onGo={act} onGone={() => setLeaving((x) => x.filter((y) => y !== c.thrown))} />)}
       </div>
       <p className="sr-only" aria-live="polite">{top ? `Now: ${byId.get(top)!.name}` : ""}</p>
-      <div className="grid grid-cols-3 gap-2">
-        <button type="button" className="btn btn-line min-h-14" onClick={() => act("absent")} disabled={!top}><X size={18} aria-hidden />Absent</button>
-        <button type="button" className="btn btn-soft min-h-14 !bg-hairline/60" onClick={() => act("later")} disabled={live.length < 2}><ChevronsDown size={18} aria-hidden />Later</button>
-        <button type="button" className="btn btn-main min-h-14" onClick={() => act("present")} disabled={!top}><Check size={18} aria-hidden />Present</button>
-      </div>
-      <p className="text-center text-muted">Swipe right if present, left if absent, down to decide later.<span className="hidden md:inline"> Arrow keys work too.</span></p>
+      {undoAt && createPortal(<button type="button" className="btn btn-text !min-h-11 !px-3 text-[15px] !text-ink" onClick={undo} disabled={!past.length}><Undo2 size={18} strokeWidth={1.75} aria-hidden />Undo</button>, undoAt)}
+      {keysAt && createPortal(top ? <div className="grid grid-cols-2 gap-3">
+        <button type="button" className="btn btn-line min-h-16 !rounded-[14px] !border-ring text-[18px] !font-semibold" onClick={() => act("absent")}><X size={22} strokeWidth={2.25} aria-hidden />Absent</button>
+        <button type="button" className="btn btn-main min-h-16 !rounded-[14px] text-[18px] !font-semibold" onClick={() => act("present")}><Check size={22} strokeWidth={2.25} aria-hidden />Here</button>
+      </div> : <button type="button" className="btn btn-main min-h-16 w-full !rounded-[14px] text-[18px]" onClick={onDone}>Continue</button>, keysAt)}
     </div>
   );
 }
