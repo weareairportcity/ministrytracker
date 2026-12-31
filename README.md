@@ -37,6 +37,18 @@ Both wipe their database first.
 5. `docker compose exec web npx tsx scripts/create-user.ts "Name" 0241234567 Admin`, then the same for `Pastor`. The first Pastor has to be made here: only someone who can waive fees can give that power in the app.
 6. Add `deploy/backup.sh` to cron, run it once, then run `deploy/restore-test.sh`.
 
+### Bring back a backup
+
+This replaces the live database with the newest backup. Run it in `/opt/ministrytracker`.
+
+```bash
+docker compose stop web worker
+docker compose exec -T db dropdb -U ministry ministry
+docker compose exec -T db createdb -U ministry ministry
+docker compose exec -T db pg_restore -U ministry -d ministry --no-owner < "$(ls -t backups/ministry-*.dump | head -1)"
+docker compose up -d
+```
+
 ## How it fits together
 
 - `src/client`: the app on the phone. One static page; screens live after `#` so it opens with no signal. `store.ts` keeps drafts and unsent reports in IndexedDB.
