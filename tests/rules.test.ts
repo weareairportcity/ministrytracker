@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { remindDetails, sendReminders } from "@/server/jobs";
+import { remindDetails, sendQueuedSms, sendReminders } from "@/server/jobs";
 import { pool, query, tx } from "@/server/db";
 import { closeDue, syncObligations } from "@/server/reports";
 import { sendCode, startLogin } from "@/server/auth";
@@ -302,7 +303,7 @@ describe("details to complete", () => {
     await remindDetails(3);
     expect(await notes()).toHaveLength(0); // night
     await remindDetails(10); await remindDetails(11);
-    expect(await notes()).toEqual([{ body: "Empowered Cell 3: Akua New's details are incomplete. Open People in the app to add them.", sms_phone: "0240000012" }]);
+    expect(await notes()).toEqual([{ body: "Empowered Cell 3: Akua New's details are incomplete. Please add them.", sms_phone: "0240000012" }]);
     await query("UPDATE notifications SET created_at = now() - interval '8 days', dedupe_key = dedupe_key || 'old' WHERE dedupe_key LIKE 'details:%'");
     await remindDetails(10);
     expect(await notes()).toHaveLength(2);
@@ -450,5 +451,41 @@ describe("church IDs", () => {
     await query("INSERT INTO levels (name, rank) VALUES ('Fellow circle', 90), ('Fellow band', 91), ('123', 92)");
     expect((await query("SELECT prefix FROM levels WHERE rank >= 90 ORDER BY rank")).map((l) => l.prefix)).toEqual(["FELL", "FELLB", "UNIT"]);
     await query("DELETE FROM levels WHERE rank >= 90");
+  });
+});
+
+describe("saving leaders time", () => {
+  const texts = async () => (await readFile(process.env.SMS_LOG!, "utf8")).trim().split("\n").map((l) => JSON.parse(l) as { phone: string; text: string });
+  it("puts a short link to the report in the reminder text, and keeps it to one text", async () => {
+    await week();
+    process.env.APP_URL ??= "https://ministry.example.org";
+    await query("UPDATE services SET reminders = ARRAY[now() - interval '1 minute']; UPDATE weeks SET published_at = now() - interval '1 hour'");
+    await sendReminders();
+    await query("UPDATE notifications SET sms_status = 'sent' WHERE sms_phone <> '0240000011'");
+    await sendQueuedSms();
+    const o = await ob(cell.id, "service");
+    const sent = (await texts()).filter((t) => t.phone === "0240000011").pop()!.text;
+    expect(sent).toContain(`${process.env.APP_URL}/r/${o.id.slice(0, 8)}`);
+    expect(sent.length).toBeLessThanOrEqual(160);
+    expect((await cell.api("GET", "bundle")).notifications[0].link).toBe(`report/${o.id}`);
+  });
+  it("starts the 90 days again each time the app is used", async () => {
+    await query("UPDATE sessions SET expires_at = now() + interval '3 days'");
+    await cell.api("GET", "bundle");
+    const left = await query("SELECT round(extract(epoch FROM expires_at - now()) / 86400)::int d, count(*)::int n FROM sessions GROUP BY 1 ORDER BY 1");
+    expect(left[left.length - 1]).toEqual({ d: 90, n: 1 }); // only the one being used
+    await query("UPDATE sessions SET expires_at = now() + interval '90 days'");
+  });
+  it("lets a leader ask for a closed report to be opened, once a day, and only for their own", async () => {
+    await week();
+    const o = await ob(cell.id, "service");
+    expect((await cell.api("POST", `reports/${o.id}/ask`)).status).toBe(409);
+    await query("UPDATE obligations SET status='missed', closed_at=now(), due_at=now() - interval '1 minute' WHERE id=$1", [o.id]);
+    expect((await cell2.api("POST", `reports/${o.id}/ask`)).status).toBe(403);
+    await cell.api("POST", `reports/${o.id}/ask`); await cell.api("POST", `reports/${o.id}/ask`);
+    const notes = await query("SELECT u.name, n.title FROM notifications n JOIN users u ON u.id = n.user_id WHERE n.dedupe_key LIKE 'ask:%' ORDER BY 1");
+    expect(notes.length).toBe(new Set(notes.map((n) => n.name)).size);
+    expect(notes.map((n) => n.name)).toContain("Ada Admin");
+    expect(notes[0].title).toBe("Empowered Cell 2 wants to send a late report");
   });
 });
