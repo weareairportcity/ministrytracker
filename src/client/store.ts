@@ -3,7 +3,8 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "
 import type { Permission } from "@/shared/rules";
 
 export type Mark = "present" | "absent" | "first_timer";
-export type Contact = { id: string; name: string; phone: string };
+/** `code` is the church ID, such as TACCP02142027. Someone added offline has none until the server gives it. */
+export type Contact = { id: string; code?: string; name: string; phone: string };
 export type Report = {
   id: string; unitId: string; unit: string; level: string; kind: "service" | "meeting"; title: string; venue: string | null; at: string; dueAt: string; weekId: string;
   status: string; late: boolean; reopenedUntil: string | null; version: number; submittedBy: string | null; finishedAt: string | null; receivedAt: string | null; leader: string | null;
@@ -12,11 +13,11 @@ export type Report = {
 };
 export type Member = Contact & { cellId: string; designation: string | null };
 export type LedUnit = {
-  id: string; name: string; level: string; role: string; termId: string; leader: string | null; holdsMembers: boolean; hasMeetings: boolean; hasBelow: boolean; balance: number;
-  incomplete: number; cells: { id: string; name: string }[]; people: Member[]; visitors: Contact[]; obligations: Report[];
+  id: string; code: string; name: string; level: string; role: string; termId: string; leader: string | null; holdsMembers: boolean; hasMeetings: boolean; hasBelow: boolean; balance: number;
+  incomplete: number; cells: { id: string; code: string; name: string }[]; people: Member[]; visitors: Contact[]; obligations: Report[];
 };
 export type Bundle = {
-  now: string; me: { kind: "user" | "leader"; id: string; name: string; role: string; perms: Permission[]; mustChange: boolean };
+  now: string; me: { kind: "user" | "leader"; id: string; code: string; name: string; role: string; perms: Permission[]; mustChange: boolean };
   units: LedUnit[]; recipients: { id: string; name: string }[]; paymentsReady: boolean;
   notifications: { id: number; title: string; body: string; created_at: string; read_at: string | null }[];
 };
@@ -65,12 +66,12 @@ export async function api<T = Record<string, unknown>>(method: string, path: str
   return data as T;
 }
 
-type State = { phase: "loading" | "out" | "in"; bundle: Bundle | null; outbox: Outgoing[]; online: boolean; sending: boolean; toast: { id: number; text: string } | null };
+type State = { phase: "loading" | "out" | "in"; bundle: Bundle | null; outbox: Outgoing[]; online: boolean; sending: boolean; toast: { id: number; text: string; bad?: boolean } | null };
 let state: State = { phase: "loading", bundle: null, outbox: [], online: true, sending: false, toast: null };
 const subs = new Set<() => void>();
 const set = (s: Partial<State>) => { state = { ...state, ...s }; subs.forEach((f) => f()); };
 export const useStore = () => useSyncExternalStore((f) => { subs.add(f); return () => subs.delete(f); }, () => state, () => state);
-export const toast = (text: string) => { const id = Date.now(); set({ toast: { id, text } }); setTimeout(() => { if (state.toast?.id === id) set({ toast: null }); }, 4500); };
+export const toast = (text: string, bad = false) => { const id = Date.now(); set({ toast: { id, text, bad } }); setTimeout(() => { if (state.toast?.id === id) set({ toast: null }); }, 4500); };
 export const useMe = () => useStore().bundle!.me;
 export const can = (p: Permission) => Boolean(state.bundle?.me.perms.includes(p));
 
