@@ -50,12 +50,12 @@ export function Home() {
       {next && !empty && <a className="btn btn-main min-h-[52px] md:self-start md:px-8" href={`#/${link(next)}`}><ListChecks size={18} strokeWidth={1.75} aria-hidden />{out.get(next.id)?.problem ? "See what's wrong" : next.kind === "meeting" ? "Start meeting report" : "Take attendance"}</a>}
       {empty && <div className="card"><Empty art icon={UserPlus} title="Add your first person"><p>Then you can mark attendance.</p><a className="btn btn-main" href="#/member/new">Add a person</a></Empty></div>}
       {(week.length > 0 || owe > 0) && <Kpis>
-        {next ? <Kpi icon={CalendarClock} hue="orange" label={tonight ? `Due${tonight}` : "To send"} value={now.length} note={tonight ? `Before ${clock(new Date(until(next)))}` : `By ${day(new Date(until(next)))}`} />
+        {next ? <Kpi icon={CalendarClock} hue="yellow" label={tonight ? `Due${tonight}` : "To send"} value={now.length} note={tonight ? `Before ${clock(new Date(until(next)))}` : `By ${day(new Date(until(next)))}`} />
           : <Kpi icon={ReceiptText} hue={owe ? "wine" : "green"} label="Fees" value={cedis(owe)} red={owe > 0} note={owe ? "To pay" : "Nothing to pay"} href="fees" />}
         <Kpi icon={Send} hue="main" label="Sent" value={sent} of={week.length} note="This week" />
       </Kpis>}
       {next && owe > 0 && <List>{owed.map((u) => <Row key={u.id} href={`fees/${u.id}`} icon={ReceiptText} hue="wine" title={<>You owe <span className="tabular-nums">{cedis(u.balance)}</span></>} sub={many ? u.name : "See what it is for"} />)}</List>}
-      {waiting.length > 0 && <Section title="Waiting to send" count={waiting.length}><List>{waiting.map((o) => <Row key={o.submissionId} href={`report/${o.reportId}/view`} icon={CloudUpload} hue="orange" title={o.title} sub={`Done at ${clock(o.savedAt)}`} />)}</List></Section>}
+      {waiting.length > 0 && <Section title="Waiting to send" count={waiting.length}><List>{waiting.map((o) => <Row key={o.submissionId} href={`report/${o.reportId}/view`} icon={CloudUpload} hue="yellow" title={o.title} sub={`Done at ${clock(o.savedAt)}`} />)}</List></Section>}
       {week.some((r) => !waiting.some((o) => o.reportId === r.id)) && <Section title="This week"><List>{week.filter((r) => !waiting.some((o) => o.reportId === r.id)).map(row)}</List></Section>}
       {units.some((u) => u.incomplete > 0) && <List>{units.filter((u) => u.incomplete > 0).map((u: LedUnit) => <Row key={u.id} href="people/incomplete" icon={UserRoundPen} hue="violet" title={`${people(u.incomplete)} with missing details`} sub={many ? u.name : "Add them when you have time"} />)}</List>}
       {earlier.length > 0 && <Section title="Earlier"><List>{earlier.slice(0, 12).map(row)}</List></Section>}
@@ -65,7 +65,7 @@ export function Home() {
 }
 
 const look = (n: { title: string; link: string | null }): [LucideIcon, Hue] =>
-  /open again|wants to send/i.test(n.title) ? [LockOpen, "teal"] : /fee|waive|owe|paid|payment/i.test(n.title) ? [ReceiptText, "wine"] : /offering/i.test(n.title) ? [HandCoins, "violet"] : /detail/i.test(n.title) ? [UserRoundPen, "violet"] : /due/i.test(n.title) ? [CalendarClock, "orange"] : [Bell, "main"];
+  /open again|wants to send/i.test(n.title) ? [LockOpen, "teal"] : /fee|waive|owe|paid|payment/i.test(n.title) ? [ReceiptText, "wine"] : /offering/i.test(n.title) ? [HandCoins, "violet"] : /detail/i.test(n.title) ? [UserRoundPen, "violet"] : /due/i.test(n.title) ? [CalendarClock, "yellow"] : [Bell, "main"];
 export function Notices() {
   const { bundle } = useStore();
   const all = bundle!.notifications, fresh = all.some((n) => !n.read_at);

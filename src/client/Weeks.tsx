@@ -63,16 +63,16 @@ export function WeekPage({ id }: { id: string }) {
   const live = w.services.filter((s) => !s.cancelled_at);
   return (
     <Page title={w.name} crumb="Weeks" back="weeks" lead={`${span(w)}. ${w.published_at ? "Published." : "Not published yet."}`} action={edit && <><a className="btn btn-line" href={`#/service/${id}/new`}><Plus size={18} strokeWidth={1.75} aria-hidden />Add service</a>{!w.published_at && <button type="button" className="btn btn-main" onClick={() => setSure(true)}><Megaphone size={18} strokeWidth={1.75} aria-hidden />Publish {w.name}</button>}</>}>
-      {groups.length > 0 && <List>{groups.map((g) => <Row key={g.on + g.kind} icon={TriangleAlert} hue="orange" title={g.kind === "none" ? `${g.names.length} with no service on ${g.on}` : `${g.names.length} expected twice on ${g.on}`} sub={<>{g.names.slice(0, 8).join(", ")}{g.names.length > 8 && ` and ${g.names.length - 8} more`}</>} />)}</List>}
+      {groups.length > 0 && <List>{groups.map((g) => <Row key={g.on + g.kind} icon={TriangleAlert} hue="yellow" title={g.kind === "none" ? `${g.names.length} with no service on ${g.on}` : `${g.names.length} expected twice on ${g.on}`} sub={<>{g.names.slice(0, 8).join(", ")}{g.names.length > 8 && ` and ${g.names.length - 8} more`}</>} />)}</List>}
       <section className="rounded-[20px] bg-soft p-3">
         <h2 className="flex min-h-9 items-center gap-2 px-1.5 pb-2">Services<span className="font-normal text-mute tabular-nums">{live.length}</span></h2>
         {w.services.length ? <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{w.services.map((s) => (
           <div key={s.id} className="card flex flex-col gap-3 !rounded-2xl p-4">
-            <div className="flex min-h-8 items-center justify-between"><span className="badge !bg-[#fff0ee] !text-strong">{day(s.starts_at)}</span>{s.cancelled_at ? <Badge>Cancelled</Badge> : edit && <a className="btn btn-icon -my-1.5 -mr-2" href={`#/service/${id}/${s.id}`} aria-label={`Edit ${s.name}`}><PencilLine size={18} strokeWidth={1.75} aria-hidden /></a>}</div>
+            <div className="flex min-h-8 items-center justify-between"><span className="badge !bg-[#fff0e8] !text-strong">{day(s.starts_at)}</span>{s.cancelled_at ? <Badge>Cancelled</Badge> : edit && <a className="btn btn-icon -my-1.5 -mr-2" href={`#/service/${id}/${s.id}`} aria-label={`Edit ${s.name}`}><PencilLine size={18} strokeWidth={1.75} aria-hidden /></a>}</div>
             <h3 className="leading-[1.4] font-semibold break-words">{s.name}</h3>
             <ul className="flex flex-col gap-1.5 text-[15px] text-note [&>li]:flex [&>li]:items-center [&>li]:gap-2.5 [&_svg]:shrink-0">
               <li><Clock size={17} strokeWidth={1.75} aria-hidden />{clock(s.starts_at)}</li>
-              <li className={s.venue || s.mode === "online" ? "" : "!text-[#8f4304]"}><MapPin size={17} strokeWidth={1.75} aria-hidden />{s.mode === "online" ? "Online only" : s.venue || "No venue yet"}</li>
+              <li className={s.venue || s.mode === "online" ? "" : "!text-[#765400]"}><MapPin size={17} strokeWidth={1.75} aria-hidden />{s.mode === "online" ? "Online only" : s.venue || "No venue yet"}</li>
               {s.mode !== "online" && <li><Send size={17} strokeWidth={1.75} aria-hidden />Due {when(s.due_at)}</li>}
               {s.mode !== "onsite" && <li><MonitorPlay size={17} strokeWidth={1.75} aria-hidden />{s.online_total === null ? "Online total not entered" : `${s.online_total} online, from ${s.online_by}`}</li>}
             </ul>

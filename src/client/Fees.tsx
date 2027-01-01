@@ -15,7 +15,7 @@ export function FeesPage() {
   return (
     <Page title="Fees" lead={r.data && (owe ? `${owed.length} ${owed.length === 1 ? "unit owes" : "units owe"} ${cedis(owe)}.` : "Nobody owes anything.")}>
       {!r.data ? <Loading error={r.error} retry={r.reload} kpis /> : !r.data.length ? <div className="card"><Empty art icon={CircleCheck} hue="green" title="Nothing to pay"><p>Well done. No missed reports.</p></Empty></div> : <>
-        <Kpis><Kpi icon={Wallet} hue="wine" label="To pay" value={cedis(owe)} red={owe > 0} note={`${owed.length} ${owed.length === 1 ? "unit" : "units"}`} /><Kpi icon={CalendarX} hue="orange" label="Missed" value={missed} note="Reports, so far" /></Kpis>
+        <Kpis><Kpi icon={Wallet} hue="wine" label="To pay" value={cedis(owe)} red={owe > 0} note={`${owed.length} ${owed.length === 1 ? "unit" : "units"}`} /><Kpi icon={CalendarX} hue="yellow" label="Missed" value={missed} note="Reports, so far" /></Kpis>
         {owed.length > 0 && <Section title="To pay" count={owed.length}><List>{owed.map(row)}</List></Section>}
         {clear.length > 0 && <Section title="Paid" count={clear.length}><List>{clear.map(row)}</List></Section>}</>}
     </Page>
@@ -40,7 +40,7 @@ export function UnitFees({ id, top }: { id: string; top?: boolean }) {
   const settled = new Set<number>();
   let left = paid;
   for (const e of [...missed].reverse()) if (!off.has(e.obligationId) && left >= e.pesewas) { left -= e.pesewas; settled.add(e.id); }
-  const stand = (e: Entry) => (e.kind !== "charge" ? <Badge tone={e.kind === "payment" ? "good" : "info"}>{KIND[e.kind][2]}</Badge> : off.has(e.obligationId) ? <Badge>No longer due</Badge> : settled.has(e.id) ? <Badge tone="good">Paid</Badge> : <Badge tone="bad">To pay</Badge>);
+  const stand = (e: Entry) => (e.kind !== "charge" ? <Badge tone={e.kind === "payment" ? "good" : "info"} sign={e.kind === "payment" ? "tick" : "minus"}>{KIND[e.kind][2]}</Badge> : off.has(e.obligationId) ? <Badge>No longer due</Badge> : settled.has(e.id) ? <Badge tone="good">Paid</Badge> : <Badge tone="bad">To pay</Badge>);
   const done = async () => { await r.reload(); void refresh().catch(() => {}); };
   const open = missed.filter((e) => !off.has(e.obligationId) && !settled.has(e.id)).length;
   return (

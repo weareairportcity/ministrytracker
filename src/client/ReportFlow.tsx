@@ -59,7 +59,7 @@ export function ReportFlow({ id, step }: { id: string; step?: string }) {
   }), []);
 
   if (!report || !unit) return <Gone />;
-  if (early(report)) return <Page title={report.title} back=""><Empty art icon={Clock} hue="orange" title="Not open yet"><p>You can start from {when(opensAt(report.at))}.</p></Empty></Page>;
+  if (early(report)) return <Page title={report.title} back=""><Empty art icon={Clock} hue="yellow" title="Not open yet"><p>You can start from {when(opensAt(report.at))}.</p></Empty></Page>;
   if (!isOpen(report) || step === "view") return <Standing report={report} unit={unit} />;
   if (step === "sent") return <Sent report={report} unit={unit} />;
   if (!draft) return <Page title={report.title} back="" quiet><Loading rows={6} /></Page>;
@@ -68,7 +68,7 @@ export function ReportFlow({ id, step }: { id: string; step?: string }) {
   if (step === "details" && report.kind === "meeting") return <Details {...props} />;
   return <Marking {...props} />;
 }
-const Gone = () => <Page title="Report" back=""><Empty art icon={FileQuestion} hue="orange" title="Report not found"><p>Go back to see what is due.</p><a className="btn btn-main" href="#/">Go to Home</a></Empty></Page>;
+const Gone = () => <Page title="Report" back=""><Empty art icon={FileQuestion} hue="yellow" title="Report not found"><p>Go back to see what is due.</p><a className="btn btn-main" href="#/">Go to Home</a></Empty></Page>;
 
 /** The short address in a reminder text carries only the start of the report's ID. */
 export function ShortLink({ start }: { start: string }) {
@@ -151,7 +151,7 @@ function Marking({ report, unit, draft, change }: Step) {
             })}</div>
           </div>
         ))}
-        {!shown.length && <Empty icon={SearchX} hue="orange" title={`No one called ${q}`}><p>Check the spelling or add them.</p><div className="flex flex-wrap justify-center gap-2"><button type="button" className="btn btn-main" onClick={() => setAdding(true)}>Add {q}</button><button type="button" className="btn btn-line" onClick={() => setQ("")}>Clear search</button></div></Empty>}
+        {!shown.length && <Empty icon={SearchX} hue="yellow" title={`No one called ${q}`}><p>Check the spelling or add them.</p><div className="flex flex-wrap justify-center gap-2"><button type="button" className="btn btn-main" onClick={() => setAdding(true)}>Add {q}</button><button type="button" className="btn btn-line" onClick={() => setQ("")}>Clear search</button></div></Empty>}
       </div>}
 
       {draft.visitors.length > 0 && <Section title="Visitors" count={draft.visitors.length}><List>{draft.visitors.map((v) => <Row key={v.id} lead={<Avatar name={v.name} size={36} />} title={v.name} sub="For the day" end={<button type="button" className="btn btn-icon -mr-2.5" aria-label={`Remove ${v.name}`} onClick={() => change((d) => ({ visitors: d.visitors.filter((x) => x.id !== v.id) }))}><Trash2 size={20} strokeWidth={1.75} aria-hidden /></button>} />)}</List></Section>}
@@ -203,7 +203,7 @@ function NoMeeting({ report, draft, onClose }: { report: Report; draft: Draft; o
   const [reason, setReason] = useState("");
   const a = useAction();
   return (
-    <Sheet title="No meeting this week" icon={CalendarOff} hue="orange" onClose={onClose}>
+    <Sheet title="No meeting this week" icon={CalendarOff} hue="yellow" onClose={onClose}>
       <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); void a.run(async () => {
         if (reason.trim().length < 5) throw new Error("Tell us why there was no meeting.");
         await send({ reportId: report.id, title: report.title, photo: null, body: { baseVersion: draft.baseVersion, finishedAt: new Date().toISOString(), noMeetingReason: reason.trim(), marks: [], newPeople: [], visitors: [] } });
@@ -243,9 +243,9 @@ function Review(p: Step) {
         <Kpi icon={UsersRound} hue="main" label="Members" value={c.members} note={unit.level === "Cell" ? "In the cell" : "In your cells"} />
         <Kpi icon={CalendarX} hue="wine" label="Absent" value={c.absent} note={c.absent ? "Listed below" : "Everyone came"} />
         <Kpi icon={UserPlus} hue="teal" label="First timers" value={c.firstTimers} note="New today" />
-        <Kpi icon={UserCheck} hue="orange" label="Visitors" value={c.visitors} note="For the day" />
+        <Kpi icon={UserCheck} hue="yellow" label="Visitors" value={c.visitors} note="For the day" />
       </Kpis>
-      {new Date(report.dueAt) < new Date() && <Tip icon={Clock} hue="orange">This report is late. You still pay the fee.</Tip>}
+      {new Date(report.dueAt) < new Date() && <Tip icon={Clock} hue="yellow">This report is late. You still pay the fee.</Tip>}
       {absent.length > 0 && <Section title="Absent" count={absent.length} action={<a className="link" href={`#/report/${report.id}`}>Change</a>}><List>{absent.map((x) => <Row key={x.id} lead={<Avatar name={x.name} size={34} />} title={x.name} sub={unit.cells.length > 1 ? x.cell : undefined} />)}</List></Section>}
       <Problem error={a.error} />
     </Page>
@@ -326,13 +326,13 @@ function Sent({ report, unit }: { report: Report; unit: LedUnit }) {
   if (out?.problem || (!out && !report.version)) return <Standing report={report} unit={unit} />;
   const done = <a className="btn pill" href="#/">Done</a>;
   if (!landed && online) return <Moment key="going" title="Sending your report" sub="This takes a few seconds." icon={Send} foot={done}><span role="status" className="sr-only">Sending your report</span></Moment>;
-  if (!landed) return <Moment key="kept" title="Saved on this phone" sub="It will send when you have signal." icon={WifiOff} hue="orange" foot={done}><span role="status" className="sr-only">Saved on this phone</span></Moment>;
+  if (!landed) return <Moment key="kept" title="Saved on this phone" sub="It will send when you have signal." icon={WifiOff} hue="yellow" foot={done}><span role="status" className="sr-only">Saved on this phone</span></Moment>;
   const at = report.receivedAt ? ` Sent at ${clock(report.receivedAt)}.` : "";
   return (
     <Moment key="landed" title="Report sent" sub={`Well done, ${firstName(bundle!.me.name)}.${at}`} {...(i.names.length ? { names: i.names } : { icon: Check })}
       foot={<>{done}{!i.reason && <button type="button" className="quiet gap-2" onClick={() => share(textFor(report, unit, i.c, i.money, report.recipient))}><Share2 size={18} strokeWidth={1.75} aria-hidden />Share to WhatsApp</button>}</>}>
       <div role="status" className="flex justify-center">{report.status.startsWith("review") ? <Badge tone="info">The office will check it</Badge> : <Badge tone={report.late ? "warn" : "good"}>{report.late ? "Late" : "On time"}</Badge>}</div>
-      {!i.reason && <dl className="grid grid-cols-3 gap-2">{([[report.kind === "meeting" ? "Here" : "At church", i.here, "#fff0ee"], ["Absent", i.c.absent, "#fbecf1"], ["First timers", i.c.firstTimers, "#def5f2"]] as const).map(([label, n, bg]) => <div key={label} className="flex flex-col-reverse items-center rounded-[18px] px-1 py-3 text-center" style={{ background: bg }}><dt className="text-[14px] text-note">{label}</dt><dd className="digit text-[26px] leading-[1.2] font-bold tracking-[-0.02em] tabular-nums">{n}</dd></div>)}</dl>}
+      {!i.reason && <dl className="grid grid-cols-3 gap-2">{([[report.kind === "meeting" ? "Here" : "At church", i.here, "#fff0e8"], ["Absent", i.c.absent, "#fbecf1"], ["First timers", i.c.firstTimers, "#def5f2"]] as const).map(([label, n, bg]) => <div key={label} className="flex flex-col-reverse items-center rounded-[18px] px-1 py-3 text-center" style={{ background: bg }}><dt className="text-[14px] text-note">{label}</dt><dd className="digit text-[26px] leading-[1.2] font-bold tracking-[-0.02em] tabular-nums">{n}</dd></div>)}</dl>}
       <PhotoGoing reportId={report.id} />
     </Moment>
   );
@@ -375,12 +375,12 @@ function Standing({ report, unit }: { report: Report; unit: LedUnit }) {
           {out.code !== "conflict" && open && <button className="btn btn-main" onClick={async () => { await saveDraftFrom(out, report); await discard(out.submissionId); go(`report/${report.id}`); }}>Fix and send again</button>}
           <button className="btn btn-danger" onClick={async () => { await discard(out.submissionId); toast("Removed from this phone"); }}><Trash2 size={18} strokeWidth={1.75} aria-hidden />Remove my copy</button>
         </div></div>}
-      {out && !out.problem && !out.sent && <Tip icon={online ? Send : WifiOff} hue="orange">{online ? "Sending it now." : "Saved on this phone. It will send when you have signal."}</Tip>}
+      {out && !out.problem && !out.sent && <Tip icon={online ? Send : WifiOff} hue="yellow">{online ? "Sending it now." : "Saved on this phone. It will send when you have signal."}</Tip>}
       <PhotoGoing reportId={report.id} />
       {has && !i.reason && <Kpis four>
         <Kpi icon={UsersRound} hue="main" label={report.kind === "meeting" ? "Here" : "At church"} value={i.here} note={`${people(i.c.members)} from the ${unit.level === "Cell" ? "cell" : "cells"}`} />
         <Kpi icon={CalendarX} hue="wine" label="Absent" value={i.c.absent} note={i.c.absent ? "Call to check on them" : "Everyone came"} />
-        <Kpi icon={UserPlus} hue="teal" label="First timers" value={i.c.firstTimers} note="New that day" /><Kpi icon={UserCheck} hue="orange" label="Visitors" value={i.c.visitors} note="For the day" />
+        <Kpi icon={UserPlus} hue="teal" label="First timers" value={i.c.firstTimers} note="New that day" /><Kpi icon={UserCheck} hue="yellow" label="Visitors" value={i.c.visitors} note="For the day" />
       </Kpis>}
       <List>
         {i.reason && <Fact label="No meeting">{i.reason}</Fact>}

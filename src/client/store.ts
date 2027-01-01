@@ -182,7 +182,7 @@ export function useSync() {
     const t = setInterval(() => { if (state.outbox.length) void flush(); }, 20_000);
     if ("serviceWorker" in navigator && process.env.NODE_ENV === "production")
       navigator.serviceWorker.register("/sw.js").then(() => navigator.serviceWorker.ready).then((r) => {
-        const urls = ["/icon-192.png", "/church.png", ...performance.getEntriesByType("resource").map((e) => new URL(e.name)).filter((u) => u.origin === location.origin && u.pathname.startsWith("/_next/static/")).map((u) => u.pathname + u.search)];
+        const urls = ["/icon-192.png", ...performance.getEntriesByType("resource").map((e) => new URL(e.name)).filter((u) => u.origin === location.origin && u.pathname.startsWith("/_next/static/")).map((u) => u.pathname + u.search)];
         r.active?.postMessage({ type: "keep", urls });
       }).catch(() => {});
     return () => { removeEventListener("online", go); removeEventListener("offline", go); document.removeEventListener("visibilitychange", seen); clearInterval(t); };

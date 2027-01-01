@@ -4,7 +4,7 @@ import { AnimatePresence, domAnimation, LazyMotion, MotionConfig } from "motion/
 import * as m from "motion/react-m";
 import { useEffect, useState } from "react";
 import { Accounts, HistoryPage } from "./Accounts";
-import { ChurchLogo, FLIP_MS, Mark, MarkFlip } from "./art";
+import { FLIP_MS, Mark, MarkFlip, Sheets } from "./art";
 import { Avatar } from "./avatars";
 import { FeesPage, UnitFees } from "./Fees";
 import { FirstSteps, firstSteps } from "./First";
@@ -71,7 +71,7 @@ function Shell() {
   const [turn, setTurn] = useState(0);
   const opening = s.phase === "loading" || turn === 0;
   useEffect(() => { if (!opening) return; const t = setTimeout(() => setTurn((n) => n + 1), turn || !matchMedia("(prefers-reduced-motion: reduce)").matches ? FLIP_MS + (turn ? 700 : 0) : 0); return () => clearTimeout(t); }, [opening, turn]);
-  if (opening) return <div className="grid min-h-dvh place-items-center bg-page" role="status"><div className="flex flex-col items-center gap-8"><MarkFlip key={turn} size={84} /><ChurchLogo width={110} /></div><span className="sr-only">Opening…</span></div>;
+  if (opening) return <div className="flex min-h-dvh flex-col items-center overflow-hidden bg-page" role="status"><div className="flex flex-1 flex-col items-center justify-center gap-5"><MarkFlip key={turn} size={84} /><p className="text-[20px] font-semibold tracking-[-0.015em]">Docket</p></div><Sheets at="open" className="max-w-[620px]" /><span className="sr-only">Opening…</span></div>;
   if (s.phase === "out" || !s.bundle) return s.ended ? <SignedOut /> : <SignIn />;
   if (firstSteps(s.bundle)) return <FirstSteps onEnd={() => again((n) => n + 1)} />;
   const items = itemsFor(s.bundle);
@@ -107,7 +107,7 @@ function Shell() {
           <span aria-hidden className="slide absolute inset-y-[5px] left-[5px] rounded-full bg-tint" style={{ width: `calc((100% - 10px) / ${tabs.length})`, transform: `translateX(${Math.max(0, tab) * 100}%)`, opacity: tab < 0 ? 0 : 1 }} />
           {tabs.map((i, n) => { const on = n === tab; return <a key={i.to} href={`#/${i.to}`} aria-current={on ? "page" : undefined} className={cx("press relative flex h-12 min-w-0 items-center justify-center gap-1.5 rounded-full text-[14px]", on ? "font-semibold text-strong" : "text-mute")}><i.icon size={19} strokeWidth={1.75} aria-hidden className="shrink-0" />{i.label}</a>; })}
         </nav>
-        {adds && <a href="#/member/new" aria-label="Add a person" className="press pointer-events-auto grid size-[60px] shrink-0 place-items-center rounded-full bg-primary bg-(image:--brand) text-white shadow-[0_6px_20px_rgb(27_18_18/0.14)]"><Plus size={24} strokeWidth={2} aria-hidden /></a>}
+        {adds && <a href="#/member/new" aria-label="Add a person" className="press pointer-events-auto grid size-[60px] shrink-0 place-items-center rounded-full bg-primary text-white shadow-[0_6px_20px_rgb(27_18_18/0.14)]"><Plus size={24} strokeWidth={2} aria-hidden /></a>}
       </div>}
     </div>
   );
@@ -138,7 +138,7 @@ function Screen({ route: [a, b, c], b: bundle, items, rest }: { route: string[];
     case "accounts": return <Accounts />;
     case "history": return <HistoryPage />;
     case "more": return <Page title="More" quiet><List>{(rest.length ? rest : items).map((i) => <Row key={i.to} href={i.to} icon={i.icon} title={i.label} />)}</List><SignOut /></Page>;
-    default: return <Page title="Page not found" back=""><Empty art icon={MapPinOff} hue="orange" title="Page not found"><p>Go back to Home.</p><a className="btn btn-main" href="#/">Go to Home</a></Empty></Page>;
+    default: return <Page title="Page not found" back=""><Empty art icon={MapPinOff} hue="yellow" title="Page not found"><p>Go back to Home.</p><a className="btn btn-main" href="#/">Go to Home</a></Empty></Page>;
   }
 }
 export function SignOut() {

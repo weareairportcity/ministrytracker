@@ -38,7 +38,7 @@ export function Overview({ unit }: { unit?: string }) {
   const mineToConfirm = (offerings.data ?? []).filter((o) => o.recipientId === bundle!.me.id && o.offeringStatus === "pending");
   const total = (e: Ev) => e.present + e.first + e.visitors;
   const need: ReactNode[] = [
-    ...(reviews.data ?? []).slice(0, 3).map((o) => <Need key={`r${o.id}`} o={o} icon={o.status === "review_no_meeting" ? CalendarX : Clock} hue="orange" sub={o.status === "review_no_meeting" ? o.noMeetingReason : `${o.title}, came late`} end={<a className="btn btn-line !min-h-11" href="#/reviews">Review</a>} />),
+    ...(reviews.data ?? []).slice(0, 3).map((o) => <Need key={`r${o.id}`} o={o} icon={o.status === "review_no_meeting" ? CalendarX : Clock} hue="yellow" sub={o.status === "review_no_meeting" ? o.noMeetingReason : `${o.title}, came late`} end={<a className="btn btn-line !min-h-11" href="#/reviews">Review</a>} />),
     ...mineToConfirm.slice(0, 3).map((o) => <Need key={`o${o.id}`} o={o} icon={HandCoins} hue="green" sub={`${o.leader ?? "The leader"} gave you ${cedis(o.offering!)}`} end={<a className="btn btn-line !min-h-11" href="#/offerings">Confirm</a>} />),
     ...gone.slice(0, 6).map((o) => <Need key={o.id} o={o} icon={Clock} hue="wine" sub={line(o.title, o.leader ? `${o.leader} leads it` : "no leader yet")} end={o.phone ? <a className="btn btn-line !min-h-11" href={`tel:${o.phone}`} aria-label={`Call ${o.leader}`}><Phone size={16} strokeWidth={1.75} aria-hidden className="md:hidden" />Call</a> : undefined} />),
   ];
@@ -54,11 +54,11 @@ export function Overview({ unit }: { unit?: string }) {
         <Kpi icon={Church} hue="main" label={focus.service ? "At church" : "Here"} value={total(focus)} note={`From ${reports(focus.submitted)}`} />
         <Kpi icon={MonitorPlay} hue="violet" label="Online" value={focus.online ?? 0} note={focus.mode === "onsite" || !focus.mode ? "Not online" : focus.online === null ? "Not entered yet" : focus.title} />
         <Kpi icon={UserPlus} hue="teal" label="First timers" value={focus.first} note="Joining a cell" />
-        <Kpi icon={Send} hue="orange" label="Reports in" value={focus.submitted} of={focus.expected} note={focus.title} />
+        <Kpi icon={Send} hue="yellow" label="Reports in" value={focus.submitted} of={focus.expected} note={focus.title} />
       </Kpis>}
       <div className="grid items-start gap-4 md:gap-5 xl:grid-cols-[minmax(0,1.9fr)_minmax(280px,1fr)]">
         {need.length > 0 && <Section title="Needs attention" count={(reviews.data?.length ?? 0) + mineToConfirm.length + gone.length} hint="Oldest first"><List>{need}</List></Section>}
-        {below.size > 0 && <Section title="Reports in" hint="This week"><div className="flex flex-col py-2">{[...below.values()].map((b) => { const k = b.submitted / b.expected; return <a key={b.id} href={`#/overview/${b.id}`} className="flex min-h-12 flex-col justify-center gap-1.5 px-[18px] py-2 text-[15px] hover:bg-soft"><span className="flex justify-between gap-3"><span className="min-w-0 break-words">{b.name}</span><span className="shrink-0 text-mute tabular-nums">{b.submitted} of {b.expected}</span></span><Bar value={k} hue={k > 0.8 ? "green" : k > 0.6 ? "yellow" : "orange"} /></a>; })}</div></Section>}
+        {below.size > 0 && <Section title="Reports in" hint="This week"><div className="flex flex-col py-2">{[...below.values()].map((b) => { const k = b.submitted / b.expected; return <a key={b.id} href={`#/overview/${b.id}`} className="flex min-h-12 flex-col justify-center gap-1.5 px-[18px] py-2 text-[15px] hover:bg-soft"><span className="flex justify-between gap-3"><span className="min-w-0 break-words">{b.name}</span><span className="shrink-0 text-mute tabular-nums">{b.submitted} of {b.expected}</span></span><Bar value={k} hue={k > 0.8 ? "green" : k > 0.6 ? "yellow" : "yellow"} /></a>; })}</div></Section>}
       </div>
       {!d.week ? <div className="card"><Empty art icon={Inbox} title="No reports yet"><p>They show here once a week is published.</p></Empty></div>
         : <Section title="This week" hint="Tap one to see every report"><List>{d.events.map((e) => { const wait = e.startsAt && +new Date(e.startsAt) > Date.now() && !e.submitted; return <Row key={e.id} href={e.expected ? `event/${e.id}/${d.unit.id}` : undefined} icon={e.service ? Church : UsersRound} hue={e.service ? "main" : "teal"} title={e.title}
@@ -133,16 +133,16 @@ export function ReportView({ id }: { id: string }) {
   return (
     <Page title={o.unit} bar="Report" crumb={o.title} back={back} lead={`${o.title}, ${day(o.at)}`} action={<Status o={o as unknown as Report} />}>
       {o.version ? <>
-        {o.noMeetingReason ? <Tip icon={CalendarX} hue="orange"><span className="font-medium">No meeting.</span> {o.noMeetingReason}</Tip> : <Kpis four>
+        {o.noMeetingReason ? <Tip icon={CalendarX} hue="yellow"><span className="font-medium">No meeting.</span> {o.noMeetingReason}</Tip> : <Kpis four>
           <Kpi icon={UsersRound} hue="main" label={o.kind === "meeting" ? "Here" : "At church"} value={c.present + c.visitors + c.firstTimers} note={`${c.present} ${c.present === 1 ? "member" : "members"}`} /><Kpi icon={CalendarX} hue="wine" label="Absent" value={c.absent} note="Members" />
-          <Kpi icon={UserPlus} hue="teal" label="First timers" value={c.firstTimers} note="New that day" /><Kpi icon={UsersRound} hue="orange" label="Visitors" value={c.visitors} note="For the day" /></Kpis>}
+          <Kpi icon={UserPlus} hue="teal" label="First timers" value={c.firstTimers} note="New that day" /><Kpi icon={UsersRound} hue="yellow" label="Visitors" value={c.visitors} note="For the day" /></Kpis>}
         <List><Fact label="Sent">{line(when(o.receivedAt!), o.submittedBy)}</Fact>{o.reviewedBy && <Fact label="Reviewed by">{o.reviewedBy}</Fact>}
           {o.kind === "meeting" && !o.noMeetingReason && <Fact label="Offering">{cedis(o.offering ?? 0)}{o.offeringStatus && <OfferingBadge status={o.offeringStatus} />}</Fact>}{o.recipient && <Fact label="Given to">{o.recipient}</Fact>}
           {o.owed > 0 && <Fact label="Fee"><span className="text-danger">{cedis(o.owed)}</span></Fact>}</List>
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        {o.hasPhoto ? <img src={`/api/v1/reports/${id}/photo`} alt={`${o.unit} meeting`} className="w-full max-w-[720px] rounded-[20px] bg-soft object-cover" /> : o.photoExpected && !o.noMeetingReason && <Tip icon={ImageOff} hue="orange">The photo hasn&rsquo;t come yet.</Tip>}
+        {o.hasPhoto ? <img src={`/api/v1/reports/${id}/photo`} alt={`${o.unit} meeting`} className="w-full max-w-[720px] rounded-[20px] bg-soft object-cover" /> : o.photoExpected && !o.noMeetingReason && <Tip icon={ImageOff} hue="yellow">The photo hasn&rsquo;t come yet.</Tip>}
         {block("Here", names("present"))}{block("First timers", names("first_timer"))}{block("Absent", names("absent"))}{block("Visitors", o.visitorNames.map((v) => v.name))}
-      </> : <><div className="card"><Empty art icon={Hourglass} hue="orange" title="Not sent yet"><p>Due {when(o.dueAt)}.</p></Empty></div>{o.owed > 0 && <List><Fact label="Fee"><span className="text-danger">{cedis(o.owed)}</span></Fact></List>}</>}
+      </> : <><div className="card"><Empty art icon={Hourglass} hue="yellow" title="Not sent yet"><p>Due {when(o.dueAt)}.</p></Empty></div>{o.owed > 0 && <List><Fact label="Fee"><span className="text-danger">{cedis(o.owed)}</span></Fact></List>}</>}
     </Page>
   );
 }
@@ -170,8 +170,8 @@ function Decide({ o, onDone }: { o: Report; onDone: () => Promise<void> }) {
   return (
     <Section title={o.unit} hint={line(o.leader, o.title, day(o.at))}>
       <div className="pop flex flex-col gap-4 p-[18px]" key={o.id}>
-        {o.status === "review_no_meeting" ? <Tip icon={CalendarX} hue="orange"><span className="font-medium">No meeting.</span> {o.noMeetingReason}</Tip> : <ol>
-          {o.finishedAt && step(CircleCheck, "green", "Leader finished", when(o.finishedAt))}{step(CalendarClock, "orange", "Deadline", when(o.dueAt))}
+        {o.status === "review_no_meeting" ? <Tip icon={CalendarX} hue="yellow"><span className="font-medium">No meeting.</span> {o.noMeetingReason}</Tip> : <ol>
+          {o.finishedAt && step(CircleCheck, "green", "Leader finished", when(o.finishedAt))}{step(CalendarClock, "yellow", "Deadline", when(o.dueAt))}
           {o.receivedAt ? step(Send, "main", "We received it", `${day(o.receivedAt)}, ${clock(o.receivedAt)}`) : step(Hourglass, "wine", "Not received", "The app was down before the deadline")}</ol>}
         {o.version > 0 && !o.noMeetingReason && <a className="link self-start" href={`#/view/${o.id}`}><FileSearch size={18} strokeWidth={1.75} aria-hidden className="mr-2" />See the report</a>}
         {can("reviews.decide") ? <Text label="Note to the leader" hint="Only if you charge the fee." value={note} onChange={(v) => { setNote(v); a.clear(); }} maxLength={500} /> : <p className="lead">Only an admin can decide this.</p>}
@@ -189,11 +189,11 @@ export function Offerings() {
   const mine = r.data?.filter((o) => o.recipientId === bundle!.me.id && o.offeringStatus !== "confirmed") ?? [];
   const rest = r.data?.filter((o) => !mine.includes(o)) ?? [];
   const sum = (s: string[]) => (r.data ?? []).filter((o) => s.includes(o.offeringStatus!)).reduce((n, o) => n + (o.offering ?? 0), 0);
-  const row = (o: Report, act: boolean) => <Row key={o.id} onClick={act ? () => setOpen(o) : undefined} href={act ? undefined : `view/${o.id}`} icon={HandCoins} hue={o.offeringStatus === "confirmed" ? "green" : o.offeringStatus === "disputed" ? "wine" : "orange"} title={<span className="tabular-nums">{cedis(o.offering!)}</span>} sub={<>{o.unit}, {day(o.at)}{!act && `, to ${o.recipient}`}{o.offeringNote && <span className="block">{o.offeringNote}</span>}</>} end={<OfferingBadge key={o.offeringStatus!} status={o.offeringStatus!} />} />;
+  const row = (o: Report, act: boolean) => <Row key={o.id} onClick={act ? () => setOpen(o) : undefined} href={act ? undefined : `view/${o.id}`} icon={HandCoins} hue={o.offeringStatus === "confirmed" ? "green" : o.offeringStatus === "disputed" ? "wine" : "yellow"} title={<span className="tabular-nums">{cedis(o.offering!)}</span>} sub={<>{o.unit}, {day(o.at)}{!act && `, to ${o.recipient}`}{o.offeringNote && <span className="block">{o.offeringNote}</span>}</>} end={<OfferingBadge key={o.offeringStatus!} status={o.offeringStatus!} />} />;
   return (
     <Page title="Offerings" lead="Whoever got the money confirms the amount.">
       {!r.data ? <Loading error={r.error} retry={r.reload} kpis /> : !r.data.length ? <div className="card"><Empty art icon={HandCoins} hue="violet" title="No offerings yet"><p>They come with meeting reports.</p></Empty></div> : <>
-        <Kpis><Kpi icon={CircleCheck} hue="green" label="Confirmed" value={cedis(sum(["confirmed"]))} note="Received" /><Kpi icon={Hourglass} hue="orange" label="Waiting" value={cedis(sum(["pending", "disputed"]))} note="Not confirmed yet" /></Kpis>
+        <Kpis><Kpi icon={CircleCheck} hue="green" label="Confirmed" value={cedis(sum(["confirmed"]))} note="Received" /><Kpi icon={Hourglass} hue="yellow" label="Waiting" value={cedis(sum(["pending", "disputed"]))} note="Not confirmed yet" /></Kpis>
         {mine.length > 0 && <Section title="Waiting for you" count={mine.length}><List>{mine.map((o) => row(o, true))}</List></Section>}
         {rest.length > 0 && <Section title={mine.length ? "Others" : "All offerings"}><List>{rest.map((o) => row(o, false))}</List></Section>}
       </>}

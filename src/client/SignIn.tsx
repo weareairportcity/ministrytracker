@@ -39,7 +39,7 @@ export function SignIn() {
     </Moment>
   );
   if (step === "code" && login && who) return (
-    <Moment key="code" split rows={2} back={restart} title="Enter the code" sub={<>We sent it by SMS to<br /><span className="font-medium text-ink">{who.phone}</span></>} icon={MessageSquareText}>
+    <Moment key="code" split low back={restart} title="Enter the code" sub={<>We sent it by SMS to<br /><span className="font-medium text-ink">{who.phone}</span></>} icon={MessageSquareText}>
       {/* The address is left alone, so a link from a reminder still opens its report after sign-in. */}
       <form className="flex flex-col gap-5" onSubmit={(e) => { e.preventDefault(); void a.run(async () => { await api("POST", "auth/verify", { challenge: login.challenge, code }); await refresh(); void flush(); }); }}>
         <CodeBoxes key={wrong ? "bad" : "ok"} value={code} onChange={(v) => { setCode(v); a.clear(); }} bad={Boolean(wrong)} />
@@ -50,7 +50,7 @@ export function SignIn() {
     </Moment>
   );
   return (
-    <Moment key="login" split rows={2} logo title="Sign in" sub="Docket">
+    <Moment key="login" split low title="Sign in" sub="Welcome back">
       <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); void a.run(async () => {
         const l = await api<{ challenge: string; people: Who[] }>("POST", "auth/start", { username, password });
         setLogin(l);

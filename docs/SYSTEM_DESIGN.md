@@ -375,9 +375,13 @@ Two decisions protect the store apps: leader screens run on the device rather th
 
 ## 13. Design system
 
-`DESIGN.md` is the source of truth: the "Tide" look approved on 31 December. In short:
+The look approved on 1 January 2027. The tokens are in `src/app/globals.css`. In short:
 
-- Light only for now: white cards on a pale blue-green page, blue for the main action, and pale colours to tell the numbers apart.
+- Light only for now: white cards on a soft grey page, orange (`#ff5406`) for the main action, and pale colours to tell the numbers apart. No gradients anywhere.
+- Yellow means due or late. Dark red means a mistake, an absence or a fee.
+- Docket's logo is on every page. The church's name is written out; its logo is not used.
+- The picture for big moments and empty screens is a small pile of A4 report sheets, dealt one by one.
+- Labels are pale pills with a solid round icon, so the meaning never rests on colour alone.
 - Short, plain English on every screen.
 - Main buttons are 48px or more; every touch target is at least 44px. Input text is 16px, which stops iPhones zooming in.
 - Here is a filled tick; not here is an empty ring. Neither relies on colour alone.

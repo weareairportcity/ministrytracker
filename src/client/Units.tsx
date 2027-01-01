@@ -24,7 +24,7 @@ export function LoginSheet({ login, texted, name, onClose }: { login: Login; tex
 }
 
 const COLS = "lg:grid lg:grid-cols-[minmax(0,1.6fr)_110px_160px_minmax(0,1.2fr)_80px]";
-const HUES: Hue[] = ["wine", "main", "violet", "orange", "teal", "green"];
+const HUES: Hue[] = ["wine", "main", "violet", "yellow", "teal", "green"];
 export function UnitPage({ id }: { id?: string }) {
   const { bundle } = useStore();
   const r = useApi<UnitsRes>("units");
@@ -40,7 +40,7 @@ export function UnitPage({ id }: { id?: string }) {
   const above = (u: { parentId: string | null }): boolean => { const p = units.find((x) => x.id === u.parentId); return Boolean(p && (led.has(p.id) || above(p))); };
   if (!id && leader && bundle!.units.length > 1) return <Page title="Units"><List>{bundle!.units.map((u) => <Row key={u.id} href={`unit/${u.id}`} icon={Network} hue="teal" title={u.name} sub={<Code>{u.code}</Code>} />)}</List></Page>;
   const unit = units.find((u) => u.id === (id ?? (leader ? bundle!.units[0]?.id : units.find((x) => !x.parentId)?.id)));
-  if (!unit) return <Page title="Units" back="units"><Empty art icon={Network} hue="orange" title="Unit not found"><p>It may have moved.</p></Empty></Page>;
+  if (!unit) return <Page title="Units" back="units"><Empty art icon={Network} hue="yellow" title="Unit not found"><p>It may have moved.</p></Empty></Page>;
   const kids = units.filter((u) => u.parentId === unit.id);
   const lower = levels.filter((l) => l.rank > level.get(unit.levelId)!.rank);
   const full = can("structure.manage") || above(unit), own = full || led.has(unit.id);
@@ -58,9 +58,9 @@ export function UnitPage({ id }: { id?: string }) {
       {(unit.parentId || unit.leaders.length > 0) && (
         <Section title="Leaders" hint={unit.username && full ? <>Username: <span className="font-medium text-ink">{unit.username}</span></> : undefined}>
           <List>
-            {!head && <Row icon={UserRoundX} hue="orange" title="No leader yet" sub="Nobody can sign in for this unit." />}
+            {!head && <Row icon={UserRoundX} hue="yellow" title="No leader yet" sub="Nobody can sign in for this unit." />}
             {unit.leaders.map((l) => <Row key={l.id} lead={<Avatar name={l.name} />} title={l.name} sub={<span className="tabular-nums">{line(l.code, l.phone)}</span>}
-              end={l.role === "assistant" && own ? <button className="btn btn-danger !min-h-11" disabled={a.busy} aria-label={`Remove ${l.name}`} onClick={() => a.run(async () => { await api("DELETE", `units/${unit.id}/assistants/${l.id}`); await after(`${l.name} removed`); })}>Remove</button> : <Badge tone={l.role === "leader" ? "info" : "soft"}>{l.role === "leader" ? "Leader" : "Assistant"}</Badge>} />)}
+              end={l.role === "assistant" && own ? <button className="btn btn-danger !min-h-11" disabled={a.busy} aria-label={`Remove ${l.name}`} onClick={() => a.run(async () => { await api("DELETE", `units/${unit.id}/assistants/${l.id}`); await after(`${l.name} removed`); })}>Remove</button> : <Badge tone={l.role === "leader" ? "info" : "soft"} sign="star">{l.role === "leader" ? "Leader" : "Assistant"}</Badge>} />)}
             {own && <div className="flex flex-wrap gap-2 px-[18px] py-3.5">
               {full && <button className="btn btn-line" onClick={() => setOpen("leader")}><UserRoundCog size={18} strokeWidth={1.75} aria-hidden />{head ? "Change leader" : "Add leader"}</button>}
               {head && <button className="btn btn-line" onClick={() => setOpen("assistant")}><UserPlus size={18} strokeWidth={1.75} aria-hidden />Add assistant</button>}
@@ -77,7 +77,7 @@ export function UnitPage({ id }: { id?: string }) {
             <a key={u.id} href={`#/unit/${u.id}`} className={`row !min-h-[60px] ${COLS}`}>
               <span className="flex min-w-0 flex-1 items-center gap-2.5" style={{ paddingLeft: Math.min(depth, 4) * 18 }}><i aria-hidden className="size-2.5 shrink-0 rounded-[3px]" style={{ background: `var(--color-${HUES[levels.indexOf(kind) % HUES.length]})` }} /><span className="min-w-0"><span className="block leading-[1.4] font-medium break-words">{u.name}</span><span className="sub block lg:hidden">{kind.name}, {l?.name ?? "no leader yet"}</span></span></span>
               <span className="hidden text-[15px] text-mute lg:block">{kind.name}</span><span className="hidden lg:block"><Code>{u.code}</Code></span>
-              <span className="hidden min-w-0 items-center gap-2 text-[15px] lg:flex">{l ? <><Avatar name={l.name} size={28} /><span className="truncate">{l.name}</span></> : <Badge tone="warn">No leader</Badge>}</span><span className="text-right text-[15px] tabular-nums">{total(u.id)}<span className="sr-only"> members</span></span>
+              <span className="hidden min-w-0 items-center gap-2 text-[15px] lg:flex">{l ? <><Avatar name={l.name} size={28} /><span className="truncate">{l.name}</span></> : <Badge tone="warn" sign="bang">No leader</Badge>}</span><span className="text-right text-[15px] tabular-nums">{total(u.id)}<span className="sr-only"> members</span></span>
             </a>); })}
         </div>
           : <Empty art icon={UsersRound} hue="teal" title={`No ${lower[lower.length === 1 ? 0 : 0].name.toLowerCase()} yet`}><p>{own ? "Add the first one, with its leader." : "They show here once added."}</p></Empty>}
