@@ -114,8 +114,15 @@
   .church { animation: church 700ms var(--ease-out); }
   .gather { animation: gather 420ms cubic-bezier(0.34, 1.4, 0.64, 1) backwards; }
   .ringin { stroke-dasharray: 760; animation: ring 900ms var(--ease-out); }
-  .mark-line { stroke-dasharray: 30; animation: draw 460ms var(--ease-out) 260ms backwards; }
-  .mark-head { animation: head 320ms var(--ease-out) 620ms backwards; }
+  .flip-page { transform-origin: 6% 50%; animation: flip 420ms var(--ease-in-out) both; }
+  .flip-tick { stroke-dasharray: 1 2; animation: mark-draw 360ms var(--ease-out) 1120ms backwards; }
+  .print-slip { animation: print-slip 900ms 120ms both; }
+  .print-slot { opacity: 0; animation: print-slot 1240ms; }
+  .print-tick { stroke-dasharray: 1 2; animation: mark-draw 360ms var(--ease-out) 1020ms backwards; }
+  .mark-pad { fill: var(--color-primary); animation: mark-pad 1900ms linear infinite; }
+  .mark-slip { transform-box: fill-box; transform-origin: 0 100%; animation: mark-slip 1900ms infinite; }
+  .mark-tick { stroke-dasharray: 1 2; animation: mark-tick 1900ms infinite; }
+  .wait-late { animation: fade 200ms var(--ease-out) 500ms backwards; }
   .shake { animation: shake 320ms var(--ease-out); }
   .peek { animation: peek 1100ms var(--ease-in-out) 500ms; }
   .spin { animation: spin 700ms linear infinite; }
@@ -148,7 +155,14 @@
 @keyframes church { from { opacity: 0; clip-path: inset(0 50% 0 50%); } to { opacity: 1; clip-path: inset(0); } }
 @keyframes gather { from { opacity: 0; transform: scale(0.6); } }
 @keyframes ring { from { stroke-dashoffset: 760; } }
-@keyframes head { from { opacity: 0; transform: translateY(-10px); } }
+@keyframes breathe { to { opacity: 0.45; } }
+@keyframes flip { 0% { opacity: 1; transform: none; } 70% { opacity: 1; } 100% { opacity: 0; transform: rotateY(-165deg); } }
+@keyframes print-slip { 0% { transform: translateY(-74px); animation-timing-function: cubic-bezier(0.23, 1, 0.32, 1); } 25% { transform: translateY(-56px); animation-timing-function: cubic-bezier(0.23, 1, 0.32, 1); } 50% { transform: translateY(-38px); animation-timing-function: cubic-bezier(0.23, 1, 0.32, 1); } 75% { transform: translateY(-20px); animation-timing-function: cubic-bezier(0.23, 1, 0.32, 1); } 100% { transform: none; } }
+@keyframes print-slot { 0%, 100% { opacity: 0; } 8%, 82% { opacity: 1; } }
+@keyframes mark-draw { from { stroke-dashoffset: 1.02; opacity: 0; } 1% { opacity: 1; } }
+@keyframes mark-tick { 0%, 6% { stroke-dashoffset: 1.02; opacity: 0; animation-timing-function: cubic-bezier(0.23, 1, 0.32, 1); } 7% { opacity: 1; } 32%, 100% { stroke-dashoffset: 0; opacity: 1; } }
+@keyframes mark-slip { 0%, 50% { opacity: 1; transform: none; animation-timing-function: cubic-bezier(0.77, 0, 0.175, 1); } 82%, 100% { opacity: 0; transform: translate(10px, 34px) rotate(20deg); } }
+@keyframes mark-pad { 0%, 62% { fill: #a9c6f5; } 90%, 100% { fill: var(--color-primary); } }
 @keyframes grow { from { transform: scaleX(0); } }
 @keyframes sheet { from { transform: translateY(100%); } }
 @keyframes fade { from { opacity: 0; } }
@@ -162,6 +176,8 @@
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after { animation: none !important; }
   .in, .pop, .moment-sheet { animation: fade 200ms ease !important; }
+  .flip-page { display: none; }
+  .mark-wait { animation: breathe 1200ms ease-in-out infinite alternate !important; }
   .btn, .press, .slide, .bar > i { transition: none; }
   .btn:active:not(:disabled), .press:active { transform: none; }
   .sheet, .sheet[data-leaving] { transform: none; }

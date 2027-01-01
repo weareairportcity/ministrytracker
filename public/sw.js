@@ -1,6 +1,6 @@
 // Keeps the app itself on the phone so it opens with no signal. Church data is
 // never cached here: it lives in IndexedDB and is cleared on sign-out.
-const CACHE = "docket-v1";
+const CACHE = "docket-v2";
 self.addEventListener("install", (e) => e.waitUntil(caches.open(CACHE).then((c) => c.add(new Request("/", { cache: "reload" }))).then(() => self.skipWaiting())));
 self.addEventListener("activate", (e) => e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())));
 self.addEventListener("message", (e) => {
