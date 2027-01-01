@@ -104,13 +104,13 @@ function Card({ person, depth, thrown, hint, onGo, onGone }: { hint: boolean; pe
     animate();
   };
 
-  const tag = "pointer-events-none absolute top-5 flex items-center gap-2 rounded-[10px] px-3.5 py-2 text-[18px] font-semibold";
+  const tag = "pointer-events-none absolute top-5 flex items-center gap-2 rounded-[10px] px-3.5 py-2 text-[20px] font-bold";
   return (
     <div ref={el} data-testid={depth || thrown ? undefined : "card"} aria-hidden={depth > 0 || Boolean(thrown)}
       onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
       className="absolute inset-0 touch-none select-none" style={{ zIndex: thrown ? 20 : 10 - depth, pointerEvents: thrown ? "none" : undefined }}>
       <div className="slide h-full" style={{ transform: `translateY(${depth * 9}px) scale(${1 - depth * 0.05})` }}>
-        <div className={`relative flex h-full cursor-grab flex-col items-center justify-center gap-6 rounded-[22px] border bg-card p-5 active:cursor-grabbing ${depth ? "border-line" : "border-control shadow-[0_10px_30px_rgb(13_27_42/0.08)]"} ${hint ? "peek" : ""}`}>
+        <div className={`relative flex h-full cursor-grab flex-col items-center justify-center gap-6 rounded-[22px] border bg-card p-5 active:cursor-grabbing ${depth ? "border-line" : "border-control shadow-[0_10px_30px_rgb(27_18_18/0.08)]"} ${hint ? "peek" : ""}`}>
           <Avatar name={person.name} size={156} className="max-h-[42%] w-auto object-contain" />
           <div className="text-center"><p className="text-[32px] leading-[1.2] font-semibold tracking-[-0.025em] break-words">{person.name}</p><p className="mt-1.5 text-mute">{person.sub}</p></div>
           <span className={`${tag} left-5 bg-primary text-white`} style={{ opacity: "var(--p, 0)" }}><Check size={22} strokeWidth={2.5} aria-hidden />Here</span>
@@ -182,9 +182,9 @@ export function Deck({ people, marks, onMark, onDone, undoAt, keysAt }: { undoAt
       <p className="sr-only" aria-live="polite">{top ? `Now: ${byId.get(top)!.name}` : ""}</p>
       {undoAt && createPortal(<button type="button" className="btn btn-text !min-h-11 !px-3 text-[15px] !text-ink" onClick={undo} disabled={!past.length}><Undo2 size={18} strokeWidth={1.75} aria-hidden />Undo</button>, undoAt)}
       {keysAt && createPortal(top ? <div className="grid grid-cols-2 gap-3">
-        <button type="button" className="btn btn-line min-h-16 !rounded-[14px] !border-ring text-[18px] !font-semibold" onClick={() => act("absent")}><X size={22} strokeWidth={2.25} aria-hidden />Absent</button>
-        <button type="button" className="btn btn-main min-h-16 !rounded-[14px] text-[18px] !font-semibold" onClick={() => act("present")}><Check size={22} strokeWidth={2.25} aria-hidden />Here</button>
-      </div> : <button type="button" className="btn btn-main min-h-16 w-full !rounded-[14px] text-[18px]" onClick={onDone}>Continue</button>, keysAt)}
+        <button type="button" className="btn btn-line min-h-16 !rounded-[14px] !border-ring text-[20px] !font-bold" onClick={() => act("absent")}><X size={22} strokeWidth={2.25} aria-hidden />Absent</button>
+        <button type="button" className="btn btn-main min-h-16 !rounded-[14px] text-[20px] !font-bold" onClick={() => act("present")}><Check size={22} strokeWidth={2.25} aria-hidden />Here</button>
+      </div> : <button type="button" className="btn btn-main min-h-16 w-full !rounded-[14px] text-[20px]" onClick={onDone}>Continue</button>, keysAt)}
     </div>
   );
 }

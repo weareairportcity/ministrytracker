@@ -19,7 +19,7 @@ const ownCell = (b: Bundle) => b.units.find((u) => u.holdsMembers);
 /** Unfinished steps, or a password that was given out and must be replaced. */
 export const firstSteps = (b: Bundle) => b.me.mustChange || read()?.owner === b.me.id;
 
-const INFO: Record<Step, [LucideIcon, Hue, string]> = { password: [KeyRound, "blue", "Choose your password"], way: [ListChecks, "teal", "Choose how to mark people"], people: [UserPlus, "orange", "Add your people"] };
+const INFO: Record<Step, [LucideIcon, Hue, string]> = { password: [KeyRound, "main", "Choose your password"], way: [ListChecks, "teal", "Choose how to mark people"], people: [UserPlus, "orange", "Add your people"] };
 
 export function FirstSteps({ onEnd }: { onEnd: () => void }) {
   const { bundle } = useStore();

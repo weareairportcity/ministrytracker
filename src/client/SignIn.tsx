@@ -16,7 +16,7 @@ function CodeBoxes({ value, onChange, bad }: { value: string; onChange: (v: stri
     <div className={cx("relative", bad && "shake")}>
       <input aria-label="6-digit code" aria-invalid={bad || undefined} aria-describedby={bad ? "code-bad" : undefined} value={value} onChange={(e) => onChange(e.target.value.replace(/\D/g, "").slice(0, 6))} inputMode="numeric" autoComplete="one-time-code" autoFocus className="peer absolute inset-0 z-10 w-full cursor-text opacity-0" />
       <div aria-hidden className="group grid grid-cols-6 gap-2">
-        {Array.from({ length: 6 }, (_, i) => <span key={i} className={cx("grid h-14 place-items-center rounded-[14px] text-[24px] font-semibold", bad ? "border-2 border-danger" : i === Math.min(5, value.length) ? "border-2 border-primary" : "border border-ring")}>{value[i] && <span className="pop">{value[i]}</span>}</span>)}
+        {Array.from({ length: 6 }, (_, i) => <span key={i} className={cx("grid h-14 place-items-center rounded-[14px] text-[24px] font-semibold", bad ? "border-2 border-danger" : i === Math.min(5, value.length) ? "border-2 border-ink" : "border border-ring")}>{value[i] && <span className="pop">{value[i]}</span>}</span>)}
       </div>
     </div>
   );

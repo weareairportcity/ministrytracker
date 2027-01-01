@@ -29,7 +29,7 @@ export function People({ incomplete, find: first = "" }: { incomplete: boolean; 
   return (
     <Page title={own?.name ?? "People"} bar="People" lead={t ? `${n(t.members)}${t.incomplete ? `, ${t.incomplete} with missing details` : ""}` : own?.level ?? "Everyone in the church"} action={add && <a className="btn btn-main max-md:!hidden" href="#/member/new"><Plus size={18} strokeWidth={1.75} aria-hidden />Add member</a>}>
       {led.length > 1 && <Select label="Show" value={unit} onChange={setUnit}>{led.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</Select>}
-      {office && t && !first && <Kpis four><Kpi icon={UsersRound} hue="blue" label="Members" value={t.members} note={`In ${t.cells} ${t.cells === 1 ? "cell" : "cells"}`} /><Kpi icon={UserPlus} hue="teal" label="New" value={t.fresh} note="Last 7 days" /><Kpi icon={UserCheck} hue="violet" label="Visitors" value={t.visitors} note="Last 7 days" /><Kpi icon={UserRoundPen} hue="orange" label="To finish" value={t.incomplete} note="Missing details" /></Kpis>}
+      {office && t && !first && <Kpis four><Kpi icon={UsersRound} hue="main" label="Members" value={t.members} note={`In ${t.cells} ${t.cells === 1 ? "cell" : "cells"}`} /><Kpi icon={UserPlus} hue="teal" label="New" value={t.fresh} note="Last 7 days" /><Kpi icon={UserCheck} hue="violet" label="Visitors" value={t.visitors} note="Last 7 days" /><Kpi icon={UserRoundPen} hue="orange" label="To finish" value={t.incomplete} note="Missing details" /></Kpis>}
       <div className="card">
         <div className="flex flex-col gap-3 border-b border-line p-3 lg:flex-row lg:items-center lg:justify-between">
           <div className="lg:order-2 lg:w-72"><Find label="Find a person" value={q} onChange={setQ} /></div>

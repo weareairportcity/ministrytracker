@@ -12,7 +12,7 @@ export type Login = { username: string; password: string; phone?: string | null 
 export function LoginSheet({ login, texted, name, onClose }: { login: Login; texted?: boolean; name: string; onClose: () => void }) {
   const text = `Docket login for ${name}\n${location.origin}\nUsername: ${login.username}\nPassword: ${login.password}`;
   return (
-    <Sheet title={`Login for ${name}`} icon={KeyRound} hue="blue" onClose={onClose}>
+    <Sheet title={`Login for ${name}`} icon={KeyRound} hue="main" onClose={onClose}>
       <div className="flex flex-col gap-5">
         <p>{texted ? "We sent this by SMS." : "Give this to them now."} You see the password only once.</p>
         <dl className="rounded-2xl bg-soft p-[18px]"><dt className="text-mute">Username</dt><dd className="mb-4 text-[22px] font-semibold break-all">{login.username}</dd><dt className="text-mute">Password</dt><dd className="text-[22px] font-semibold tracking-[0.04em] break-all">{login.password}</dd></dl>
@@ -24,7 +24,7 @@ export function LoginSheet({ login, texted, name, onClose }: { login: Login; tex
 }
 
 const COLS = "lg:grid lg:grid-cols-[minmax(0,1.6fr)_110px_160px_minmax(0,1.2fr)_80px]";
-const HUES: Hue[] = ["red", "blue", "violet", "orange", "teal", "green"];
+const HUES: Hue[] = ["wine", "main", "violet", "orange", "teal", "green"];
 export function UnitPage({ id }: { id?: string }) {
   const { bundle } = useStore();
   const r = useApi<UnitsRes>("units");
@@ -112,7 +112,7 @@ function AddUnit({ parent, levels, onClose, onDone }: { parent: { id: string; na
   const a = useAction();
   const kind = levels.find((l) => l.id === levelId)!.name;
   return (
-    <Sheet title={`Add under ${parent.name}`} icon={Network} hue="blue" onClose={onClose}>
+    <Sheet title={`Add under ${parent.name}`} icon={Network} hue="main" onClose={onClose}>
       <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); void a.run(async () => {
         if (Boolean(leader.trim()) !== Boolean(phone.trim())) throw new Error("Enter the leader's name and number, or leave both empty.");
         await onDone(await api("POST", "units", { parentId: parent.id, levelId, name, leader: leader.trim() ? { name: leader, phone } : null, text: text && Boolean(leader.trim()) }), name);
@@ -134,7 +134,7 @@ function EditUnit({ unit, units, levels, onClose, onDone }: { unit: UnitsRes["un
   const [sure, setSure] = useState(false);
   const a = useAction();
   return (
-    <Sheet title={unit.name} icon={PencilLine} hue="blue" onClose={onClose}>
+    <Sheet title={unit.name} icon={PencilLine} hue="main" onClose={onClose}>
       <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); void a.run(async () => { await api("PATCH", `units/${unit.id}`, { name, parentId }); await onDone("Saved"); }); }}>
         <Text label="Name" value={name} onChange={setName} required />
         <Select label="Belongs to" hint="Past attendance stays where it was." value={parentId} onChange={setParent}>{units.filter((u) => rank.get(u.levelId)! < rank.get(unit.levelId)!).map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</Select>
