@@ -89,19 +89,23 @@ A leader's first sign-in goes: welcome, **new password (required)**, list or swi
 
 Roles are editable sets of permissions. These are the starting ones:
 
-| Permission | Admin | Pastor | Staff | External | Unit leader |
-|---|---|---|---|---|---|
-| View everything | Yes | Yes | Yes | Yes | Own unit and below |
-| Manage units, leaders and members | Yes | Yes | Yes | No | Own unit and below |
-| Publish weeks and services | Yes | Yes | Yes | No | No |
-| Enter online totals | Yes | Yes | Yes | No | No |
-| Review "no meeting" and late-sync cases | Yes | Yes | Yes | No | No |
-| Reopen a closed report for a unit | Yes | Yes | Yes | No | No |
-| Edit fee rates, deadlines and roles | Yes | Yes | Yes | No | No |
-| Confirm offering received | Named recipient | Named recipient | Named recipient | No | No |
-| **Waive a fee** | No | **Yes** | No | No | No |
+| Permission | Admin | Pastor | Staff | External | Support | Unit leader |
+|---|---|---|---|---|---|---|
+| View everything | Yes | Yes | Yes | Yes | Yes | Own unit and below |
+| See offerings and fees | Yes | Yes | Yes | Yes | No | Own unit and below |
+| See the support pages (users and logs) | No | No | No | No | Yes | No |
+| Manage units, leaders and members | Yes | Yes | Yes | No | No | Own unit and below |
+| Publish weeks and services | Yes | Yes | Yes | No | No | No |
+| Enter online totals | Yes | Yes | Yes | No | No | No |
+| Review "no meeting" and late-sync cases | Yes | Yes | Yes | No | No | No |
+| Reopen a closed report for a unit | Yes | Yes | Yes | No | No | No |
+| Edit fee rates, deadlines and roles | Yes | Yes | Yes | No | No | No |
+| Confirm offering received | Named recipient | Named recipient | Named recipient | No | No | No |
+| **Waive a fee** | No | **Yes** | No | No | No | No |
 
 Because admins and staff can edit roles, one safeguard is fixed: **only someone who already holds the waive permission can grant it**. Otherwise anyone could give it to themselves.
+
+**Support** helps people use the app. It has its own pages: who can sign in and when they last did, who has Docket on their phone, whose alerts are on, and a log of sign-ins, reports, changes and texts. The log never holds a password or a code, and shows only part of a phone number. Support can send a first login again, but cannot reset one that is in use. The server removes amounts from everything it sends to an account without the money permission.
 
 External accounts are read-only. By default they see totals, not members' phone numbers or birthdays **[Assumed]**.
 
@@ -270,6 +274,9 @@ Sunday's 9pm reminder and the exact times of the extra meeting reminders are sug
 
 - Reminders go only to units that have not submitted.
 - **Channels:** in the app, and as a phone alert. SMS through Moolre (mNotify until Moolre approves the sender ID) is only for sign-in codes and login details.
+- The app asks once before the phone does, on Home after the first steps; the choice stays in My profile. On an iPhone, alerts only work once Docket is on the Home Screen.
+- A reminder for something due today offers one more, at the last full hour at least an hour before the deadline (10pm for the usual deadlines). It is not sent if the report has gone in.
+- Each notice rings a phone once, within a minute of being made. Nothing older than an hour is sent after an outage.
 - Reminders say what is due and by when. They do not mention the fee: the aim is keeping to time.
 - The unit above sees who is still missing, so leaders can follow up themselves.
 
@@ -351,7 +358,7 @@ Two decisions protect the store apps: leader screens run on the device rather th
 | Calendar | `weeks`, `service_types`, `services`, `service_units`, `online_totals` |
 | Reporting | `obligations`, `submissions`, `attendance_marks`, `offerings`, `photos`, `reviews` |
 | Fees | `fee_rates` (dated), `ledger_entries`, `payments` |
-| System | `settings`, `notifications`, `push_subscriptions`, `audit_log` |
+| System | `settings`, `notifications`, `push_subscriptions`, `push_later`, `audit_log` |
 
 **`obligations` is the centre of the system.** Publishing a week creates one row for each thing each unit must submit, with its own due time and status. Reminders, dashboards and fees all read from it. A unique key on unit + event + type means the deadline job can run twice without charging twice.
 
@@ -375,9 +382,13 @@ Two decisions protect the store apps: leader screens run on the device rather th
 
 ## 13. Design system
 
-`DESIGN.md` is the source of truth: the "Tide" look approved on 31 December. In short:
+The look approved on 1 January 2027. The tokens are in `src/app/globals.css`. In short:
 
-- Light only for now: white cards on a pale blue-green page, blue for the main action, and pale colours to tell the numbers apart.
+- Light only for now: white cards on a soft grey page, orange (`#ff5406`) for the main action, and pale colours to tell the numbers apart. No gradients anywhere.
+- Yellow means due or late. Dark red means a mistake, an absence or a fee.
+- Docket's logo is on every page. The church's name is written out; its logo is not used.
+- The picture for big moments and empty screens is a small pile of A4 report sheets, dealt one by one.
+- Labels are pale pills with a solid round icon, so the meaning never rests on colour alone.
 - Short, plain English on every screen.
 - Main buttons are 48px or more; every touch target is at least 44px. Input text is 16px, which stops iPhones zooming in.
 - Here is a filled tick; not here is an empty ring. Neither relies on colour alone.
@@ -420,11 +431,11 @@ Launch is **Saturday 2 January 2027**, two days from this draft.
 
 ### Phase 1a: Saturday 2 January
 
-Structure and logins, members, weeks and services, attendance in both modes, offline, cell and fellowship reports, offering confirmation, in-app and SMS reminders, basic dashboards, backups. Because fees run from day one, it also includes fee charging, Pastor waivers, reopening, and reviews of "no meeting" and late-sync reports.
+Structure and logins, members, weeks and services, attendance in both modes, offline, cell and fellowship reports, offering confirmation, in-app and phone reminders, basic dashboards, backups. Because fees run from day one, it also includes fee charging, Pastor waivers, reopening, and reviews of "no meeting" and late-sync reports.
 
 ### Phase 1b: straight after launch
 
-Moolre payments (in 1a if the new account is ready), push notifications, spreadsheet import, consistency. Until Moolre is live, fees show as owed and cannot be paid in the app.
+Moolre payments (in 1a if the new account is ready), spreadsheet import, consistency. Until Moolre is live, fees show as owed and cannot be paid in the app.
 
 ### Later phases
 

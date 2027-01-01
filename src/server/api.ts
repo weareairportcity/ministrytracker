@@ -1,11 +1,13 @@
 import { z } from "zod";
-import { ghanaPhone, PERMISSIONS, type Permission } from "@/shared/rules";
+import { cedis, firstName, ghanaPhone, laterTime, PERMISSIONS, type Permission } from "@/shared/rules";
 import { audit, Oops, query, tx, type Q, type Row } from "./db";
 import * as auth from "./auth";
 import { need, needManage, needView, type Ctx } from "./auth";
 import { checkPayment, paymentsReady, sendPaymentCode, startPayment } from "./moolre";
 import { readPhoto, savePhoto } from "./photos";
-import { INCOMPLETE, addPerson, askToReopen, cancelService, decide, notify, OB, reopen, submit, syncObligations, waive } from "./reports";
+import { INCOMPLETE, addPerson, askToReopen, cancelService, decide, notify, OB, place, reopen, submit, syncObligations, waive } from "./reports";
+import { goodEndpoint, pushKey } from "./push";
+import { everyone, logs } from "./support";
 import { createWeek, saveService, weekWarnings } from "./weeks";
 
 type In = { q: Q; ctx: Ctx; p: Record<string, string>; body: Row; search: URLSearchParams; req: Request };
@@ -29,12 +31,12 @@ add("GET", "health", null, async () => { await query("SELECT 1"); return { ok: t
 add("POST", "auth/start", z.object({ username: text(60), password: z.string().min(1).max(200) }), ({ body, req }) => auth.startLogin(body.username, body.password, ipOf(req)), { open: true, noTx: true });
 add("POST", "auth/send", z.object({ challenge: id, personId: id }), ({ body }) => auth.sendCode(body.challenge, body.personId), { open: true, noTx: true });
 add("POST", "auth/password", z.object({ password: z.string().max(200) }), async ({ ctx, body }) => { await auth.changePassword(ctx, body.password); return {}; }, { noTx: true });
-add("POST", "auth/logout", null, async ({ q, ctx }) => { await q("DELETE FROM sessions WHERE token_hash = $1", [ctx.tokenHash]); return {}; });
+add("POST", "auth/logout", null, async ({ q, ctx }) => { await audit(q, ctx.actor, "auth.out", ctx.kind, ctx.id); await q("DELETE FROM sessions WHERE token_hash = $1", [ctx.tokenHash]); return {}; });
 
 // Everything a signed-in phone keeps for offline use -------------------------
-add("GET", "bundle", null, async ({ q, ctx }) => {
+add("GET", "bundle", null, async ({ q, ctx, search, req }) => {
   // Using the app keeps you signed in: 90 days from the last time, not from the first. The cookie is renewed beside it.
-  await q("UPDATE sessions SET expires_at = now() + interval '90 days' WHERE token_hash = $1 AND expires_at < now() + interval '89 days'", [ctx.tokenHash]);
+  await q("UPDATE sessions SET expires_at = GREATEST(expires_at, now() + interval '90 days'), seen_at = now(), device = COALESCE($2, device), installed = installed OR $3 WHERE token_hash = $1", [ctx.tokenHash, auth.deviceOf(req.headers.get("user-agent")), search.get("installed") === "1"]);
   const units = [];
   for (const u of ctx.units) {
     const [info] = await q(
@@ -61,12 +63,22 @@ add("GET", "bundle", null, async ({ q, ctx }) => {
   const mine = ctx.kind === "user" ? ["user_id = $1", ctx.id] : ["unit_id = ANY($1::uuid[])", ctx.units.map((u) => u.id)];
   return {
     now: new Date(), me: { kind: ctx.kind, id: ctx.id, code: ctx.code, name: ctx.name, role: ctx.roleName, perms: [...ctx.perms], mustChange: ctx.mustChange },
-    units, paymentsReady: paymentsReady(),
+    units, paymentsReady: paymentsReady(), pushKey: pushKey(),
     counts: ctx.kind === "leader" ? null : (await q(
       `SELECT (SELECT count(*)::int FROM people WHERE archived_at IS NULL) people, (SELECT count(*)::int FROM units WHERE archived_at IS NULL) units,
         (SELECT count(*)::int FROM obligations WHERE status LIKE 'review_%') reviews, (SELECT count(*)::int FROM obligations WHERE recipient_id = $1 AND offering_status = 'pending') offerings`, [ctx.id]))[0],
     recipients: await q("SELECT u.id, u.name FROM users u JOIN roles r ON r.id = u.role_id WHERE u.active AND 'offering.receive' = ANY(r.permissions) ORDER BY u.name"),
-    notifications: await q(`SELECT id, title, body, link, created_at, read_at FROM notifications WHERE ${mine[0]} ORDER BY id DESC LIMIT 30`, [mine[1]]),
+    // `todo`: whether it still waits for somebody, so it can leave the top of the list by itself.
+    notifications: await q(`SELECT id, title, body, link, created_at, read_at, split_part(dedupe_key, ':', 1) kind, split_part(dedupe_key, ':', 2) about,
+      CASE split_part(dedupe_key, ':', 1)
+        WHEN 'rem' THEN EXISTS (SELECT 1 FROM obligations o WHERE o.id::text = split_part(dedupe_key, ':', 2) AND o.status = 'expected' AND o.due_at > now())
+        WHEN 'reopen' THEN EXISTS (SELECT 1 FROM obligations o WHERE o.id::text = split_part(dedupe_key, ':', 2) AND o.status = 'missed' AND o.reopened_until > now())
+        WHEN 'details' THEN EXISTS (SELECT 1 FROM people p WHERE ${INCOMPLETE} AND p.unit_id::text = split_part(dedupe_key, ':', 2))
+        WHEN 'offering' THEN EXISTS (SELECT 1 FROM obligations o WHERE o.id::text = split_part(dedupe_key, ':', 2) AND o.offering_status = 'pending' AND o.recipient_id = user_id)
+        WHEN 'ask' THEN EXISTS (SELECT 1 FROM obligations o WHERE o.id::text = split_part(dedupe_key, ':', 2) AND o.status = 'missed' AND COALESCE(o.reopened_until < now(), true))
+        WHEN 'publish' THEN EXISTS (SELECT 1 FROM weeks w WHERE w.id::text = split_part(dedupe_key, ':', 2) AND w.published_at IS NULL)
+        ELSE false END todo
+      FROM notifications WHERE ${mine[0]} ORDER BY id DESC LIMIT 30`, [mine[1]]),
   };
 });
 const slim = (o: Row): Row => ({
@@ -78,6 +90,22 @@ const slim = (o: Row): Row => ({
 add("POST", "notifications/read", null, async ({ q, ctx }) => {
   await q("UPDATE notifications SET read_at = now() WHERE read_at IS NULL AND (user_id = $1 OR unit_id = ANY($2::uuid[]))", [ctx.kind === "user" ? ctx.id : null, ctx.units.map((u) => u.id)]);
   return {};
+});
+
+/** This phone wants alerts. Kept with the session, so signing out ends them. */
+add("POST", "alerts", z.object({ endpoint: z.url().max(1000).refine(goodEndpoint, "This phone can't get alerts."), keys: z.object({ p256dh: z.string().min(20).max(200), auth: z.string().min(8).max(100) }) }), async ({ q, ctx, body }) => {
+  await q("DELETE FROM push_subscriptions WHERE session_hash = $1 AND endpoint <> $2", [ctx.tokenHash, body.endpoint]); // one place to ring per signed-in phone
+  await q("INSERT INTO push_subscriptions (endpoint, session_hash, p256dh, auth) VALUES ($1,$2,$3,$4) ON CONFLICT (endpoint) DO UPDATE SET session_hash = $2, p256dh = $3, auth = $4", [body.endpoint, ctx.tokenHash, body.keys.p256dh, body.keys.auth]);
+  return {};
+});
+add("DELETE", "alerts", null, async ({ q, ctx }) => { await q("DELETE FROM push_subscriptions WHERE session_hash = $1", [ctx.tokenHash]); return {}; });
+/** "Remind me at 10pm", from the alert itself. */
+add("POST", "notifications/later", z.object({ id: z.int() }), async ({ q, ctx, body }) => {
+  const [o] = await q(`SELECT o.due_at FROM notifications n JOIN obligations o ON o.id::text = split_part(n.dedupe_key, ':', 2) WHERE n.id = $1 AND n.dedupe_key LIKE 'rem:%' AND n.unit_id = ANY($2::uuid[])`, [body.id, ctx.units.map((u) => u.id)]);
+  const later = o && laterTime(o.due_at);
+  if (!later) throw new Oops(409, "It is too late for another reminder.");
+  await q("INSERT INTO push_later (notification_id, session_hash, at) VALUES ($1,$2,$3) ON CONFLICT (notification_id, session_hash) DO UPDATE SET at = $3", [body.id, ctx.tokenHash, later.at]);
+  return { at: later.at };
 });
 
 // Reports --------------------------------------------------------------------
@@ -201,8 +229,8 @@ async function textLogin(l: { username: string; password: string; phone: string 
   if (!l.phone) return false;
   // Leaders choose this number, so it can't be used to pester somebody.
   if (!(await auth.limit(`logintext:${l.phone}`, 5, 60).catch(() => null))) return false;
-  const { sendSms } = await import("./sms");
-  return sendSms(l.phone, `Your ${l.unit} login for Docket\nUsername: ${l.username}\nPassword: ${l.password}\n${process.env.APP_URL ?? ""}`).then(() => true, (e) => { console.error("login text", e.message); return false; });
+  const { text } = await import("./sms");
+  return text(l.phone, "login", `Your ${l.unit} login for Docket\nUsername: ${l.username}\nPassword: ${l.password}\n${process.env.APP_URL ?? ""}`).then(() => true, (e) => { console.error("login text", e.message); return false; });
 }
 async function setLeader(q: Q, ctx: Ctx, unitId: string, l: { name: string; phone: string }) {
   const [old] = await q("UPDATE leadership_terms SET ended_at=now() WHERE unit_id=$1 AND role='leader' AND ended_at IS NULL RETURNING id, name, phone", [unitId]);
@@ -392,25 +420,27 @@ add("POST", "services/:id/online", z.object({ total: z.int().min(0).max(1_000_00
 
 // Offerings ------------------------------------------------------------------
 add("GET", "offerings", null, async ({ q, ctx }) => {
-  need(ctx, "view.all");
+  need(ctx, "view.money");
   return (await q(`${OB} WHERE o.offering_status IS NOT NULL ORDER BY (o.offering_status='confirmed'), o.received_at DESC LIMIT 300`)).map(slim);
 });
 add("POST", "offerings/:id", z.object({ confirm: z.boolean(), note: z.string().max(300) }), async ({ q, ctx, p, body }) => {
   if (!body.confirm && !body.note.trim()) throw new Oops(400, "Say what is wrong, such as the amount you received.");
   const [o] = await q("UPDATE obligations SET offering_status=$3, offering_note=$4 WHERE id=$1 AND recipient_id=$2 AND offering_status IN ('pending','disputed') RETURNING unit_id, version, offering_pesewas", [p.id, ctx.kind === "user" ? ctx.id : null, body.confirm ? "confirmed" : "disputed", body.note.trim() || null]);
   if (!o) throw new Oops(403, "Only the person named as receiving it can confirm it.");
-  await notify(q, { unitId: o.unit_id, key: `off:${p.id}:${o.version}:${body.confirm}:${Date.now()}`, title: body.confirm ? "Offering confirmed" : "Offering disputed", body: body.confirm ? `${ctx.name} confirmed receiving it.` : `${ctx.name}: ${body.note.trim()}` });
+  await notify(q, { unitId: o.unit_id, key: `off:${p.id}:${o.version}:${body.confirm}:${Date.now()}`, link: `report/${p.id}/view`, title: body.confirm ? `${firstName(ctx.name)} got your offering` : `${firstName(ctx.name)} asked about your offering`, body: body.confirm ? `${cedis(o.offering_pesewas)}. ${await place(q, p.id)}.` : body.note.trim() });
   await audit(q, ctx.actor, body.confirm ? "offering.confirm" : "offering.dispute", "obligation", p.id, { amount: o.offering_pesewas, note: body.note });
   return {};
 });
 
 // Fees -----------------------------------------------------------------------
 add("GET", "fees", null, async ({ q, ctx }) => {
+  if (ctx.kind === "user") need(ctx, "view.money");
   const roots = ctx.perms.has("view.all") ? [await rootId(q)] : ctx.units.map((u) => u.id);
   return q(`SELECT u.id, u.name, l.name level, sum(e.pesewas)::int balance, count(*) FILTER (WHERE e.kind='charge')::int fees, (SELECT name FROM leadership_terms t WHERE t.unit_id=u.id AND role='leader' AND ended_at IS NULL) leader
     FROM ledger_entries e JOIN units u ON u.id=e.unit_id JOIN levels l ON l.id=u.level_id WHERE u.id IN (SELECT unit_tree(r) FROM unnest($1::uuid[]) r) GROUP BY u.id, l.name ORDER BY balance DESC, u.name`, [roots]);
 });
 add("GET", "fees/:id", null, async ({ q, ctx, p }) => {
+  if (ctx.kind === "user") need(ctx, "view.money");
   await needView(q, ctx, p.id);
   return {
     unit: (await q("SELECT u.id, u.name, l.name level FROM units u JOIN levels l ON l.id=u.level_id WHERE u.id=$1", [p.id]))[0],
@@ -538,7 +568,34 @@ add("PATCH", "accounts/roles/:id", roleIn, async ({ q, ctx, p, body }) => {
   await audit(q, ctx.actor, "role.change", "role", p.id, body);
   return {};
 });
-add("GET", "history", null, async ({ q, ctx }) => { need(ctx, "accounts.manage"); return q("SELECT id, at, actor, action, entity, detail FROM audit_log ORDER BY id DESC LIMIT 200"); });
+add("GET", "history", null, async ({ q, ctx }) => { need(ctx, "accounts.manage"); return q("SELECT id, at, actor, action, entity, detail FROM audit_log WHERE action NOT LIKE 'auth.%' AND action NOT LIKE 'text.%' ORDER BY id DESC LIMIT 200"); });
+
+// Support --------------------------------------------------------------------
+add("GET", "support", null, async ({ q, ctx }) => {
+  need(ctx, "support.view");
+  return { users: await everyone(q), failedTexts: (await q("SELECT count(*)::int n FROM audit_log WHERE action = 'text.failed' AND at > now() - interval '7 days'"))[0].n };
+});
+add("GET", "support/logs", null, async ({ q, ctx, search }) => { need(ctx, "support.view"); return logs(q, search.get("kind") || "all", (search.get("q") ?? "").trim().slice(0, 80), Number(search.get("before")) || null); });
+/** Texts a new first password to somebody who has never used theirs. Support never sees it, and can't reset a login that works. */
+add("POST", "support/login", z.object({ kind: z.enum(["user", "leader"]), id }), async ({ ctx, body }) => {
+  need(ctx, "support.view");
+  const login = await tx(async (q) => {
+    const used = new Oops(409, "This login is already in use. Ask an admin to reset it.");
+    if (body.kind === "user") {
+      const password = auth.tempPassword();
+      const [u] = await q("UPDATE users SET password_hash = $2 WHERE id = $1 AND active AND must_change RETURNING phone", [body.id, await auth.hashPassword(password)]);
+      if (!u) throw used;
+      await audit(q, ctx.actor, "login.reset", "user", body.id);
+      return { username: u.phone as string, password, phone: u.phone as string, unit: "church office" };
+    }
+    const [t] = await q("SELECT t.unit_id FROM leadership_terms t LEFT JOIN unit_accounts a ON a.unit_id = t.unit_id WHERE t.id = $1 AND t.ended_at IS NULL AND COALESCE(a.must_change, true)", [body.id]);
+    if (!t) throw used;
+    await audit(q, ctx.actor, "login.reset", "unit", t.unit_id);
+    return issueLogin(q, t.unit_id, true);
+  });
+  if (!(await textLogin(login))) throw new Oops(502, "The text couldn't be sent. Check the number, then try again.");
+  return {};
+}, { noTx: true });
 
 /** The body as JSON, or null if it isn't any. Stops reading past 2 MB; a full fellowship's report is a fraction of that. */
 export async function readJson(req: Request): Promise<unknown> {
@@ -558,6 +615,7 @@ export function sameSite(req: Request) {
   if (host !== (req.headers.get("x-forwarded-host") ?? req.headers.get("host"))) throw new Oops(403, "Not allowed from another site.");
 }
 
+const MONEY = new Set(["offering", "offeringStatus", "offeringNote", "recipientId", "recipient", "owed", "balance"]);
 export async function handle(req: Request, path: string[], token: string | undefined): Promise<Response> {
   try {
     const p: Record<string, string> = {};
@@ -577,7 +635,10 @@ export async function handle(req: Request, path: string[], token: string | undef
     }
     const input = { ctx: ctx!, p, body, search: new URL(req.url).searchParams, req };
     const out = r.noTx ? await r.run({ ...input, q: query }) : await tx((q) => r.run({ ...input, q }));
-    return out instanceof Response ? out : Response.json(out, { headers: { "Cache-Control": "no-store" } });
+    if (out instanceof Response) return out;
+    // Whoever may not see money is never sent any, whichever screen asked.
+    const plain = ctx?.kind === "user" && !ctx.perms.has("view.money") ? JSON.parse(JSON.stringify(out ?? null, (k, v) => (MONEY.has(k) ? null : v))) : out;
+    return Response.json(plain, { headers: { "Cache-Control": "no-store" } });
   } catch (e) {
     if (e instanceof Oops) return Response.json({ error: e.message, ...e.extra }, { status: e.status });
     if ((e as Row).code === "23505") return Response.json({ error: "That already exists." }, { status: 409 });

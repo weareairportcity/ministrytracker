@@ -1,4 +1,4 @@
-import { cedis, day, opensAt, when } from "@/shared/rules";
+import { cedis, day, firstName, opensAt, when } from "@/shared/rules";
 import { audit, Oops, type Q, type Row } from "./db";
 import type { Ctx } from "./auth";
 
@@ -50,6 +50,9 @@ export async function syncObligations(q: Q) {
       AND NOT EXISTS (SELECT 1 FROM wanted w WHERE w.unit_id = o.unit_id AND (w.service_id = o.service_id OR w.meeting_id = o.meeting_id))`);
 }
 
+/** "Empowered Cell 2, cell meeting" */
+export async function place(q: Q, obligationId: string) { const [o] = await q(`${OB} WHERE o.id = $1`, [obligationId]); return `${o.unit_name}, ${o.title}`; }
+
 /** Charges the unit once for a missed submission, at the rate in force when it was due. */
 async function charge(q: Q, id: string, actor: string) {
   const [o] = await q(`${OB} WHERE o.id = $1`, [id]);
@@ -64,7 +67,7 @@ async function charge(q: Q, id: string, actor: string) {
     `INSERT INTO ledger_entries (unit_id, obligation_id, kind, pesewas, leader_name, reason, actor) VALUES ($1,$2,'charge',$3,$4,$5,$6)
      ON CONFLICT (obligation_id) WHERE kind = 'charge' DO NOTHING RETURNING id`,
     [o.unit_id, id, rate.pesewas, o.leader_name, `${o.title} not submitted, ${day(o.happens_at)}`, actor]);
-  if (row) await notify(q, { unitId: o.unit_id, key: `fee:${id}`, link: `report/${id}`, title: `Fee added: ${cedis(rate.pesewas)}`, body: `${o.title} was not submitted by ${when(o.due_at)}.` });
+  if (row) await notify(q, { unitId: o.unit_id, key: `fee:${id}`, link: `report/${id}`, title: `${cedis(rate.pesewas)} fee added`, body: `${o.title} was not sent by ${when(o.due_at)}.` });
   return Boolean(row);
 }
 
@@ -173,7 +176,7 @@ export async function submit(q: Q, ctx: Ctx, id: string, s: Submission) {
       cash ? (same ? o.offering_status : "pending") : null, same, !none && meeting, Boolean(!inTime && reopened)]);
   await q("INSERT INTO receipts VALUES ($1,$2,$3)", [s.submissionId, id, o.version + 1]);
   await audit(q, ctx.actor, "report.submit", "obligation", id, { status, version: o.version + 1, marks: s.marks.length, visitors: s.visitors.length, offering: s.offeringPesewas });
-  if (cash && !same) await notify(q, { userId: s.recipientId!, key: `offering:${id}:${o.version + 1}`, title: `Confirm ${cedis(s.offeringPesewas!)}`, body: `${ctx.name} says they gave you this offering.` });
+  if (cash && !same) await notify(q, { userId: s.recipientId!, key: `offering:${id}:${o.version + 1}`, link: "offerings", title: `Did ${firstName(ctx.name)} give you ${cedis(s.offeringPesewas!)}?`, body: await place(q, id) });
   return { status, version: o.version + 1, late: Boolean(o.late || (!inTime && reopened)), photoNeeded: !none && meeting && !o.photo_key };
 }
 
@@ -224,7 +227,7 @@ export async function reopen(q: Q, ctx: Ctx, ids: string[], until: Date) {
   if (!rows.length) throw new Oops(409, "None of these can be reopened. Only missed reports can.");
   for (const r of rows) {
     const [o] = await q(`${OB} WHERE o.id = $1`, [r.id]);
-    await notify(q, { unitId: o.unit_id, key: `reopen:${r.id}:${until.toISOString()}`, link: `report/${r.id}`, title: `${o.title} is open again`, body: `${o.unit_name}: send it before ${when(until)}. It will be marked late and the fee stays.` });
+    await notify(q, { unitId: o.unit_id, key: `reopen:${r.id}:${until.toISOString()}`, link: `report/${r.id}`, title: `${o.title} is open again`, body: `${o.unit_name}: send it before ${when(until)}.` });
   }
   await audit(q, ctx.actor, "report.reopen", "obligation", null, { ids: rows.map((r) => r.id), until });
   return rows.length;
@@ -254,6 +257,6 @@ export async function waive(q: Q, ctx: Ctx, obligationId: string, reason: string
   const [w] = await q(`INSERT INTO ledger_entries (unit_id, obligation_id, kind, pesewas, leader_name, reason, actor) VALUES ($1,$2,'waiver',$3,$4,$5,$6)
     ON CONFLICT (obligation_id) WHERE kind IN ('waiver','reversal') DO NOTHING RETURNING id`, [c.unit_id, obligationId, -amount, c.leader_name, reason.trim(), ctx.actor]);
   if (!w) throw new Oops(409, "This fee was already waived.");
-  await notify(q, { unitId: c.unit_id, key: `waive:${obligationId}`, title: `Fee waived: ${cedis(amount)}`, body: reason.trim() });
+  await notify(q, { unitId: c.unit_id, key: `waive:${obligationId}`, link: `fees/${c.unit_id}`, title: "Your fee was waived", body: `${cedis(amount)}, by ${ctx.name}. ${reason.trim()}` });
   await audit(q, ctx.actor, "fee.waive", "obligation", obligationId, { amount, reason });
 }

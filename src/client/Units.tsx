@@ -12,7 +12,7 @@ export type Login = { username: string; password: string; phone?: string | null 
 export function LoginSheet({ login, texted, name, onClose }: { login: Login; texted?: boolean; name: string; onClose: () => void }) {
   const text = `Docket login for ${name}\n${location.origin}\nUsername: ${login.username}\nPassword: ${login.password}`;
   return (
-    <Sheet title={`Login for ${name}`} icon={KeyRound} hue="blue" onClose={onClose}>
+    <Sheet title={`Login for ${name}`} icon={KeyRound} hue="main" onClose={onClose}>
       <div className="flex flex-col gap-5">
         <p>{texted ? "We sent this by SMS." : "Give this to them now."} You see the password only once.</p>
         <dl className="rounded-2xl bg-soft p-[18px]"><dt className="text-mute">Username</dt><dd className="mb-4 text-[22px] font-semibold break-all">{login.username}</dd><dt className="text-mute">Password</dt><dd className="text-[22px] font-semibold tracking-[0.04em] break-all">{login.password}</dd></dl>
@@ -24,7 +24,7 @@ export function LoginSheet({ login, texted, name, onClose }: { login: Login; tex
 }
 
 const COLS = "lg:grid lg:grid-cols-[minmax(0,1.6fr)_110px_160px_minmax(0,1.2fr)_80px]";
-const HUES: Hue[] = ["red", "blue", "violet", "orange", "teal", "green"];
+const HUES: Hue[] = ["wine", "main", "violet", "yellow", "teal", "green"];
 export function UnitPage({ id }: { id?: string }) {
   const { bundle } = useStore();
   const r = useApi<UnitsRes>("units");
@@ -40,7 +40,7 @@ export function UnitPage({ id }: { id?: string }) {
   const above = (u: { parentId: string | null }): boolean => { const p = units.find((x) => x.id === u.parentId); return Boolean(p && (led.has(p.id) || above(p))); };
   if (!id && leader && bundle!.units.length > 1) return <Page title="Units"><List>{bundle!.units.map((u) => <Row key={u.id} href={`unit/${u.id}`} icon={Network} hue="teal" title={u.name} sub={<Code>{u.code}</Code>} />)}</List></Page>;
   const unit = units.find((u) => u.id === (id ?? (leader ? bundle!.units[0]?.id : units.find((x) => !x.parentId)?.id)));
-  if (!unit) return <Page title="Units" back="units"><Empty art icon={Network} hue="orange" title="Unit not found"><p>It may have moved.</p></Empty></Page>;
+  if (!unit) return <Page title="Units" back="units"><Empty art icon={Network} hue="yellow" title="Unit not found"><p>It may have moved.</p></Empty></Page>;
   const kids = units.filter((u) => u.parentId === unit.id);
   const lower = levels.filter((l) => l.rank > level.get(unit.levelId)!.rank);
   const full = can("structure.manage") || above(unit), own = full || led.has(unit.id);
@@ -58,9 +58,9 @@ export function UnitPage({ id }: { id?: string }) {
       {(unit.parentId || unit.leaders.length > 0) && (
         <Section title="Leaders" hint={unit.username && full ? <>Username: <span className="font-medium text-ink">{unit.username}</span></> : undefined}>
           <List>
-            {!head && <Row icon={UserRoundX} hue="orange" title="No leader yet" sub="Nobody can sign in for this unit." />}
+            {!head && <Row icon={UserRoundX} hue="yellow" title="No leader yet" sub="Nobody can sign in for this unit." />}
             {unit.leaders.map((l) => <Row key={l.id} lead={<Avatar name={l.name} />} title={l.name} sub={<span className="tabular-nums">{line(l.code, l.phone)}</span>}
-              end={l.role === "assistant" && own ? <button className="btn btn-danger !min-h-11" disabled={a.busy} aria-label={`Remove ${l.name}`} onClick={() => a.run(async () => { await api("DELETE", `units/${unit.id}/assistants/${l.id}`); await after(`${l.name} removed`); })}>Remove</button> : <Badge tone={l.role === "leader" ? "info" : "soft"}>{l.role === "leader" ? "Leader" : "Assistant"}</Badge>} />)}
+              end={l.role === "assistant" && own ? <button className="btn btn-danger !min-h-11" disabled={a.busy} aria-label={`Remove ${l.name}`} onClick={() => a.run(async () => { await api("DELETE", `units/${unit.id}/assistants/${l.id}`); await after(`${l.name} removed`); })}>Remove</button> : <Badge tone={l.role === "leader" ? "info" : "soft"} sign="star">{l.role === "leader" ? "Leader" : "Assistant"}</Badge>} />)}
             {own && <div className="flex flex-wrap gap-2 px-[18px] py-3.5">
               {full && <button className="btn btn-line" onClick={() => setOpen("leader")}><UserRoundCog size={18} strokeWidth={1.75} aria-hidden />{head ? "Change leader" : "Add leader"}</button>}
               {head && <button className="btn btn-line" onClick={() => setOpen("assistant")}><UserPlus size={18} strokeWidth={1.75} aria-hidden />Add assistant</button>}
@@ -77,7 +77,7 @@ export function UnitPage({ id }: { id?: string }) {
             <a key={u.id} href={`#/unit/${u.id}`} className={`row !min-h-[60px] ${COLS}`}>
               <span className="flex min-w-0 flex-1 items-center gap-2.5" style={{ paddingLeft: Math.min(depth, 4) * 18 }}><i aria-hidden className="size-2.5 shrink-0 rounded-[3px]" style={{ background: `var(--color-${HUES[levels.indexOf(kind) % HUES.length]})` }} /><span className="min-w-0"><span className="block leading-[1.4] font-medium break-words">{u.name}</span><span className="sub block lg:hidden">{kind.name}, {l?.name ?? "no leader yet"}</span></span></span>
               <span className="hidden text-[15px] text-mute lg:block">{kind.name}</span><span className="hidden lg:block"><Code>{u.code}</Code></span>
-              <span className="hidden min-w-0 items-center gap-2 text-[15px] lg:flex">{l ? <><Avatar name={l.name} size={28} /><span className="truncate">{l.name}</span></> : <Badge tone="warn">No leader</Badge>}</span><span className="text-right text-[15px] tabular-nums">{total(u.id)}<span className="sr-only"> members</span></span>
+              <span className="hidden min-w-0 items-center gap-2 text-[15px] lg:flex">{l ? <><Avatar name={l.name} size={28} /><span className="truncate">{l.name}</span></> : <Badge tone="warn" sign="bang">No leader</Badge>}</span><span className="text-right text-[15px] tabular-nums">{total(u.id)}<span className="sr-only"> members</span></span>
             </a>); })}
         </div>
           : <Empty art icon={UsersRound} hue="teal" title={`No ${lower[lower.length === 1 ? 0 : 0].name.toLowerCase()} yet`}><p>{own ? "Add the first one, with its leader." : "They show here once added."}</p></Empty>}
@@ -112,7 +112,7 @@ function AddUnit({ parent, levels, onClose, onDone }: { parent: { id: string; na
   const a = useAction();
   const kind = levels.find((l) => l.id === levelId)!.name;
   return (
-    <Sheet title={`Add under ${parent.name}`} icon={Network} hue="blue" onClose={onClose}>
+    <Sheet title={`Add under ${parent.name}`} icon={Network} hue="main" onClose={onClose}>
       <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); void a.run(async () => {
         if (Boolean(leader.trim()) !== Boolean(phone.trim())) throw new Error("Enter the leader's name and number, or leave both empty.");
         await onDone(await api("POST", "units", { parentId: parent.id, levelId, name, leader: leader.trim() ? { name: leader, phone } : null, text: text && Boolean(leader.trim()) }), name);
@@ -134,7 +134,7 @@ function EditUnit({ unit, units, levels, onClose, onDone }: { unit: UnitsRes["un
   const [sure, setSure] = useState(false);
   const a = useAction();
   return (
-    <Sheet title={unit.name} icon={PencilLine} hue="blue" onClose={onClose}>
+    <Sheet title={unit.name} icon={PencilLine} hue="main" onClose={onClose}>
       <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); void a.run(async () => { await api("PATCH", `units/${unit.id}`, { name, parentId }); await onDone("Saved"); }); }}>
         <Text label="Name" value={name} onChange={setName} required />
         <Select label="Belongs to" hint="Past attendance stays where it was." value={parentId} onChange={setParent}>{units.filter((u) => rank.get(u.levelId)! < rank.get(unit.levelId)!).map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</Select>

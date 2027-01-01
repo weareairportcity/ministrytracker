@@ -1,6 +1,6 @@
 import { cookies } from "next/headers";
 import { z } from "zod";
-import { verifyCode } from "@/server/auth";
+import { deviceOf, verifyCode } from "@/server/auth";
 import { handle, readJson, sameSite } from "@/server/api";
 import { Oops } from "@/server/db";
 
@@ -17,7 +17,7 @@ async function run(req: Request, { params }: Params) {
       sameSite(req);
       const b = z.object({ challenge: z.uuid(), code: z.string().max(12) }).safeParse(await readJson(req));
       if (!b.success) return Response.json({ error: "Enter the 6-digit code." }, { status: 400 });
-      jar.set(COOKIE, await verifyCode(b.data.challenge, b.data.code), keep());
+      jar.set(COOKIE, await verifyCode(b.data.challenge, b.data.code, deviceOf(req.headers.get("user-agent"))), keep());
       return Response.json({ ok: true });
     } catch (e) {
       if (e instanceof Oops) return Response.json({ error: e.message }, { status: e.status });

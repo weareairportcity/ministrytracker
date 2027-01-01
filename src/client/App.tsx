@@ -1,14 +1,17 @@
 "use client";
-import { CalendarDays, ChartNoAxesColumn, CircleAlert, CircleCheck, ClipboardCheck, Ellipsis, HandCoins, History, House, LogOut, MapPinOff, Network, Plus, ReceiptText, Search, Settings, UserCog, Users, X, type LucideIcon } from "lucide-react";
+import { CalendarDays, ChartNoAxesColumn, CircleAlert, CircleCheck, ClipboardCheck, Ellipsis, HandCoins, History, House, LifeBuoy, LogOut, MapPinOff, Network, Plus, ReceiptText, ScrollText, Search, Settings, UserCog, Users, UsersRound, X, type LucideIcon } from "lucide-react";
 import { AnimatePresence, domAnimation, LazyMotion, MotionConfig } from "motion/react";
 import * as m from "motion/react-m";
 import { useEffect, useState } from "react";
 import { Accounts, HistoryPage } from "./Accounts";
-import { ChurchLogo, FLIP_MS, Mark, MarkFlip } from "./art";
+import { FLIP_MS, Mark, MarkFlip, Sheets } from "./art";
 import { Avatar } from "./avatars";
 import { FeesPage, UnitFees } from "./Fees";
 import { FirstSteps, firstSteps } from "./First";
-import { Home, Me, Notices } from "./Home";
+import { Home, Me } from "./Home";
+import { AskAlerts, alertsHere, Banner, keepAlerts, shouldAsk } from "./alerts";
+import { Notices } from "./Notices";
+import { Support, SupportLogs, SupportUsers } from "./Support";
 import { EASE_OUT } from "./motion";
 import { EventReports, Offerings, Overview, ReportView, Reviews } from "./Overview";
 import { MemberPage, People } from "./People";
@@ -18,7 +21,7 @@ import { SignedOut, SignIn } from "./SignIn";
 import { can, closeToast, go, signOut, toast, useRoute, useStore, useSync, type Bundle } from "./store";
 import { UnitPage } from "./Units";
 import { ServicePage, WeekPage, Weeks } from "./Weeks";
-import { cx, Empty, List, Page, Row, Tile } from "./ui";
+import { cx, Empty, List, Page, Row, Section, Tile } from "./ui";
 
 type Item = { to: string; label: string; icon: LucideIcon; count?: number };
 function itemsFor(b: Bundle): Item[] {
@@ -34,13 +37,14 @@ function itemsFor(b: Bundle): Item[] {
   return ([
     [{ to: "", label: "Overview", icon: ChartNoAxesColumn }, true], [{ to: "weeks", label: "Weeks", icon: CalendarDays }, true],
     [{ to: "people", label: "People", icon: Users, count: c?.people }, p.has("view.contacts")], [{ to: "units", label: "Units", icon: Network, count: c?.units }, true],
-    [{ to: "offerings", label: "Offerings", icon: HandCoins, count: c?.offerings }, true], [{ to: "fees", label: "Fees", icon: ReceiptText }, true], [{ to: "reviews", label: "Reviews", icon: ClipboardCheck, count: c?.reviews }, true],
+    [{ to: "offerings", label: "Offerings", icon: HandCoins, count: c?.offerings }, p.has("view.money")], [{ to: "fees", label: "Fees", icon: ReceiptText }, p.has("view.money")], [{ to: "reviews", label: "Reviews", icon: ClipboardCheck, count: c?.reviews }, true],
     [{ to: "accounts", label: "Accounts", icon: UserCog }, p.has("accounts.manage")], [{ to: "history", label: "History", icon: History }, p.has("accounts.manage")], [{ to: "settings", label: "Settings", icon: Settings }, true],
   ] as [Item, boolean][]).filter((x) => x[1]).map((x) => x[0]);
 }
+const SUPPORT: Item[] = [{ to: "support", label: "Support", icon: LifeBuoy }, { to: "users", label: "Users", icon: UsersRound }, { to: "logs", label: "Logs", icon: ScrollText }];
 
 export function App() {
-  return <LazyMotion features={domAnimation} strict><MotionConfig reducedMotion="user"><Shell /><Toast /></MotionConfig></LazyMotion>;
+  return <LazyMotion features={domAnimation} strict><MotionConfig reducedMotion="user"><Shell /><Toast /><Banner /></MotionConfig></LazyMotion>;
 }
 
 /** Slides up above the bottom bar and goes back the same way. */
@@ -50,8 +54,8 @@ function Toast() {
     <div aria-live="polite" className="pointer-events-none fixed inset-x-4 bottom-[calc(96px+env(safe-area-inset-bottom))] z-50 grid justify-items-center md:right-6 md:bottom-6 md:left-auto">
       <AnimatePresence>
         {t && <m.div key={t.id} initial={{ opacity: 0, transform: "translateY(24px)" }} animate={{ opacity: 1, transform: "translateY(0px)" }} exit={{ opacity: 0, transform: "translateY(24px)", transition: { duration: 0.18, ease: EASE_OUT } }} transition={{ duration: 0.32, ease: EASE_OUT }}
-          className="pointer-events-auto col-start-1 row-start-1 flex min-h-16 w-full max-w-[420px] items-center gap-3 rounded-2xl border border-line bg-card py-2 pr-2 pl-3.5 shadow-[0_10px_30px_rgb(13_27_42/0.14)] md:w-[360px]">
-          <Tile icon={t.bad ? CircleAlert : CircleCheck} hue={t.bad ? "red" : "green"} />
+          className="pointer-events-auto col-start-1 row-start-1 flex min-h-16 w-full max-w-[420px] items-center gap-3 rounded-2xl border border-line bg-card py-2 pr-2 pl-3.5 shadow-[0_10px_30px_rgb(27_18_18/0.14)] md:w-[360px]">
+          <Tile icon={t.bad ? CircleAlert : CircleCheck} hue={t.bad ? "wine" : "green"} />
           <p className="min-w-0 flex-1 text-[15px] leading-[1.4] font-medium break-words">{t.text}{t.sub && <span className="sub block font-normal">{t.sub}</span>}</p>
           {t.to && <a className="link px-3" href={`#/${t.to[1]}`} onClick={closeToast}>{t.to[0]}</a>}
           {!t.to && <button type="button" className="btn btn-icon" aria-label="Close message" onClick={closeToast}><X size={20} strokeWidth={1.75} aria-hidden /></button>}
@@ -69,12 +73,16 @@ function Shell() {
   useEffect(() => { if (s.phase === "out") document.title = "Sign in · Docket"; }, [s.phase]);
   // Opening the app: let the flip land on the mark once, and play it again for as long as loading takes.
   const [turn, setTurn] = useState(0);
+  // Somebody who said yes before stays reachable, whatever changed on the phone or the server.
+  const key = s.fresh && s.phase === "in" ? s.bundle?.pushKey : null, me = s.bundle?.me.id;
+  useEffect(() => { if (key && me && alertsHere(key) === "on") void keepAlerts(key).catch(() => {}); }, [key, me]);
   const opening = s.phase === "loading" || turn === 0;
   useEffect(() => { if (!opening) return; const t = setTimeout(() => setTurn((n) => n + 1), turn || !matchMedia("(prefers-reduced-motion: reduce)").matches ? FLIP_MS + (turn ? 700 : 0) : 0); return () => clearTimeout(t); }, [opening, turn]);
-  if (opening) return <div className="grid min-h-dvh place-items-center bg-page" role="status"><div className="flex flex-col items-center gap-8"><MarkFlip key={turn} size={84} /><ChurchLogo width={110} /></div><span className="sr-only">Opening…</span></div>;
+  if (opening) return <div className="flex min-h-dvh flex-col items-center overflow-hidden bg-page" role="status"><div className="flex flex-1 flex-col items-center justify-center gap-5"><MarkFlip key={turn} size={84} /><p className="text-[20px] font-semibold tracking-[-0.015em]">Docket</p></div><Sheets at="open" className="max-w-[620px]" /><span className="sr-only">Opening…</span></div>;
   if (s.phase === "out" || !s.bundle) return s.ended ? <SignedOut /> : <SignIn />;
   if (firstSteps(s.bundle)) return <FirstSteps onEnd={() => again((n) => n + 1)} />;
-  const items = itemsFor(s.bundle);
+  if (!route.length && s.fresh && shouldAsk(s.bundle.pushKey)) return <AskAlerts onEnd={() => again((n) => n + 1)} />;
+  const items = itemsFor(s.bundle), support = can("support.view") ? SUPPORT : [];
   const leader = s.bundle.me.kind === "leader";
   const here = route[0] ?? "";
   const section = { report: "", r: "", event: leader ? "overview" : "", view: leader ? "overview" : "", overview: leader ? "overview" : "", unit: "units", service: "weeks", week: "weeks", member: "people" }[here] ?? here;
@@ -83,6 +91,8 @@ function Shell() {
   const found = small.findIndex((i) => i.to === section);
   const tab = found >= 0 ? found : ["notices", "me"].includes(section) ? -1 : tabs.length - 1;
   const side = items.findIndex((i) => i.to === section);
+  const help = support.findIndex((i) => i.to === section);
+  const link = (i: Item) => { const on = section === i.to; return <a key={i.to} href={`#/${i.to}`} aria-current={on ? "page" : undefined} className={cx("relative flex h-11 items-center gap-3 rounded-[10px] px-3 text-[15px] transition-colors duration-200", on ? "font-medium text-strong" : "hover:bg-soft")}><i.icon size={18} strokeWidth={1.75} aria-hidden /><span className="flex-1">{i.label}</span>{Boolean(i.count) && <span className={cx("text-[14px] tabular-nums", !on && "text-mute")}>{i.count}</span>}</a>; };
   const adds = leader ? s.bundle.units.some((u) => u.cells.length) : can("people.manage");
   // A screen with its own button at the bottom doesn't share that place with the bar.
   const bar = !["report", "r", "member", "service"].includes(here);
@@ -96,24 +106,25 @@ function Shell() {
         <nav aria-label="Main" className="min-h-0 flex-1 overflow-y-auto p-2">
           <div className="relative flex flex-col">
             <span aria-hidden className="slide absolute inset-x-0 top-0 h-11 rounded-[10px] bg-tint" style={{ transform: `translateY(${Math.max(0, side) * 100}%)`, opacity: side < 0 ? 0 : 1 }} />
-            {items.map((i) => { const on = section === i.to; return <a key={i.to} href={`#/${i.to}`} aria-current={on ? "page" : undefined} className={cx("relative flex h-11 items-center gap-3 rounded-[10px] px-3 text-[15px] transition-colors duration-200", on ? "font-medium text-strong" : "hover:bg-soft")}><i.icon size={18} strokeWidth={1.75} aria-hidden /><span className="flex-1">{i.label}</span>{Boolean(i.count) && <span className={cx("text-[14px] tabular-nums", !on && "text-mute")}>{i.count}</span>}</a>; })}
+            {items.map(link)}
           </div>
+          {support.length > 0 && <div className="mt-2 border-t border-line pt-3"><p className="px-3 pb-1.5 text-[14px] font-medium text-mute">For support only</p><div className="relative flex flex-col"><span aria-hidden className="slide absolute inset-x-0 top-0 h-11 rounded-[10px] bg-tint" style={{ transform: `translateY(${Math.max(0, help) * 100}%)`, opacity: help < 0 ? 0 : 1 }} />{support.map(link)}</div></div>}
         </nav>
         <a href="#/me" className="flex min-h-[68px] shrink-0 items-center gap-3 border-t border-line px-4 hover:bg-soft" aria-current={section === "me" ? "page" : undefined}><Avatar name={s.bundle.me.name} size={36} /><span className="min-w-0 flex-1 text-[15px] leading-[1.35] font-medium"><span className="block truncate">{s.bundle.me.name}</span><span className="block truncate text-[13px] font-normal text-mute">{leader ? s.bundle.units[0]?.name : s.bundle.me.role}</span></span></a>
       </div>
-      <main id="main" tabIndex={-1} className="flex min-w-0 flex-col bg-card outline-none md:rounded-2xl md:border md:border-line md:[overflow:clip]"><Screen route={route} b={s.bundle} items={items} rest={items.slice(small.length)} /></main>
+      <main id="main" tabIndex={-1} className="flex min-w-0 flex-col bg-card outline-none md:rounded-2xl md:border md:border-line md:[overflow:clip]"><Screen route={route} b={s.bundle} items={items} rest={items.slice(small.length)} support={support} /></main>
       {bar && <div className="pointer-events-none fixed inset-x-4 bottom-[calc(18px+env(safe-area-inset-bottom))] z-40 flex items-center justify-center gap-2.5 md:hidden">
-        <nav aria-label="Main" className="pointer-events-auto relative grid min-w-0 flex-1 rounded-full border border-line bg-card p-[5px] shadow-[0_6px_20px_rgb(13_27_42/0.08)]" style={{ gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))` }}>
+        <nav aria-label="Main" className="pointer-events-auto relative grid min-w-0 flex-1 rounded-full border border-line bg-card p-[5px] shadow-[0_6px_20px_rgb(27_18_18/0.08)]" style={{ gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))` }}>
           <span aria-hidden className="slide absolute inset-y-[5px] left-[5px] rounded-full bg-tint" style={{ width: `calc((100% - 10px) / ${tabs.length})`, transform: `translateX(${Math.max(0, tab) * 100}%)`, opacity: tab < 0 ? 0 : 1 }} />
           {tabs.map((i, n) => { const on = n === tab; return <a key={i.to} href={`#/${i.to}`} aria-current={on ? "page" : undefined} className={cx("press relative flex h-12 min-w-0 items-center justify-center gap-1.5 rounded-full text-[14px]", on ? "font-semibold text-strong" : "text-mute")}><i.icon size={19} strokeWidth={1.75} aria-hidden className="shrink-0" />{i.label}</a>; })}
         </nav>
-        {adds && <a href="#/member/new" aria-label="Add a person" className="press pointer-events-auto grid size-[60px] shrink-0 place-items-center rounded-full bg-primary text-white shadow-[0_6px_20px_rgb(13_27_42/0.14)]"><Plus size={24} strokeWidth={2} aria-hidden /></a>}
+        {adds && <a href="#/member/new" aria-label="Add a person" className="press pointer-events-auto grid size-[60px] shrink-0 place-items-center rounded-full bg-primary text-white shadow-[0_6px_20px_rgb(27_18_18/0.14)]"><Plus size={24} strokeWidth={2} aria-hidden /></a>}
       </div>}
     </div>
   );
 }
 
-function Screen({ route: [a, b, c], b: bundle, items, rest }: { route: string[]; b: Bundle; items: Item[]; rest: Item[] }) {
+function Screen({ route: [a, b, c], b: bundle, items, rest, support }: { route: string[]; b: Bundle; items: Item[]; rest: Item[]; support: Item[] }) {
   const leader = bundle.me.kind === "leader";
   switch (a ?? "") {
     case "": return leader ? <Home /> : <Overview key="root" />;
@@ -137,8 +148,9 @@ function Screen({ route: [a, b, c], b: bundle, items, rest }: { route: string[];
     case "settings": return <SettingsPage />;
     case "accounts": return <Accounts />;
     case "history": return <HistoryPage />;
-    case "more": return <Page title="More" quiet><List>{(rest.length ? rest : items).map((i) => <Row key={i.to} href={i.to} icon={i.icon} title={i.label} />)}</List><SignOut /></Page>;
-    default: return <Page title="Page not found" back=""><Empty art icon={MapPinOff} hue="orange" title="Page not found"><p>Go back to Home.</p><a className="btn btn-main" href="#/">Go to Home</a></Empty></Page>;
+    case "support": case "users": case "logs": if (support.length) return a === "support" ? <Support /> : a === "users" ? <SupportUsers key={b} want={b} /> : <SupportLogs key={b} want={b} />; // falls through
+    case "more": return <Page title="More" quiet><List>{(rest.length ? rest : items).map((i) => <Row key={i.to} href={i.to} icon={i.icon} title={i.label} />)}</List>{support.length > 0 && <Section title="For support only"><List>{support.map((i) => <Row key={i.to} href={i.to} icon={i.icon} hue="violet" title={i.label} />)}</List></Section>}<SignOut /></Page>;
+    default: return <Page title="Page not found" back=""><Empty art icon={MapPinOff} hue="yellow" title="Page not found"><p>Go back to Home.</p><a className="btn btn-main" href="#/">Go to Home</a></Empty></Page>;
   }
 }
 export function SignOut() {
