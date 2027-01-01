@@ -3,6 +3,7 @@
 export const PERMISSIONS = {
   "view.all": "See the whole church",
   "view.contacts": "See phone numbers and personal details",
+  "view.money": "See offerings and fees",
   "structure.manage": "Manage units, leaders and logins",
   "people.manage": "Add and edit members",
   "weeks.manage": "Create and publish weeks and services",
@@ -13,6 +14,7 @@ export const PERMISSIONS = {
   "settings.manage": "Change levels, deadlines and fee rates",
   "accounts.manage": "Manage staff accounts and roles",
   "fees.waive": "Waive fees",
+  "support.view": "See the support pages: users and logs",
 } as const;
 export type Permission = keyof typeof PERMISSIONS;
 
@@ -49,6 +51,17 @@ const fmt = (o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("en-GB", 
 export const day = (d: string | Date) => fmt({ weekday: "short", day: "numeric", month: "short" }).format(new Date(d)).replace(",", "");
 export const clock = (d: string | Date) => fmt({ hour: "numeric", minute: "2-digit", hour12: true }).format(new Date(d)).replace(/\s/g, "").toLowerCase();
 export const when = (d: string | Date) => `${day(d)}, ${clock(d)}`;
+const hourOf = (d: Date) => Number(new Intl.DateTimeFormat("en-GB", { timeZone: TZ, hour: "numeric", hour12: false }).format(d));
+/** What a reminder says: "Sunday service is due tonight", "Send it before 11:59pm". */
+export function dueWords(title: string, unit: string, due: Date, now = new Date()) {
+  const today = day(due) === day(now);
+  return { title: `${title} is due ${today ? (hourOf(due) >= 17 ? "tonight" : "today") : day(due)}`, body: `${unit}: send it before ${clock(due)}.` };
+}
+/** One more reminder, on the hour at least an hour before a deadline later today. Null if that is too soon to be of use. */
+export function laterTime(due: Date, now = new Date()) {
+  const at = new Date(Math.floor((+due - 3_600_000) / 3_600_000) * 3_600_000);
+  return day(due) === day(now) && +at - +now > 1_800_000 ? { at, label: clock(at).replace(":00", "") } : null;
+}
 
 function ordinal(d: Date) {
   const n = d.getUTCDate();
