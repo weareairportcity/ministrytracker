@@ -1,4 +1,4 @@
-# The whole system on one droplet. GitHub builds the app (.github/workflows/build.yml):
+# The whole system on one droplet. GitHub builds the app (.github/workflows/live.yml):
 # docker compose pull && docker compose up -d --no-build
 name: docket
 x-app: &app
