@@ -193,7 +193,7 @@ async function issueLogin(q: Q, unitId: string, sms: boolean) {
   }
   const password = auth.tempPassword();
   await q("INSERT INTO unit_accounts (unit_id, username, password_hash) VALUES ($1,$2,$3) ON CONFLICT (unit_id) DO UPDATE SET password_hash=$3, must_change=true", [unitId, username, await auth.hashPassword(password)]);
-  if (sms && u.phone) await notify(q, { unitId, key: `login:${unitId}:${Date.now()}`, title: "Ministry Tracker login", body: "Your new sign-in details were sent by text." });
+  if (sms && u.phone) await notify(q, { unitId, key: `login:${unitId}:${Date.now()}`, title: "Docket login", body: "Your new sign-in details were sent by text." });
   return { username, password, phone: u.phone as string | null, unit: u.name as string };
 }
 /** Texts login details straight away, never storing the password in the outbox. */
@@ -202,7 +202,7 @@ async function textLogin(l: { username: string; password: string; phone: string 
   // Leaders choose this number, so it can't be used to pester somebody.
   if (!(await auth.limit(`logintext:${l.phone}`, 5, 60).catch(() => null))) return false;
   const { sendSms } = await import("./sms");
-  return sendSms(l.phone, `Your ${l.unit} login for Ministry Tracker\nUsername: ${l.username}\nPassword: ${l.password}\n${process.env.APP_URL ?? ""}`).then(() => true, (e) => { console.error("login text", e.message); return false; });
+  return sendSms(l.phone, `Your ${l.unit} login for Docket\nUsername: ${l.username}\nPassword: ${l.password}\n${process.env.APP_URL ?? ""}`).then(() => true, (e) => { console.error("login text", e.message); return false; });
 }
 async function setLeader(q: Q, ctx: Ctx, unitId: string, l: { name: string; phone: string }) {
   const [old] = await q("UPDATE leadership_terms SET ended_at=now() WHERE unit_id=$1 AND role='leader' AND ended_at IS NULL RETURNING id, name, phone", [unitId]);

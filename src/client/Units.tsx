@@ -10,7 +10,7 @@ import { Badge, Check, Code, Empty, line, List, Loading, Page, Problem, Row, Sec
 export type Login = { username: string; password: string; phone?: string | null };
 /** Shown once: the password isn't kept anywhere we could show it again. */
 export function LoginSheet({ login, texted, name, onClose }: { login: Login; texted?: boolean; name: string; onClose: () => void }) {
-  const text = `Ministry Tracker login for ${name}\n${location.origin}\nUsername: ${login.username}\nPassword: ${login.password}`;
+  const text = `Docket login for ${name}\n${location.origin}\nUsername: ${login.username}\nPassword: ${login.password}`;
   return (
     <Sheet title={`Login for ${name}`} icon={KeyRound} hue="blue" onClose={onClose}>
       <div className="flex flex-col gap-5">

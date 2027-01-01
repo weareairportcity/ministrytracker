@@ -1,6 +1,6 @@
 # Design: Tide
 
-The look of Ministry Tracker. It comes from the Crescendo project's "Tide" system, with this app's own people, words and rules. Tokens live in `src/app/globals.css`; the pieces live in `src/client/ui.tsx`.
+The look of Docket. It comes from the Crescendo project's "Tide" system, with this app's own people, words and rules. Tokens live in `src/app/globals.css`; the pieces live in `src/client/ui.tsx`.
 
 ## Principles
 

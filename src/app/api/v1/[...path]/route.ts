@@ -4,7 +4,7 @@ import { verifyCode } from "@/server/auth";
 import { handle, readJson, sameSite } from "@/server/api";
 import { Oops } from "@/server/db";
 
-const COOKIE = "mt_session";
+const COOKIE = "docket_session";
 const keep = () => ({ httpOnly: true, sameSite: "lax", secure: (process.env.APP_URL ?? "").startsWith("https"), path: "/", maxAge: 90 * 86_400 }) as const;
 type Params = { params: Promise<{ path: string[] }> };
 

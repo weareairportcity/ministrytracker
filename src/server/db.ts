@@ -3,8 +3,8 @@ import pg from "pg";
 pg.types.setTypeParser(20, Number); // bigint
 pg.types.setTypeParser(1082, (v) => v); // date stays YYYY-MM-DD
 
-const g = globalThis as { mtPool?: pg.Pool };
-export const pool = (g.mtPool ??= new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 10 }));
+const g = globalThis as { docketPool?: pg.Pool };
+export const pool = (g.docketPool ??= new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 10 }));
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type Row = Record<string, any>;

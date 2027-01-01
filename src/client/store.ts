@@ -29,7 +29,7 @@ export type Outgoing = { submissionId: string; reportId: string; owner: string; 
 // The phone's own storage ----------------------------------------------------
 let opening: Promise<IDBDatabase> | null = null;
 const open = () => (opening ??= new Promise((ok, no) => {
-  const r = indexedDB.open("ministry", 1);
+  const r = indexedDB.open("docket", 1);
   r.onupgradeneeded = () => { for (const s of ["kv", "drafts", "outbox"]) r.result.createObjectStore(s); };
   r.onsuccess = () => ok(r.result);
   r.onerror = () => { opening = null; no(r.error); };

@@ -2,7 +2,7 @@
 
 <!-- impeccable:product-schema 1 -->
 
-Ministry Tracker (working name): attendance, meeting reports, offerings and fees for The Airport City Church. Full rules: `docs/SYSTEM_DESIGN.md`.
+Docket: attendance, meeting reports, offerings and fees for The Airport City Church. Full rules: `docs/SYSTEM_DESIGN.md`.
 
 ## Platform
 
