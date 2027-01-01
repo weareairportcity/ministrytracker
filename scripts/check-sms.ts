@@ -8,7 +8,7 @@ async function main() {
   if (!process.argv[2]) return;
   const phone = ghanaPhone(process.argv[2]);
   if (!phone) throw new Error("That is not a Ghana phone number");
-  await sendSms(phone, "Ministry Tracker can send texts.");
+  await sendSms(phone, "Docket can send texts.");
   console.log(`Accepted for ${phone}. Check the phone.`);
 }
 main().catch((e) => { console.error((e as Error).message); process.exit(1); });

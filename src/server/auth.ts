@@ -84,7 +84,7 @@ export async function sendCode(challenge: string, personId: string) {
   const [took] = await query("UPDATE login_challenges SET code_hash = $2, term_id = $3, sends = sends + 1, attempts = 0, code_expires_at = now() + interval '10 minutes' WHERE id = $1 AND sends < 3 AND used_at IS NULL RETURNING id", [challenge, sha(challenge + code), c.user_id ? null : personId]);
   if (!took) throw new Oops(429, "Three codes were already sent. Start again in a few minutes.");
   try {
-    await sendSms(p.phone, `${code} is your Ministry Tracker sign-in code. It works for 10 minutes. Don't share it with anyone.`);
+    await sendSms(p.phone, `${code} is your Docket sign-in code. It works for 10 minutes. Don't share it with anyone.`);
   } catch (e) {
     console.error("sign-in code", (e as Error).message);
     throw new Oops(502, "The code couldn't be sent. Try again in a moment.");

@@ -230,7 +230,7 @@ test("a church week, from setup to totals", async ({ browser }) => {
   const met = fel.url().match(/report\/([^/]+)/)![1];
   await fel.goto(`/#/report/${met}/view`);
   await expect(fel.getByText("Pending")).toBeVisible();
-  expect(await fel.evaluate(() => Object.keys(localStorage).some((k) => k.startsWith("mt-given-")))).toBe(true);
+  expect(await fel.evaluate(() => Object.keys(localStorage).some((k) => k.startsWith("docket-given-")))).toBe(true);
 
   // The office confirms the offering and sees the totals.
   await admin.goto("/#/offerings"); await admin.reload();

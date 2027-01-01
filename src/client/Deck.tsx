@@ -128,7 +128,7 @@ export function Deck({ people, marks, onMark, onDone, undoAt, keysAt }: { undoAt
   const [past, setPast] = useState<{ id: string; way: Way; was: Mark | null }[]>([]);
   const n = useRef(0);
   // The first time on this phone, the top card leans both ways to show that it moves.
-  const [hint] = useState(() => { try { if (localStorage.getItem("mt-swiped")) return false; localStorage.setItem("mt-swiped", "1"); return true; } catch { return false; } });
+  const [hint] = useState(() => { try { if (localStorage.getItem("docket-swiped")) return false; localStorage.setItem("docket-swiped", "1"); return true; } catch { return false; } });
   const byId = new Map(people.map((p) => [p.id, p]));
   const live = queue.filter((id) => byId.has(id));
   const top = live[0];

@@ -3,7 +3,7 @@ import { defineConfig } from "@playwright/test";
 const part = process.env.E2E_PART ?? "journey";
 const port = part === "fees" ? 3112 : 3111;
 const env = {
-  DATABASE_URL: `${process.env.E2E_DATABASE_URL ?? "postgres://mt@127.0.0.1:54329/mt_e2e"}${part === "fees" ? "_fees" : ""}`,
+  DATABASE_URL: `${process.env.E2E_DATABASE_URL ?? "postgres://docket@127.0.0.1:54329/docket_e2e"}${part === "fees" ? "_fees" : ""}`,
   SMS_MODE: "log", SMS_LOG: `data/sms-e2e-${part}.log`, APP_URL: `http://localhost:${port}`,
 };
 Object.assign(process.env, env);

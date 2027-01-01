@@ -2,5 +2,5 @@ import path from "node:path";
 import { defineConfig } from "vitest/config";
 export default defineConfig({
   resolve: { alias: { "@": path.resolve("src") } },
-  test: { include: ["tests/**/*.test.ts"], fileParallelism: false, testTimeout: 20_000, env: { DATABASE_URL: process.env.TEST_DATABASE_URL ?? "postgres://mt@127.0.0.1:54329/mt_test", SMS_MODE: "log", SMS_LOG: "data/sms-test.log", APP_URL: "http://localhost" } },
+  test: { include: ["tests/**/*.test.ts"], fileParallelism: false, testTimeout: 20_000, env: { DATABASE_URL: process.env.TEST_DATABASE_URL ?? "postgres://docket@127.0.0.1:54329/docket_test", SMS_MODE: "log", SMS_LOG: "data/sms-test.log", APP_URL: "http://localhost" } },
 });

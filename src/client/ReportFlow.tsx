@@ -80,7 +80,7 @@ export function ShortLink({ start }: { start: string }) {
 function usual(unit: LedUnit, able: { id: string }[]) {
   const last = [...unit.obligations].sort((a, b) => +new Date(b.at) - +new Date(a.at)).find((o) => o.recipientId)?.recipientId;
   let kept: string | null = null;
-  try { kept = localStorage.getItem(`mt-given-${unit.id}`); } catch { /* private mode */ }
+  try { kept = localStorage.getItem(`docket-given-${unit.id}`); } catch { /* private mode */ }
   return [kept, last].find((id) => id && able.some((r) => r.id === id)) ?? "";
 }
 
@@ -219,7 +219,7 @@ function NoMeeting({ report, draft, onClose }: { report: Report; draft: Draft; o
 /** Turns what was marked into a report and puts it in the outbox. */
 async function sendReport({ report, unit, draft }: Step, roll: { id: string }[], money: number | null) {
   const ids = new Set(roll.map((p) => p.id)), meeting = report.kind === "meeting";
-  if (meeting && money) try { localStorage.setItem(`mt-given-${unit.id}`, draft.recipientId); } catch { /* private mode */ }
+  if (meeting && money) try { localStorage.setItem(`docket-given-${unit.id}`, draft.recipientId); } catch { /* private mode */ }
   await send({ reportId: report.id, title: report.title, photo: draft.photo, body: {
     baseVersion: draft.baseVersion, finishedAt: new Date().toISOString(), marks: Object.entries(draft.marks).filter(([k]) => ids.has(k)).map(([personId, mark]) => ({ personId, mark })),
     newPeople: draft.newPeople, visitors: draft.visitors, ...(meeting ? { offeringPesewas: money, recipientId: money ? draft.recipientId : null, hasPhoto: true } : {}),

@@ -458,7 +458,7 @@ describe("saving leaders time", () => {
   const texts = async () => (await readFile(process.env.SMS_LOG!, "utf8")).trim().split("\n").map((l) => JSON.parse(l) as { phone: string; text: string });
   it("puts a short link to the report in the reminder text, and keeps it to one text", async () => {
     await week();
-    process.env.APP_URL ??= "https://ministry.example.org";
+    process.env.APP_URL ??= "https://docket.example.org";
     await query("UPDATE services SET reminders = ARRAY[now() - interval '1 minute']; UPDATE weeks SET published_at = now() - interval '1 hour'");
     await sendReminders();
     await query("UPDATE notifications SET sms_status = 'sent' WHERE sms_phone <> '0240000011'");

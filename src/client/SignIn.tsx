@@ -50,7 +50,7 @@ export function SignIn() {
     </Moment>
   );
   return (
-    <Moment key="login" split rows={2} logo title="Sign in" sub="Ministry Tracker">
+    <Moment key="login" split rows={2} logo title="Sign in" sub="Docket">
       <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); void a.run(async () => {
         const l = await api<{ challenge: string; people: Who[] }>("POST", "auth/start", { username, password });
         setLogin(l);
