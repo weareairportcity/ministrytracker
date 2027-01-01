@@ -98,7 +98,10 @@ describe("who can do what", () => {
     const now = client(await signIn(r.login.username, r.login.password, "0240000021"));
     expect((await now("GET", "bundle")).me).toMatchObject({ name: "New Leader", mustChange: true });
     expect((await now("GET", "people")).status).toBe(403); // until they choose a password
-    await admin.api("PATCH", `units/${c.id}`, { archive: true });
+    expect((await admin.api("PATCH", `units/${c.id}`, { archive: true })).status).toBe(409); // the old leader is still a member
+    const old = (await admin.api("GET", `people?unit=${c.id}`)).people.find((p: { leads: boolean }) => !p.leads);
+    await admin.api("PATCH", `people/${old.id}`, { archive: true });
+    expect((await admin.api("PATCH", `units/${c.id}`, { archive: true })).status).toBe(200);
   });
   it("opens every unit a person leads", async () => {
     const g = await unit(admin.api, await root(), "Group", "Two Hats", { name: "Yaa Osei", phone: "0240000011" });
@@ -304,12 +307,12 @@ describe("details to complete", () => {
     await remindDetails(3);
     expect(await notes()).toHaveLength(0); // night
     await remindDetails(10); await remindDetails(11);
-    expect(await notes()).toEqual([{ body: "Empowered Cell 3: add their birthday and address." }]);
+    expect(await notes()).toEqual([{ body: "Empowered Cell 3: some details are missing." }]);
     await query("UPDATE notifications SET created_at = now() - interval '8 days', dedupe_key = dedupe_key || 'old' WHERE dedupe_key LIKE 'details:%'");
     await remindDetails(10);
     expect(await notes()).toHaveLength(2);
     await query("UPDATE notifications SET created_at = now() - interval '8 days', dedupe_key = dedupe_key || 'old' WHERE dedupe_key LIKE 'details:%'");
-    await cell2.api("PATCH", `people/${id}`, { residence: "Tema", schoolWork: "Nurse", birthMonth: 4, joinedYear: 2026 });
+    await cell2.api("PATCH", `people/${id}`, { residence: "Tema", schoolWork: "Nurse", birthMonth: 4, joinedYear: 2026, foundation: "completed" });
     await remindDetails(10);
     expect(await notes()).toHaveLength(2);
   });
@@ -674,5 +677,63 @@ describe("staff who look after part of the church", () => {
     const told = (await query("SELECT dedupe_key k FROM notifications WHERE user_id = $1 AND dedupe_key LIKE 'ask:%'", [part.id])).map((n) => n.k);
     expect(told.some((k) => k.includes(near.id))).toBe(true);
     expect(told.some((k) => k.includes(far.id))).toBe(false);
+  });
+});
+
+describe("a cell leader is a member of the cell", () => {
+  type P = { id: string; name: string; phone: string; leads: boolean };
+  let home: U, far: U;
+  const list = async (u: U): Promise<P[]> => (await admin.api("GET", `people?unit=${u.id}`)).people;
+  const lead = (u: U, name: string, phone: string) => admin.api("POST", `units/${u.id}/leader`, { name, phone, text: false });
+  beforeAll(async () => {
+    home = await unit(fel.api, fel.id, "Cell", "Home Cell", { name: "Abena Lead", phone: "0240000401" });
+    far = await unit(fel.api, fel.id, "Cell", "Next Cell", { name: "Kwesi Lead", phone: "0240000402" });
+  });
+
+  it("is on the list from the start, and can be marked", async () => {
+    const b = await home.api("GET", "bundle"), me = b.units[0].people;
+    expect(me).toMatchObject([{ name: "Abena Lead", leads: true }]);
+    await week();
+    const o = await ob(home.id, "service");
+    expect((await home.api("POST", `reports/${o.id}/submit`, report({ marks: [{ personId: me[0].id, mark: "present" }] }))).status).toBe(200);
+    expect((await home.api("GET", `reports/${o.id}`)).counts.present).toBe(1);
+  });
+  it("isn't added twice when already a member, by a short name or after a new number", async () => {
+    await home.api("POST", "people", { unitId: home.id, name: "Efua", phone: "0240000403" });
+    await home.api("POST", "people", { unitId: home.id, name: "Child Mensah", phone: "0240000403", sharedPhone: true });
+    expect((await lead(home, "Efua Mensah", "0240000403")).status).toBe(200);
+    let l = await list(home);
+    expect(l.map((p) => [p.name, p.leads])).toEqual([["Abena Lead", false], ["Child Mensah", false], ["Efua Mensah", true]]); // the old leader stays
+    await lead(home, "Efua Mensah", "0240000404");
+    l = await list(home);
+    expect(l).toHaveLength(3);
+    expect(l.find((p) => p.leads)).toMatchObject({ name: "Efua Mensah", phone: "0240000404" });
+  });
+  it("moves over from another cell, unless they lead that one", async () => {
+    await lead(far, "Abena Lead", "0240000401");
+    expect((await list(home)).some((p) => p.name === "Abena Lead")).toBe(false);
+    expect((await list(far)).find((p) => p.name === "Abena Lead")?.leads).toBe(true);
+    await lead(home, "Abena Lead", "0240000401"); // now leads both
+    expect((await list(far)).some((p) => p.name === "Abena Lead")).toBe(true);
+    expect((await list(home)).some((p) => p.name === "Abena Lead")).toBe(false);
+  });
+  it("can't be removed or moved while leading, and a cell with only its leader can close", async () => {
+    await lead(home, "Efua Mensah", "0240000404");
+    const me = (await list(home)).find((p) => p.leads)!;
+    expect((await fel.api("PATCH", `people/${me.id}`, { archive: true })).status).toBe(409);
+    expect((await admin.api("PATCH", `people/${me.id}`, { unitId: far.id })).status).toBe(409);
+    expect((await admin.api("PATCH", `units/${home.id}`, { archive: true })).status).toBe(409); // others are still in it
+    for (const p of await list(home)) if (!p.leads) await admin.api("PATCH", `people/${p.id}`, { archive: true });
+    expect((await admin.api("PATCH", `units/${home.id}`, { archive: true })).status).toBe(200);
+    expect(await query("SELECT 1 FROM people WHERE id=$1 AND archived_at IS NULL", [me.id])).toHaveLength(0);
+  });
+  it("doesn't put a fellowship leader in a cell", async () => {
+    expect(await query("SELECT 1 FROM people WHERE phone='0240000010'")).toHaveLength(0);
+  });
+  it("asks for foundation school until somebody answers", async () => {
+    const { id } = await cell.api("POST", "people", { unitId: cell.id, name: "Full Person", phone: "0240000410", residence: "Osu", schoolWork: "Nurse", birthDay: 1, birthMonth: 2, joinedYear: 2020 });
+    const n = async () => (await cell.api("GET", "bundle")).units[0].incomplete, before = await n();
+    await cell.api("PATCH", `people/${id}`, { foundation: "not_started" });
+    expect(await n()).toBe(before - 1);
   });
 });

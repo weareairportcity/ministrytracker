@@ -92,7 +92,7 @@ function useRoll(unit: LedUnit, draft: Draft) {
   return useMemo(() => {
     const cell = new Map(unit.cells.map((c) => [c.id, c.name]));
     const known = new Set(unit.people.map((p) => p.id));
-    return [...unit.people.map((p) => ({ id: p.id, name: p.name, cellId: p.cellId, cell: cell.get(p.cellId) ?? "", role: p.designation && p.designation !== "Member" ? p.designation : "", isNew: false })),
+    return [...unit.people.map((p) => ({ id: p.id, name: p.name, cellId: p.cellId, cell: cell.get(p.cellId) ?? "", role: p.designation && p.designation !== "Member" ? p.designation : p.leads ? "Leader" : "", isNew: false })),
       ...draft.newPeople.filter((p) => !known.has(p.id)).map((p) => ({ id: p.id, name: p.name, cellId: p.cellId, cell: cell.get(p.cellId) ?? "", role: "", isNew: true }))]
       .sort((a, b) => a.cell.localeCompare(b.cell, "en", { numeric: true }) || a.name.localeCompare(b.name));
   }, [unit, draft.newPeople]);

@@ -128,19 +128,21 @@ test("a church week, from setup to totals", async ({ browser }) => {
     await cell.getByRole("button", { name: i < names.length - 1 ? "Save and add another" : "Add member" }).click();
     if (i < names.length - 1) await expect(cell.getByLabel("Name")).toHaveValue("");
   }
-  await expect(cell.getByText(/^5 people/)).toBeVisible();
+  await expect(cell.getByText(/^6 people/)).toBeVisible();
   await shot(cell, "leader-people");
   await cell.getByRole("link", { name: /Kofi Boateng/ }).click();
   await expect(cell.getByText(/^TACC[A-Z]*\d+/).first()).toBeVisible();
   await shot(cell, "leader-member");
   await cell.goto("/#/");
-  await cell.getByRole("link", { name: /5 people with missing details/ }).click();
-  await expect(cell.getByText("Needs residence, school or work, birthday, date joined")).toHaveCount(5);
+  await cell.getByRole("link", { name: /6 people with missing details/ }).click();
+  await expect(cell.getByText("Needs residence, school or work, birthday, date joined, foundation school")).toHaveCount(6);
   await shot(cell, "leader-to-complete");
   await cell.goto("/#/");
   await cell.getByRole("link", { name: "Take attendance" }).click();
-  await expect(cell.getByText("5 will be absent")).toBeVisible();
+  await expect(cell.getByText("6 will be absent")).toBeVisible();
   await shot(cell, "attendance-list-empty");
+
+  await expect(cell.getByRole("button", { name: "Yaa Osei Leader" })).toBeVisible();
 
   // Swipe: right, left, then undo. Half a swipe, or one downwards, must do nothing.
   await cell.getByRole("button", { name: "Swipe" }).click();
@@ -149,7 +151,7 @@ test("a church week, from setup to totals", async ({ browser }) => {
   await expect(cell.getByRole("button", { name: "Here", exact: true })).toBeInViewport({ ratio: 1 });
   await swipe(cell, 30, 0); await cell.waitForTimeout(300);
   await swipe(cell, 0, 220); await cell.waitForTimeout(300);
-  await expect(cell.getByText("Person 1 of 5")).toBeVisible();
+  await expect(cell.getByText("Person 1 of 6")).toBeVisible();
   const b = (await card.boundingBox())!;
   await cell.mouse.move(b.x + 100, b.y + 100); await cell.mouse.down(); await cell.mouse.move(b.x + 170, b.y + 104, { steps: 5 });
   await shot(cell, "attendance-swipe");
@@ -159,11 +161,15 @@ test("a church week, from setup to totals", async ({ browser }) => {
   await expect(card).toContainText("Kofi Boateng");
   await swipe(cell, -260, 10);
   await expect(card).toContainText("Kwame Asante");
-  await expect(cell.getByText("Person 4 of 5")).toBeVisible();
+  await expect(cell.getByText("Person 4 of 6")).toBeVisible();
   await cell.getByRole("button", { name: "Undo" }).click();
   await expect(card).toContainText("Kofi Boateng");
   await cell.getByRole("button", { name: "Absent", exact: true }).click();
   await cell.keyboard.press("ArrowRight"); await cell.keyboard.press("ArrowRight");
+  await expect(card).toContainText("Yaa Osei"); // the leader is marked like everyone else
+  await expect(card).toContainText("Leader");
+  await shot(cell, "attendance-swipe-leader");
+  await cell.keyboard.press("ArrowRight");
   await expect(cell.getByText("Everyone is marked")).toBeVisible();
   await shot(cell, "attendance-swipe-done");
   await cell.getByRole("button", { name: "List" }).click();
@@ -189,7 +195,7 @@ test("a church week, from setup to totals", async ({ browser }) => {
   await ctx.setOffline(false);
   await expect(cell.getByRole("heading", { name: "Report sent" })).toBeVisible({ timeout: 30_000 });
   await shot(cell, "report-sent");
-  expect((await db.query("SELECT mark, count(*)::int n FROM attendance_marks GROUP BY 1 ORDER BY 1")).rows).toEqual([{ mark: "absent", n: 1 }, { mark: "first_timer", n: 1 }, { mark: "present", n: 4 }]);
+  expect((await db.query("SELECT mark, count(*)::int n FROM attendance_marks GROUP BY 1 ORDER BY 1")).rows).toEqual([{ mark: "absent", n: 1 }, { mark: "first_timer", n: 1 }, { mark: "present", n: 5 }]);
 
   // Changing it before the deadline starts from what was sent.
   await cell.getByRole("link", { name: "Done" }).click();
