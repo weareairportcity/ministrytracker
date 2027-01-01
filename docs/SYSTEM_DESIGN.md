@@ -1,6 +1,6 @@
-# Ministry Tracker: System Design
+# Docket: System Design
 
-Status: draft for approval, 31 December 2026. "Ministry Tracker" is a working name.
+Status: draft for approval, 31 December 2026. The app is called Docket.
 Items marked **[Assumed]** were not stated by the church and are listed together in section 14.
 
 ## 1. What we are building

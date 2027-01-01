@@ -9,11 +9,11 @@ import { Code, cx, Fact, Hole, List, Moment, Problem, Row, Section, Submit, Text
 /** The first sign-in: welcome, own password, how to mark, first people, IDs. Only the password can't be skipped. */
 type Step = "password" | "way" | "people";
 type Kept = { owner: string; steps: Step[]; at: number };
-const KEY = "mt-first";
+const KEY = "docket-first";
 const read = (): Kept | null => { try { return JSON.parse(localStorage.getItem(KEY) ?? "null"); } catch { return null; } };
 const write = (k: Kept | null) => { try { if (k) localStorage.setItem(KEY, JSON.stringify(k)); else localStorage.removeItem(KEY); } catch { /* private mode: the steps simply end at a reload */ } };
-export const wayKept = (): "list" | "swipe" | null => { try { const v = localStorage.getItem("mt-mode"); return v === "list" || v === "swipe" ? v : null; } catch { return null; } };
-export const keepWay = (v: "list" | "swipe") => { try { localStorage.setItem("mt-mode", v); } catch { /* private mode */ } };
+export const wayKept = (): "list" | "swipe" | null => { try { const v = localStorage.getItem("docket-mode"); return v === "list" || v === "swipe" ? v : null; } catch { return null; } };
+export const keepWay = (v: "list" | "swipe") => { try { localStorage.setItem("docket-mode", v); } catch { /* private mode */ } };
 
 const ownCell = (b: Bundle) => b.units.find((u) => u.holdsMembers);
 /** Unfinished steps, or a password that was given out and must be replaced. */
@@ -58,7 +58,7 @@ const names = (b: Bundle, cell?: LedUnit) => [b.me.name, ...(cell?.people.map((p
 type Bar = { n: number; of: number; next: () => void; back?: () => void };
 function Frame({ bar, title, lead, skip, foot, children }: { bar: Bar; title: string; lead: string; skip?: boolean; foot?: ReactNode; children: ReactNode }) {
   const h = useRef<HTMLHeadingElement>(null);
-  useEffect(() => { document.title = `${title} · Ministry Tracker`; h.current?.focus({ preventScroll: true }); }, [title]);
+  useEffect(() => { document.title = `${title} · Docket`; h.current?.focus({ preventScroll: true }); }, [title]);
   return (
     <main className="flex min-h-dvh flex-col bg-card md:items-center md:justify-center md:bg-page md:p-6">
       <div className="flex w-full flex-1 flex-col pt-[env(safe-area-inset-top)] md:max-w-[460px] md:flex-none md:rounded-[28px] md:border md:border-line md:bg-card">

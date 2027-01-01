@@ -18,7 +18,7 @@ export const Tile = ({ icon: Icon, hue = "blue", size = 34 }: { icon: LucideIcon
 /** Names the tab and moves the reader to the top of a new screen. */
 function useTop(title: string) {
   const h = useRef<HTMLHeadingElement>(null);
-  useEffect(() => { document.title = `${title} · Ministry Tracker`; scrollTo(0, 0); h.current?.focus({ preventScroll: true }); }, [title]);
+  useEffect(() => { document.title = `${title} · Docket`; scrollTo(0, 0); h.current?.focus({ preventScroll: true }); }, [title]);
   return h;
 }
 

@@ -1,4 +1,4 @@
--- Ministry Tracker, phase 1a. Money is whole pesewas. Times are timestamptz; Ghana is UTC+0.
+-- Docket, phase 1a. Money is whole pesewas. Times are timestamptz; Ghana is UTC+0.
 
 CREATE FUNCTION forbid_change() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN RAISE EXCEPTION '% is append-only', TG_TABLE_NAME; END $$;
