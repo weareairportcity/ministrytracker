@@ -26,7 +26,7 @@ const PAGES = [
 ];
 /** Flip: the pad flips through its pages and lands on the mark. Starts on the mark too, so it can play again. */
 export const MarkFlip = ({ size = 84 }: { size?: number }) => {
-  const page = (children: React.ReactNode, i?: number) => <svg key={i ?? "end"} viewBox={BOX} fill="none" className={`absolute inset-0 size-full ${i === undefined ? "" : "flip-page"}`} style={i === undefined ? undefined : { zIndex: 9 - i, animationDelay: `${160 + i * 130}ms` }}>{children}</svg>;
+  const page = (children: React.ReactNode, i?: number) => <svg key={i ?? "end"} viewBox={BOX} fill="none" className={`absolute inset-0 size-full ${i === undefined ? "" : "flip-page"}`} style={i === undefined ? undefined : { zIndex: 9 - i, animationDelay: `${120 + i * 210}ms` }}>{children}</svg>;
   return (
     <span aria-hidden className="relative block shrink-0" style={{ width: size, height: size, perspective: size * 5 }}>
       {page(<><Stub /><Ticked className="flip-tick" /></>)}
@@ -36,7 +36,7 @@ export const MarkFlip = ({ size = 84 }: { size?: number }) => {
   );
 };
 /** How long the flip takes, tick included. */
-export const FLIP_MS = 1500;
+export const FLIP_MS = 2000;
 
 /** Tear, for waiting: it ticks, tears off, and a fresh slip is underneath. */
 export const MarkWait = ({ size = 32 }: { size?: number }) => (
