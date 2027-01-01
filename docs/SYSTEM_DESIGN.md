@@ -122,7 +122,7 @@ Fields come from the Membership Database template:
 | Consistency | Green, Yellow, Red. Calculated, see below |
 
 - New members are **active immediately**.
-- Adding someone while taking attendance asks only for name and number (and the cell, if there are several). From the next day the cell leader is reminded, by notice and text between 9am and 8pm, at most once a week per cell, until residence, school or work, birthday and date joined are filled in.
+- Adding someone while taking attendance asks only for name and number (and the cell, if there are several). From the next day the cell leader is reminded, by notice between 9am and 8pm, at most once a week per cell, until residence, school or work, birthday and date joined are filled in.
 - Only name and contact block saving; other fields show as "details to complete" **[Assumed]**. Admins can change which are required.
 - A matching phone number shows a warning with the existing person. It does not block, because families share phones.
 - The template can be filled in and imported, with a preview of errors before anything is saved.
@@ -269,7 +269,8 @@ All times are Ghana time and editable.
 Sunday's 9pm reminder and the exact times of the extra meeting reminders are suggestions **[Assumed]**.
 
 - Reminders go only to units that have not submitted.
-- **Channels:** in-app and push first. SMS through Moolre (mNotify until Moolre approves the sender ID) goes to leaders without push, and as the last reminder.
+- **Channels:** in the app, and as a phone alert. SMS through Moolre (mNotify until Moolre approves the sender ID) is only for sign-in codes and login details.
+- Reminders say what is due and by when. They do not mention the fee: the aim is keeping to time.
 - The unit above sees who is still missing, so leaders can follow up themselves.
 
 ## 10. Fees
@@ -385,7 +386,7 @@ Two decisions protect the store apps: leader screens run on the device rather th
 
 ### Time savers
 
-- A reminder text has a short link that opens the report that is due, even if they have to sign in first.
+- A reminder opens the report that is due, even if they have to sign in first.
 - Leaders stay signed in while they use the app. The 90 days start again at each visit.
 - "Given to" starts with the person who received the last offering.
 - A leader who missed a deadline can ask the office to reopen the report with one tap.
