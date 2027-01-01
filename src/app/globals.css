@@ -114,8 +114,8 @@
   .church { animation: church 700ms var(--ease-out); }
   .gather { animation: gather 420ms cubic-bezier(0.34, 1.4, 0.64, 1) backwards; }
   .ringin { stroke-dasharray: 760; animation: ring 900ms var(--ease-out); }
-  .flip-page { transform-origin: 6% 50%; will-change: transform, opacity; animation: flip 780ms cubic-bezier(0.37, 0, 0.63, 1) both; }
-  .flip-tick { stroke-dasharray: 1 2; animation: mark-draw 440ms var(--ease-out) 1540ms backwards; }
+  .flip-pad { transform-style: preserve-3d; animation: flip-pad 2100ms linear; }
+  .flip-page { transform-origin: 6% 50%; transform: translateZ(var(--z)); will-change: transform; animation: flip-out 700ms cubic-bezier(0.37, 0, 0.63, 1) both, flip-back 340ms cubic-bezier(0.37, 0, 0.63, 1) forwards; }
   .print-slip { animation: print-slip 900ms 120ms both; }
   .print-slot { opacity: 0; animation: print-slot 1240ms; }
   .print-tick { stroke-dasharray: 1 2; animation: mark-draw 360ms var(--ease-out) 1020ms backwards; }
@@ -156,8 +156,10 @@
 @keyframes gather { from { opacity: 0; transform: scale(0.6); } }
 @keyframes ring { from { stroke-dashoffset: 760; } }
 @keyframes breathe { to { opacity: 0.45; } }
-/* One even turn per page; the fade is only at the very end, when the next page covers it. */
-@keyframes flip { from { transform: rotateY(0deg); } 72% { opacity: 1; } to { opacity: 0; transform: rotateY(-172deg); } }
+/* Out at an even pace, back in half the time. The pad slides over while it is open, to stay in the middle. */
+@keyframes flip-out { from { transform: rotateY(0deg) translateZ(var(--z)); } to { transform: rotateY(-180deg) translateZ(var(--z)); } }
+@keyframes flip-back { from { transform: rotateY(-180deg) translateZ(var(--z)); } to { transform: rotateY(0deg) translateZ(var(--z)); } }
+@keyframes flip-pad { 0%, 6% { transform: none; animation-timing-function: cubic-bezier(0.37, 0, 0.63, 1); } 40%, 74% { transform: translateX(44%); animation-timing-function: cubic-bezier(0.37, 0, 0.63, 1); } 100% { transform: none; } }
 @keyframes print-slip { 0% { transform: translateY(-74px); animation-timing-function: cubic-bezier(0.23, 1, 0.32, 1); } 25% { transform: translateY(-56px); animation-timing-function: cubic-bezier(0.23, 1, 0.32, 1); } 50% { transform: translateY(-38px); animation-timing-function: cubic-bezier(0.23, 1, 0.32, 1); } 75% { transform: translateY(-20px); animation-timing-function: cubic-bezier(0.23, 1, 0.32, 1); } 100% { transform: none; } }
 @keyframes print-slot { 0%, 100% { opacity: 0; } 8%, 82% { opacity: 1; } }
 @keyframes mark-draw { from { stroke-dashoffset: 1.02; opacity: 0; } 1% { opacity: 1; } }
@@ -177,7 +179,6 @@
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after { animation: none !important; }
   .in, .pop, .moment-sheet { animation: fade 200ms ease !important; }
-  .flip-page { display: none; }
   .mark-wait { animation: breathe 1200ms ease-in-out infinite alternate !important; }
   .btn, .press, .slide, .bar > i { transition: none; }
   .btn:active:not(:disabled), .press:active { transform: none; }
