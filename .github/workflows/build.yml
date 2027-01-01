@@ -20,8 +20,8 @@ jobs:
           platforms: linux/amd64
           push: true
           tags: |
-            ghcr.io/weareairportcity/ministrytracker:latest
-            ghcr.io/weareairportcity/ministrytracker:${{ github.sha }}
-          labels: org.opencontainers.image.source=https://github.com/weareairportcity/ministrytracker
+            ghcr.io/weareairportcity/docket:latest
+            ghcr.io/weareairportcity/docket:${{ github.sha }}
+          labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
           cache-from: type=gha
           cache-to: type=gha,mode=max

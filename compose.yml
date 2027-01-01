@@ -1,11 +1,12 @@
 # The whole system on one droplet. GitHub builds the app (.github/workflows/build.yml):
 # docker compose pull && docker compose up -d --no-build
+name: docket
 x-app: &app
   build: .
-  image: ghcr.io/weareairportcity/ministrytracker:${APP_VERSION:-latest}
+  image: ghcr.io/weareairportcity/docket:${APP_VERSION:-latest}
   env_file: .env
   environment: &env
-    DATABASE_URL: postgres://ministry:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/ministry
+    DATABASE_URL: postgres://docket:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/docket
     PHOTO_DIR: /app/data/photos
     APP_URL: https://${DOMAIN:?set DOMAIN in .env} # https here is what marks the sign-in cookie secure
   volumes: [photos:/app/data]
@@ -35,7 +36,7 @@ services:
   db: # no ports: never reachable from the internet
     image: postgres:16
     restart: unless-stopped
-    environment: { POSTGRES_USER: ministry, POSTGRES_DB: ministry, POSTGRES_PASSWORD: "${POSTGRES_PASSWORD}" }
+    environment: { POSTGRES_USER: docket, POSTGRES_DB: docket, POSTGRES_PASSWORD: "${POSTGRES_PASSWORD}" }
     volumes: [db:/var/lib/postgresql/data]
-    healthcheck: { test: ["CMD-SHELL", "pg_isready -U ministry"], interval: 5s, retries: 20 }
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U docket"], interval: 5s, retries: 20 }
 volumes: { db: {}, photos: {}, caddy: {} }
