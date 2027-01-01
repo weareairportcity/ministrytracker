@@ -1,9 +1,10 @@
 "use client";
-import { ArrowLeft, Bell, Check as CheckIcon, ChevronRight, CircleAlert, CloudUpload, Copy, Eye, EyeOff, Info, LoaderCircle, RefreshCw, RotateCcw, Search, WifiOff, X, type LucideIcon } from "lucide-react";
+import { ArrowLeft, Check as CheckIcon, ChevronRight, CircleAlert, CloudUpload, Copy, Eye, EyeOff, Info, LoaderCircle, RefreshCw, RotateCcw, Search, WifiOff, X, type LucideIcon } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Gather, Logo, Mark, MarkWait, Sheets } from "./art";
 import { Avatar } from "./avatars";
 import { usePresence } from "./motion";
+import { NoticesBell } from "./Notices";
 import { toast, useStore, type ApiError } from "./store";
 
 export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
@@ -30,11 +31,6 @@ function Signal() {
   const Icon = online ? CloudUpload : WifiOff;
   return <div role="status" className="pop flex min-h-10 items-center justify-center gap-2 bg-[#fff6d9] px-4 py-2 text-center text-[14px] font-medium text-[#765400]"><Icon size={18} strokeWidth={1.75} aria-hidden className="shrink-0" />{!online ? "No signal. You can still take attendance." : sending ? "Sending your report." : "1 report will send when you have signal."}</div>;
 }
-function Notices() {
-  const unread = useStore().bundle?.notifications.filter((n) => !n.read_at).length ?? 0;
-  return <a href="#/notices" aria-label={unread ? `Notices, ${unread} new` : "Notices"} className="btn-icon press relative grid place-items-center"><Bell key={unread} size={20} strokeWidth={1.75} aria-hidden className={cx(unread > 0 && "swing")} />{unread > 0 && <span className="pop absolute top-0.5 right-0 min-w-[18px] rounded-full bg-danger px-1 text-center text-[12px] leading-[18px] font-semibold text-white">{unread > 9 ? "9+" : unread}</span>}</a>;
-}
-
 type PageProps = { title: string; bar?: string; crumb?: string; back?: string; over?: ReactNode; lead?: ReactNode; face?: ReactNode; action?: ReactNode; right?: ReactNode; foot?: ReactNode; tight?: boolean; quiet?: boolean; children?: ReactNode };
 /** `bar` is the small name at the top of a phone. `foot` stays at the bottom, within reach of a thumb. `quiet` hides the heading from the eye when the bar already says it. */
 export function Page({ title, bar, crumb = "Church", back, over, lead, face, action, right, foot, tight, quiet, children }: PageProps) {
@@ -50,7 +46,7 @@ export function Page({ title, bar, crumb = "Church", back, over, lead, face, act
           <p className="min-w-0 flex-1 truncate font-medium md:hidden">{bar ?? title}</p>
           <p className="hidden min-w-0 flex-1 truncate text-[15px] text-mute md:block">{crumb} <span aria-hidden className="px-1">/</span> <span className="font-medium text-ink">{bar ?? title}</span></p>
           {right}
-          {back === undefined && <><Notices /><a href="#/me" aria-label="My profile" className="press ml-1 rounded-full md:hidden"><Avatar name={bundle?.me.name ?? ""} size={34} /></a></>}
+          {back === undefined && <><NoticesBell /><a href="#/me" aria-label="My profile" className="press ml-1 rounded-full md:hidden"><Avatar name={bundle?.me.name ?? ""} size={34} /></a></>}
         </div>
         <Signal />
       </div>
@@ -70,7 +66,7 @@ export function Page({ title, bar, crumb = "Church", back, over, lead, face, act
  * The big moments: sign in, all set, sent, nothing here. Docket's logo and report sheets on a soft grey, and a white
  * panel over them. `split` puts the two side by side on a wide screen.
  */
-export function Moment({ title, sub, icon: Icon, hue = "main", names, low, back, nav, split, children, foot }: { title: string; sub?: ReactNode; icon?: LucideIcon; hue?: Hue; names?: string[]; low?: boolean; back?: () => void; nav?: boolean; split?: boolean; children?: ReactNode; foot?: ReactNode }) {
+export function Moment({ title, sub, icon: Icon, hue = "main", names, top, low, back, nav, split, children, foot }: { title: string; sub?: ReactNode; icon?: LucideIcon; hue?: Hue; names?: string[]; top?: ReactNode; low?: boolean; back?: () => void; nav?: boolean; split?: boolean; children?: ReactNode; foot?: ReactNode }) {
   const h = useTop(title);
   const { bundle } = useStore();
   const Box = split || !bundle ? "main" : "div"; // the signed-in screens already stand inside a <main>
@@ -79,7 +75,7 @@ export function Moment({ title, sub, icon: Icon, hue = "main", names, low, back,
       <div className={cx("relative flex flex-1 flex-col overflow-hidden", split ? "md:hidden" : "md:w-full md:max-w-[440px] md:flex-none md:rounded-t-[28px] md:bg-page")}>
         {back && <button type="button" onClick={back} aria-label="Back" className="press absolute top-[calc(16px+env(safe-area-inset-top))] left-4 z-10 grid size-11 place-items-center rounded-full bg-card"><ArrowLeft size={20} strokeWidth={1.75} aria-hidden /></button>}
         {names ? <div className="flex flex-1 flex-col items-center justify-center gap-4 pt-[calc(20px+env(safe-area-inset-top))] pb-14"><Logo height={26} className="logo-in" /><Gather names={names} /></div>
-          : <><div className="grid min-h-28 flex-1 place-items-center pt-[calc(20px+env(safe-area-inset-top))] pb-1"><Logo height={low ? 34 : 40} className="logo-in" /></div><Sheets at={low ? "low" : "tall"} /></>}
+          : <><div className="grid min-h-28 flex-1 place-items-center pt-[calc(20px+env(safe-area-inset-top))] pb-1"><Logo height={low ? 34 : 40} className="logo-in" /></div>{top ?? <Sheets at={low ? "low" : "tall"} />}</>}
       </div>
       <div className={cx("moment-sheet relative -mt-11 flex flex-col gap-5 rounded-t-[40px] bg-card px-6 pt-3 shadow-[0_-8px_28px_rgb(60_20_20/0.07)]", nav ? "pb-[calc(100px+env(safe-area-inset-bottom))]" : "pb-[calc(20px+env(safe-area-inset-bottom))]",
         split ? "md:mt-0 md:items-center md:justify-center md:rounded-2xl md:shadow-none" : "md:w-full md:max-w-[440px] md:rounded-[28px] md:border md:border-line md:pb-6 md:shadow-none")}>

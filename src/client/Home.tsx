@@ -1,13 +1,14 @@
 "use client";
-import { Bell, BellOff, CalendarClock, CloudUpload, HandCoins, ListChecks, LockOpen, ReceiptText, Send, TriangleAlert, UserPlus, UserRoundPen, UsersRound, X, type LucideIcon } from "lucide-react";
+import { CalendarClock, CloudUpload, ListChecks, ReceiptText, Send, TriangleAlert, UserPlus, UserRoundPen, UsersRound, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { cedis, clock, day, opensAt, TZ, when, firstName } from "@/shared/rules";
+import { AlertsRow } from "./alerts";
 import { SignOut } from "./App";
 import { Avatar } from "./avatars";
 import { keepWay, wayKept } from "./First";
 import { early, isOpen, StatusBadge, timeLeft } from "./status";
-import { api, refresh, useStore, type LedUnit, type Report } from "./store";
-import { Code, CopyId, Empty, Fact, Hole, Kpi, Kpis, line, List, Page, Row, Section, Segments, Tick, Tile, Tip, type Hue } from "./ui";
+import { useStore, type LedUnit, type Report } from "./store";
+import { Code, CopyId, Empty, Fact, Hole, Kpi, Kpis, line, List, Page, Row, Section, Segments, Tick, Tile, Tip } from "./ui";
 
 const hour = () => Number(new Intl.DateTimeFormat("en-GB", { timeZone: TZ, hour: "numeric", hour12: false }).format(new Date()));
 export const greeting = (name: string) => `Good ${hour() < 12 ? "morning" : hour() < 17 ? "afternoon" : "evening"}, ${firstName(name)}`;
@@ -64,21 +65,6 @@ export function Home() {
   );
 }
 
-const look = (n: { title: string; link: string | null }): [LucideIcon, Hue] =>
-  /open again|wants to send/i.test(n.title) ? [LockOpen, "teal"] : /fee|waive|owe|paid|payment/i.test(n.title) ? [ReceiptText, "wine"] : /offering/i.test(n.title) ? [HandCoins, "violet"] : /detail/i.test(n.title) ? [UserRoundPen, "violet"] : /due/i.test(n.title) ? [CalendarClock, "yellow"] : [Bell, "main"];
-export function Notices() {
-  const { bundle } = useStore();
-  const all = bundle!.notifications, fresh = all.some((n) => !n.read_at);
-  const read = () => void api("POST", "notifications/read", {}).then(refresh).catch(() => {});
-  return (
-    <Page title="Notices" back="" quiet right={fresh && <button type="button" className="link px-3" onClick={read}>Mark all read</button>}>
-      {all.length ? <List>{all.map((n) => { const [I, hue] = look(n); const inside = <><Tile icon={I} hue={hue} /><span className="flex min-w-0 flex-1 flex-col gap-0.5"><span className="leading-[1.4] font-medium break-words">{n.title}</span><span className="sub">{n.body}</span><time className="text-[13px] text-mute">{when(n.created_at)}</time></span>{!n.read_at && <span role="img" aria-label="New" className="mt-2 size-2 shrink-0 rounded-full bg-primary" />}</>;
-        return n.link ? <a key={n.id} className="row !items-start !py-3.5" href={`#/${n.link}`} onClick={read}>{inside}</a> : <div key={n.id} className="row !items-start !py-3.5">{inside}</div>; })}</List>
-        : <Empty art icon={BellOff} title="No notices yet"><p>Reminders and fees show here.</p></Empty>}
-    </Page>
-  );
-}
-
 /** Who is signed in, their IDs, and how they like to mark people. */
 export function Me() {
   const { bundle } = useStore();
@@ -90,6 +76,7 @@ export function Me() {
       {leader && <Section title={bundle!.units.length > 1 ? "What you lead" : bundle!.units[0]?.level ?? "Unit"}><List>{bundle!.units.map((u) => <Row key={u.id} href={`unit/${u.id}`} icon={UsersRound} hue="teal" title={u.name} sub={<Code>{u.code}</Code>} />)}</List></Section>}
       {leader && <Section title="How you mark people"><div className="p-3"><Segments label="How you mark people" value={way} onChange={(v) => { setWay(v); keepWay(v); }} options={[["list", "Tap a list"], ["swipe", "Swipe cards"]]} /></div></Section>}
       {!leader && <List><Fact label="Role">{me.role}</Fact></List>}
+      <AlertsRow />
       <Tip>You stay signed in on this phone.</Tip>
       <SignOut />
     </Page>

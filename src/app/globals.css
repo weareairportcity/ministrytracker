@@ -130,6 +130,8 @@
   .wait-late { animation: fade 200ms var(--ease-out) 500ms backwards; }
   .shake { animation: shake 320ms var(--ease-out); }
   .peek { animation: peek 1100ms var(--ease-in-out) 500ms; }
+  .alert-in { animation: alert-in 460ms var(--ease-out) backwards; }
+  .drop { transform-origin: calc(100% - 22px) 0; animation: pop 200ms var(--ease-out); }
   .spin { animation: spin 700ms linear infinite; }
   .sk { background: #ece6e6; border-radius: 6px; animation: sk 1.6s ease-in-out infinite; }
 }
@@ -173,6 +175,7 @@
 @keyframes grow { from { transform: scaleX(0); } }
 @keyframes sheet { from { transform: translateY(100%); } }
 @keyframes fade { from { opacity: 0; } }
+@keyframes alert-in { from { opacity: 0; transform: translateY(-130%); } }
 @keyframes spin { to { transform: rotate(360deg); } }
 @keyframes sk { 50% { opacity: 0.5; } }
 @keyframes swing { 20% { transform: rotate(14deg); } 40% { transform: rotate(-11deg); } 60% { transform: rotate(7deg); } 80% { transform: rotate(-4deg); } }
@@ -182,7 +185,7 @@
 /* Less motion: things still fade, but nothing travels. */
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after { animation: none !important; }
-  .in, .pop, .moment-sheet { animation: fade 200ms ease !important; }
+  .in, .pop, .moment-sheet, .alert-in, .drop { animation: fade 200ms ease !important; }
   .mark-wait { animation: breathe 1200ms ease-in-out infinite alternate !important; }
   .btn, .press, .slide, .bar > i { transition: none; }
   .btn:active:not(:disabled), .press:active { transform: none; }

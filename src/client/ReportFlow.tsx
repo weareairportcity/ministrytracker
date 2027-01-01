@@ -361,7 +361,7 @@ function Standing({ report, unit }: { report: Report; unit: LedUnit }) {
       foot={<div className="flex flex-col gap-3 md:flex-row">{!asked && <Submit busy={a.busy} icon={MessageSquareText} type="button" className="min-h-[52px]" onClick={() => a.run(async () => { await api("POST", `reports/${report.id}/ask`, {}); setAsked(true); })}>Ask to reopen</Submit>}<a className="btn btn-line min-h-[52px]" href={`#/fees/${unit.id}`}>See my fees</a></div>}>
       <List><Fact label="Fee"><span className={cx(report.owed > 0 && "text-danger")}>{report.owed > 0 ? cedis(report.owed) : "None yet"}</span></Fact><Fact label="Who pays">{line(unit.leader, `${unit.level.toLowerCase()} leader`)}</Fact><Fact label="Mark"><Badge tone="bad">Missed</Badge></Fact></List>
       {report.reviewNote && <Tip icon={MessageCircle}>The office says: {report.reviewNote}</Tip>}
-      {asked ? <div role="status"><Tip icon={Check} hue="green">We asked the office. You will get an SMS when it is open.</Tip></div> : <Tip>Only an admin can open it. You still pay the fee.</Tip>}
+      {asked ? <div role="status"><Tip icon={Check} hue="green">We asked the office. You will see it in Notices when it is open.</Tip></div> : <Tip>Only an admin can open it. You still pay the fee.</Tip>}
       <Problem error={a.error} />
     </Page>
   );
