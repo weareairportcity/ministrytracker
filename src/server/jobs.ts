@@ -2,20 +2,19 @@ import { when } from "@/shared/rules";
 import { query, tx } from "./db";
 import { checkPayment, paymentsReady } from "./moolre";
 import { closeDue, INCOMPLETE, notify, OB, syncObligations } from "./reports";
-import { sendSms } from "./sms";
 import { draftNextWeek } from "./weeks";
 
 /** Reminds units that haven't submitted. Each reminder goes once; one missed by over 30 minutes is skipped. */
 export async function sendReminders() {
   const due = await query(
-    `SELECT x.*, r.at reminder, t.phone FROM (${OB}) x
+    `SELECT x.*, r.at reminder FROM (${OB}) x
      JOIN LATERAL (SELECT unnest(COALESCE((SELECT reminders FROM services WHERE id = x.service_id), (SELECT reminders FROM week_meetings WHERE id = x.meeting_id))) at) r ON true
-     JOIN weeks w ON w.id = x.week_id LEFT JOIN leadership_terms t ON t.unit_id = x.unit_id AND t.role = 'leader' AND t.ended_at IS NULL
+     JOIN weeks w ON w.id = x.week_id
      WHERE x.status = 'expected' AND x.closed_at IS NULL AND x.due_at > now() AND r.at <= now() AND r.at > now() - interval '30 minutes' AND r.at > w.published_at`);
   await tx(async (q) => {
     for (const o of due)
-      await notify(q, { unitId: o.unit_id, key: `rem:${o.id}:${o.reminder.toISOString()}`, sms: o.phone, link: `report/${o.id}`, title: `${o.title} due ${when(o.due_at)}`,
-        body: `${o.unit_name}: ${o.meeting_id ? "send your meeting report" : "send your attendance"} in time to avoid a fee.` });
+      await notify(q, { unitId: o.unit_id, key: `rem:${o.id}:${o.reminder.toISOString()}`, link: `report/${o.id}`, title: `${o.title} is due`,
+        body: `${o.unit_name}: send it before ${when(o.due_at)}.` });
   });
 }
 
@@ -26,33 +25,17 @@ export async function sendReminders() {
 export async function remindDetails(hour = new Date().getUTCHours()) {
   if (hour < 9 || hour >= 20) return; // Ghana is on UTC
   const cells = await query(
-    `SELECT u.id, u.name, t.phone, count(*)::int n, min(p.name) one FROM people p
+    `SELECT u.id, u.name, count(*)::int n, min(p.name) one FROM people p
      JOIN units u ON u.id = p.unit_id AND u.archived_at IS NULL
      JOIN leadership_terms t ON t.unit_id = u.id AND t.role = 'leader' AND t.ended_at IS NULL
      WHERE ${INCOMPLETE} AND p.created_at < date_trunc('day', now())
        AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.unit_id = u.id AND n.dedupe_key LIKE 'details:%' AND n.created_at > now() - interval '7 days')
-     GROUP BY u.id, u.name, t.phone`);
+     GROUP BY u.id, u.name`);
   await tx(async (q) => {
     for (const c of cells)
-      await notify(q, { unitId: c.id, key: `details:${c.id}:${new Date().toISOString().slice(0, 10)}`, sms: c.phone, link: "people/incomplete", title: "Member details to complete",
+      await notify(q, { unitId: c.id, key: `details:${c.id}:${new Date().toISOString().slice(0, 10)}`, link: "people/incomplete", title: "Member details to complete",
         body: `${c.name}: ${c.n === 1 ? `${c.one}'s details are` : `${c.n} members' details are`} incomplete. Please add them.` });
   });
-}
-
-/** The address in a text opens the right screen. Reports get a short one, so the text stays one text long. */
-const address = (link: string) => `${process.env.APP_URL ?? ""}${link.startsWith("report/") ? `/r/${link.slice(7, 15)}` : `/#/${link}`}`;
-
-export async function sendQueuedSms() {
-  await query("UPDATE notifications SET sms_status = 'failed' WHERE sms_status = 'queued' AND created_at < now() - interval '3 hours'");
-  for (const n of await query("SELECT id, title, body, sms_phone, link FROM notifications WHERE sms_status = 'queued' ORDER BY id LIMIT 50")) {
-    try {
-      await sendSms(n.sms_phone, `${n.title}\n${n.body}${n.link ? `\n${address(n.link)}` : ""}`);
-      await query("UPDATE notifications SET sms_status = 'sent' WHERE id = $1", [n.id]);
-    } catch (e) {
-      console.error(`sms ${n.id}`, (e as Error).message);
-      await query("UPDATE notifications SET sms_attempts = sms_attempts + 1, sms_status = CASE WHEN sms_attempts >= 2 THEN 'failed' ELSE 'queued' END WHERE id = $1", [n.id]);
-    }
-  }
 }
 
 async function nudgeAdmins() {
@@ -74,7 +57,6 @@ export async function tick(healthy: () => Promise<boolean>) {
   await step("deadlines", () => tx(closeDue));
   await step("nudge", nudgeAdmins);
   await step("details", () => remindDetails());
-  await step("sms", sendQueuedSms);
   if (paymentsReady()) await step("payments", async () => {
     for (const p of await query("SELECT id FROM payments WHERE status = 'waiting' AND created_at > now() - interval '3 days' AND (checked_at IS NULL OR checked_at < now() - LEAST(interval '1 hour', (now() - created_at) / 10)) LIMIT 20")) await checkPayment(p.id);
   });

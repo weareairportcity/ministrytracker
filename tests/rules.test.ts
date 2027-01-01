@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { remindDetails, sendQueuedSms, sendReminders } from "@/server/jobs";
+import { remindDetails, sendReminders } from "@/server/jobs";
 import { pool, query, tx } from "@/server/db";
 import { closeDue, syncObligations } from "@/server/reports";
 import { sendCode, startLogin } from "@/server/auth";
 import { checkPayment } from "@/server/moolre";
-import { moolreFee, reportText, toPesewas, ghanaPhone } from "@/shared/rules";
+import { moolreFee, reportText, toPesewas, ghanaPhone, when } from "@/shared/rules";
 import { client, expire, fresh, level, report, root, signIn, unit, user } from "./helpers";
 
 type U = Awaited<ReturnType<typeof unit>>;
@@ -216,7 +216,7 @@ describe("deadlines and fees", () => {
     await query("UPDATE services SET reminders = ARRAY[now() - interval '1 minute']");
     await cell.api("POST", `reports/${(await ob(cell.id, "service")).id}/submit`, report({ marks: [{ personId: person, mark: "absent" }] }));
     await sendReminders(); await sendReminders();
-    expect(await query("SELECT unit_id, sms_phone FROM notifications WHERE dedupe_key LIKE 'rem:%'")).toEqual([{ unit_id: cell2.id, sms_phone: "0240000012" }]);
+    expect(await query("SELECT unit_id FROM notifications WHERE dedupe_key LIKE 'rem:%'")).toEqual([{ unit_id: cell2.id }]);
   });
 });
 
@@ -292,7 +292,7 @@ describe("sign-in", () => {
 });
 
 describe("details to complete", () => {
-  const notes = () => query("SELECT body, sms_phone FROM notifications WHERE dedupe_key LIKE 'details:%' AND unit_id=$1", [cell2.id]);
+  const notes = () => query("SELECT body FROM notifications WHERE dedupe_key LIKE 'details:%' AND unit_id=$1", [cell2.id]);
   it("reminds the cell leader from the next day, in the daytime, once a week, until complete", async () => {
     await query("UPDATE people SET archived_at=now() WHERE unit_id=$1", [cell2.id]);
     await query("DELETE FROM notifications WHERE dedupe_key LIKE 'details:%'");
@@ -303,7 +303,7 @@ describe("details to complete", () => {
     await remindDetails(3);
     expect(await notes()).toHaveLength(0); // night
     await remindDetails(10); await remindDetails(11);
-    expect(await notes()).toEqual([{ body: "Empowered Cell 3: Akua New's details are incomplete. Please add them.", sms_phone: "0240000012" }]);
+    expect(await notes()).toEqual([{ body: "Empowered Cell 3: Akua New's details are incomplete. Please add them." }]);
     await query("UPDATE notifications SET created_at = now() - interval '8 days', dedupe_key = dedupe_key || 'old' WHERE dedupe_key LIKE 'details:%'");
     await remindDetails(10);
     expect(await notes()).toHaveLength(2);
@@ -455,19 +455,17 @@ describe("church IDs", () => {
 });
 
 describe("saving leaders time", () => {
-  const texts = async () => (await readFile(process.env.SMS_LOG!, "utf8")).trim().split("\n").map((l) => JSON.parse(l) as { phone: string; text: string });
-  it("puts a short link to the report in the reminder text, and keeps it to one text", async () => {
+  const texts = () => readFile(process.env.SMS_LOG!, "utf8").then((t) => t.length, () => 0);
+  it("puts reminders in the app only, with the time and a link, and never as a text", async () => {
     await week();
-    process.env.APP_URL ??= "https://docket.example.org";
     await query("UPDATE services SET reminders = ARRAY[now() - interval '1 minute']; UPDATE weeks SET published_at = now() - interval '1 hour'");
+    const before = await texts();
     await sendReminders();
-    await query("UPDATE notifications SET sms_status = 'sent' WHERE sms_phone <> '0240000011'");
-    await sendQueuedSms();
     const o = await ob(cell.id, "service");
-    const sent = (await texts()).filter((t) => t.phone === "0240000011").pop()!.text;
-    expect(sent).toContain(`${process.env.APP_URL}/r/${o.id.slice(0, 8)}`);
-    expect(sent.length).toBeLessThanOrEqual(160);
-    expect((await cell.api("GET", "bundle")).notifications[0].link).toBe(`report/${o.id}`);
+    const [n] = (await cell.api("GET", "bundle")).notifications;
+    expect(n).toMatchObject({ link: `report/${o.id}`, title: "Sunday service is due", body: `Empowered Cell 2: send it before ${when(o.due_at)}.` });
+    expect(`${n.title} ${n.body}`).not.toMatch(/fee/i);
+    expect(await texts()).toBe(before);
   });
   it("starts the 90 days again each time the app is used", async () => {
     await query("UPDATE sessions SET expires_at = now() + interval '3 days'");
