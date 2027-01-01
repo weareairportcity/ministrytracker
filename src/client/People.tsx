@@ -29,7 +29,7 @@ export function People({ incomplete, find: first = "" }: { incomplete: boolean; 
   return (
     <Page title={own?.name ?? "People"} bar="People" lead={t ? `${n(t.members)}${t.incomplete ? `, ${t.incomplete} with missing details` : ""}` : own?.level ?? "Everyone in the church"} action={add && <a className="btn btn-main max-md:!hidden" href="#/member/new"><Plus size={18} strokeWidth={1.75} aria-hidden />Add member</a>}>
       {led.length > 1 && <Select label="Show" value={unit} onChange={setUnit}>{led.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</Select>}
-      {office && t && !first && <Kpis four><Kpi icon={UsersRound} hue="blue" label="Members" value={t.members} note={`In ${t.cells} ${t.cells === 1 ? "cell" : "cells"}`} /><Kpi icon={UserPlus} hue="teal" label="New" value={t.fresh} note="Last 7 days" /><Kpi icon={UserCheck} hue="violet" label="Visitors" value={t.visitors} note="Last 7 days" /><Kpi icon={UserRoundPen} hue="orange" label="To finish" value={t.incomplete} note="Missing details" /></Kpis>}
+      {office && t && !first && <Kpis four><Kpi icon={UsersRound} hue="main" label="Members" value={t.members} note={`In ${t.cells} ${t.cells === 1 ? "cell" : "cells"}`} /><Kpi icon={UserPlus} hue="teal" label="New" value={t.fresh} note="Last 7 days" /><Kpi icon={UserCheck} hue="violet" label="Visitors" value={t.visitors} note="Last 7 days" /><Kpi icon={UserRoundPen} hue="yellow" label="To finish" value={t.incomplete} note="Missing details" /></Kpis>}
       <div className="card">
         <div className="flex flex-col gap-3 border-b border-line p-3 lg:flex-row lg:items-center lg:justify-between">
           <div className="lg:order-2 lg:w-72"><Find label="Find a person" value={q} onChange={setQ} /></div>
@@ -42,12 +42,12 @@ export function People({ incomplete, find: first = "" }: { incomplete: boolean; 
             {people.map((p) => { const m = missing(p); return (
               <a key={p.id} href={`#/member/${p.id}`} className={`row ${COLS}`}>
                 <span className="flex min-w-0 flex-1 items-center gap-3"><Avatar name={p.name} /><span className="min-w-0"><span className="block leading-[1.4] font-medium break-words">{p.name}</span><span className="sub block tabular-nums lg:hidden">{line(p.code, (led.length > 1 || own?.hasBelow || office) && p.cell)}</span>{incomplete && <span className="sub block">Needs {m.join(", ")}</span>}</span></span>
-                <span className="hidden lg:block"><Code>{p.code}</Code></span><span className="hidden text-[15px] tabular-nums lg:block">{p.phone}</span><span className="hidden truncate text-[15px] lg:block">{p.cell}</span><span className="hidden lg:block"><Badge tone={p.designation && p.designation !== "Member" ? "info" : "soft"}>{p.designation ?? "Member"}</Badge></span>
-                {m.length ? <Badge tone="warn">{m.length} to add</Badge> : <span className="hidden text-[15px] text-mute lg:block">Complete</span>}
+                <span className="hidden lg:block"><Code>{p.code}</Code></span><span className="hidden text-[15px] tabular-nums lg:block">{p.phone}</span><span className="hidden truncate text-[15px] lg:block">{p.cell}</span><span className="hidden lg:block"><Badge tone={p.designation && p.designation !== "Member" ? "info" : "soft"} sign="star">{p.designation ?? "Member"}</Badge></span>
+                {m.length ? <Badge tone="warn" sign="plus">{m.length} to add</Badge> : <span className="hidden text-[15px] text-mute lg:block">Complete</span>}
               </a>); })}
             {r.data.people.length === 500 && <p className="sub px-[18px] py-3">Showing the first 500. Search to find someone.</p>}
           </div>
-          : find ? <Empty icon={SearchX} hue="orange" title={`No one called ${find}`}><p>Check the spelling or add them.</p><div className="flex flex-wrap justify-center gap-2">{add && <a className="btn btn-main" href="#/member/new">Add a person</a>}<button type="button" className="btn btn-line" onClick={() => setQ("")}>Clear search</button></div></Empty>
+          : find ? <Empty icon={SearchX} hue="yellow" title={`No one called ${find}`}><p>Check the spelling or add them.</p><div className="flex flex-wrap justify-center gap-2">{add && <a className="btn btn-main" href="#/member/new">Add a person</a>}<button type="button" className="btn btn-line" onClick={() => setQ("")}>Clear search</button></div></Empty>
           : incomplete ? <Empty art icon={CheckCheck} hue="green" title="All details are complete" />
           : <Empty art icon={UserPlus} title="Add your first person"><p>Then you can mark attendance.</p>{add && <a className="btn btn-main" href="#/member/new">Add a person</a>}</Empty>}
       </div>
@@ -84,7 +84,7 @@ function FindPerson({ id, units, edit }: { id: string; units: UnitsRes; edit?: b
     setHit(null);
   })(); }, [id, bundle, units]);
   if (hit === undefined) return <Page title="Member" back="people"><Loading rows={6} /></Page>;
-  if (!hit) return <Page title="Member" back="people"><Empty art icon={UserRoundX} hue="orange" title="Person not found"><p>They may have moved.</p></Empty></Page>;
+  if (!hit) return <Page title="Member" back="people"><Empty art icon={UserRoundX} hue="yellow" title="Person not found"><p>They may have moved.</p></Empty></Page>;
   const canEdit = bundle!.me.kind === "leader" || can("people.manage");
   return edit && canEdit ? <Form person={hit.p} designations={hit.d} units={units} canEdit /> : <Profile p={hit.p} canEdit={canEdit} />;
 }

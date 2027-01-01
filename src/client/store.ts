@@ -16,11 +16,15 @@ export type LedUnit = {
   id: string; code: string; name: string; level: string; role: string; termId: string; leader: string | null; holdsMembers: boolean; hasMeetings: boolean; hasBelow: boolean; balance: number;
   incomplete: number; cells: { id: string; code: string; name: string }[]; people: Member[]; visitors: Contact[]; obligations: Report[];
 };
+/** `kind` and `about` say what it is for; `todo`, whether it still waits for somebody. */
+export type Notice = { id: number; title: string; body: string; link: string | null; created_at: string; read_at: string | null; kind: string; about: string; todo: boolean };
 export type Bundle = {
   now: string; me: { kind: "user" | "leader"; id: string; code: string; name: string; role: string; perms: Permission[]; mustChange: boolean };
   units: LedUnit[]; recipients: { id: string; name: string }[]; paymentsReady: boolean;
   counts: { people: number; units: number; reviews: number; offerings: number } | null;
-  notifications: { id: number; title: string; body: string; link: string | null; created_at: string; read_at: string | null }[];
+  notifications: Notice[];
+  /** What a phone needs before it can ask for alerts. Null: alerts are not set up on the server. */
+  pushKey?: string | null;
 };
 export type NewPerson = Contact & { cellId: string };
 export type Draft = { reportId: string; baseVersion: number; marks: Record<string, Mark>; newPeople: NewPerson[]; visitors: Contact[]; offering: string; recipientId: string; photo: ArrayBuffer | null };
@@ -69,8 +73,8 @@ export async function api<T = Record<string, unknown>>(method: string, path: str
 
 export type Toast = { id: number; text: string; sub?: string; bad?: boolean; to?: [string, string] };
 /** `fresh`: the server has answered since the app was opened. `ended`: signed out by the server, not by choice. `photo`: how much of a photo has gone, 0 to 1. */
-type State = { phase: "loading" | "out" | "in"; bundle: Bundle | null; outbox: Outgoing[]; online: boolean; sending: boolean; fresh: boolean; ended: boolean; photo: number; toast: Toast | null };
-let state: State = { phase: "loading", bundle: null, outbox: [], online: true, sending: false, fresh: false, ended: false, photo: 0, toast: null };
+type State = { phase: "loading" | "out" | "in"; bundle: Bundle | null; outbox: Outgoing[]; online: boolean; sending: boolean; fresh: boolean; ended: boolean; photo: number; toast: Toast | null; banner: Notice | null };
+let state: State = { phase: "loading", bundle: null, outbox: [], online: true, sending: false, fresh: false, ended: false, photo: 0, toast: null, banner: null };
 const subs = new Set<() => void>();
 const set = (s: Partial<State>) => { state = { ...state, ...s }; subs.forEach((f) => f()); };
 export const useStore = () => useSyncExternalStore((f) => { subs.add(f); return () => subs.delete(f); }, () => state, () => state);
@@ -81,10 +85,17 @@ export const askSignIn = () => set({ ended: false });
 export const useMe = () => useStore().bundle!.me;
 export const can = (p: Permission) => Boolean(state.bundle?.me.perms.includes(p));
 
+export const closeBanner = () => set({ banner: null });
+/** Opened from the Home Screen, like any other app. */
+export const installed = () => matchMedia("(display-mode: standalone)").matches || (navigator as { standalone?: boolean }).standalone === true;
+
 export async function refresh() {
-  const bundle = await api<Bundle>("GET", "bundle");
+  const bundle = await api<Bundle>("GET", `bundle${installed() ? "?installed=1" : ""}`);
   await put("kv", "bundle", bundle);
-  set({ bundle, phase: "in", fresh: true, ended: false });
+  const old = state.bundle, last = old?.me.id === bundle.me.id ? Math.max(0, ...old.notifications.map((n) => n.id)) : Infinity;
+  const news = bundle.notifications.find((n) => n.id > last && !n.read_at && !(n.link && where() === `#/${n.link}`) && where() !== "#/notices");
+  set({ bundle, phase: "in", fresh: true, ended: false, ...(news && { banner: news }) });
+  if (news) setTimeout(() => { if (state.banner?.id === news.id) closeBanner(); }, 7000);
 }
 
 export async function boot() {
@@ -100,6 +111,7 @@ export async function boot() {
 export async function signOut() {
   if (state.outbox.some((o) => o.owner === state.bundle?.me.id)) throw new Error("A report on this phone hasn't been sent yet. Send it before signing out.");
   await api("POST", "auth/logout");
+  await navigator.serviceWorker?.getRegistration().then((r) => r?.pushManager?.getSubscription()).then((s) => s?.unsubscribe()).catch(() => {}); // the next person here gets their own
   for (const s of ["kv", "drafts"]) await idb(s, "readwrite", (o) => o.clear());
   set({ bundle: null, phase: "out" });
   location.hash = "#/";
@@ -176,16 +188,20 @@ export async function flush() {
 export function useSync() {
   useEffect(() => {
     void boot();
-    const go = () => { set({ online: navigator.onLine }); if (navigator.onLine && state.phase === "in") { void flush().then(() => refresh().catch(() => {})); } };
-    const seen = () => { if (document.visibilityState === "visible") go(); };
-    addEventListener("online", go); addEventListener("offline", go); document.addEventListener("visibilitychange", seen);
+    const wake = () => { set({ online: navigator.onLine }); if (navigator.onLine && state.phase === "in") { void flush().then(() => refresh().catch(() => {})); } };
+    const seen = () => { if (document.visibilityState === "visible") wake(); };
+    addEventListener("online", wake); addEventListener("offline", wake); document.addEventListener("visibilitychange", seen);
     const t = setInterval(() => { if (state.outbox.length) void flush(); }, 20_000);
+    const look = setInterval(() => { if (state.phase === "in" && state.online && document.visibilityState === "visible") void refresh().catch(() => {}); }, 180_000);
+    // An alert that came while the app is open, or one that was tapped.
+    const told = (e: MessageEvent) => { if (e.data?.type === "notice" && state.phase === "in") void refresh().catch(() => {}); if (e.data?.type === "go") go(String(e.data.link)); };
+    navigator.serviceWorker?.addEventListener("message", told);
     if ("serviceWorker" in navigator && process.env.NODE_ENV === "production")
       navigator.serviceWorker.register("/sw.js").then(() => navigator.serviceWorker.ready).then((r) => {
-        const urls = ["/icon-192.png", "/church.png", ...performance.getEntriesByType("resource").map((e) => new URL(e.name)).filter((u) => u.origin === location.origin && u.pathname.startsWith("/_next/static/")).map((u) => u.pathname + u.search)];
+        const urls = ["/icon-192.png", ...performance.getEntriesByType("resource").map((e) => new URL(e.name)).filter((u) => u.origin === location.origin && u.pathname.startsWith("/_next/static/")).map((u) => u.pathname + u.search)];
         r.active?.postMessage({ type: "keep", urls });
       }).catch(() => {});
-    return () => { removeEventListener("online", go); removeEventListener("offline", go); document.removeEventListener("visibilitychange", seen); clearInterval(t); };
+    return () => { removeEventListener("online", wake); removeEventListener("offline", wake); document.removeEventListener("visibilitychange", seen); clearInterval(t); clearInterval(look); navigator.serviceWorker?.removeEventListener("message", told); };
   }, []);
 }
 

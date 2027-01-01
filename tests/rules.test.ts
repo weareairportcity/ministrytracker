@@ -1,12 +1,13 @@
 import { randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { remindDetails, sendReminders } from "@/server/jobs";
 import { pool, query, tx } from "@/server/db";
+import { sendPushes } from "@/server/push";
 import { closeDue, syncObligations } from "@/server/reports";
 import { sendCode, startLogin } from "@/server/auth";
 import { checkPayment } from "@/server/moolre";
-import { moolreFee, reportText, toPesewas, ghanaPhone, when } from "@/shared/rules";
+import { dueWords, laterTime, moolreFee, reportText, toPesewas, ghanaPhone } from "@/shared/rules";
 import { client, expire, fresh, level, report, root, signIn, unit, user } from "./helpers";
 
 type U = Awaited<ReturnType<typeof unit>>;
@@ -303,7 +304,7 @@ describe("details to complete", () => {
     await remindDetails(3);
     expect(await notes()).toHaveLength(0); // night
     await remindDetails(10); await remindDetails(11);
-    expect(await notes()).toEqual([{ body: "Empowered Cell 3: Akua New's details are incomplete. Please add them." }]);
+    expect(await notes()).toEqual([{ body: "Empowered Cell 3: add their birthday and address." }]);
     await query("UPDATE notifications SET created_at = now() - interval '8 days', dedupe_key = dedupe_key || 'old' WHERE dedupe_key LIKE 'details:%'");
     await remindDetails(10);
     expect(await notes()).toHaveLength(2);
@@ -463,7 +464,7 @@ describe("saving leaders time", () => {
     await sendReminders();
     const o = await ob(cell.id, "service");
     const [n] = (await cell.api("GET", "bundle")).notifications;
-    expect(n).toMatchObject({ link: `report/${o.id}`, title: "Sunday service is due", body: `Empowered Cell 2: send it before ${when(o.due_at)}.` });
+    expect(n).toMatchObject({ link: `report/${o.id}`, kind: "rem", about: o.id, todo: true, ...dueWords("Sunday service", "Empowered Cell 2", o.due_at) });
     expect(`${n.title} ${n.body}`).not.toMatch(/fee/i);
     expect(await texts()).toBe(before);
   });
@@ -485,5 +486,125 @@ describe("saving leaders time", () => {
     expect(notes.length).toBe(new Set(notes.map((n) => n.name)).size);
     expect(notes.map((n) => n.name)).toContain("Ada Admin");
     expect(notes[0].title).toBe("Empowered Cell 2 wants to send a late report");
+  });
+});
+
+describe("reminder words", () => {
+  const now = new Date("2027-01-03T09:00:00Z"), due = new Date("2027-01-03T23:59:00Z");
+  it("says tonight, today or the day", () => {
+    expect(dueWords("Sunday service", "Grace Cell", due, now)).toEqual({ title: "Sunday service is due tonight", body: "Grace Cell: send it before 11:59pm." });
+    expect(dueWords("Sunday service", "Grace Cell", new Date("2027-01-03T14:00:00Z"), now).title).toBe("Sunday service is due today");
+    expect(dueWords("Cell meeting", "Grace Cell", new Date("2027-01-09T23:59:00Z"), now)).toEqual({ title: "Cell meeting is due Sat 9 Jan", body: "Grace Cell: send it before 11:59pm." });
+  });
+  it("offers one more reminder only when it would still help", () => {
+    expect(laterTime(due, now)).toEqual({ at: new Date("2027-01-03T22:00:00Z"), label: "10pm" });
+    expect(laterTime(new Date("2027-01-06T23:00:00Z"), new Date("2027-01-06T20:00:00Z"))?.label).toBe("10pm");
+    expect(laterTime(due, new Date("2027-01-03T21:45:00Z"))).toBeNull();
+    expect(laterTime(due, new Date("2027-01-02T09:00:00Z"))).toBeNull();
+  });
+});
+
+describe("alerts on phones", () => {
+  const at = (n: string) => ({ endpoint: `https://fcm.googleapis.com/fcm/send/${n}`, keys: { p256dh: "B".repeat(87), auth: "a".repeat(22) } });
+  const rung = async () => (await readFile(process.env.PUSH_LOG!, "utf8").catch(() => "")).trim().split("\n").filter(Boolean).map((l) => JSON.parse(l));
+  const clear = () => writeFile(process.env.PUSH_LOG!, "");
+  const remind = async () => {
+    await query("UPDATE services SET reminders = ARRAY[now() - interval '1 minute'] WHERE cancelled_at IS NULL");
+    await query("UPDATE weeks SET published_at = now() - interval '1 hour'");
+    await sendReminders();
+  };
+  beforeAll(async () => { await week(); await query("UPDATE notifications SET pushed_at = now()"); await clear(); });
+
+  it("only takes addresses of the browsers' own services", async () => {
+    for (const endpoint of ["http://fcm.googleapis.com/x", "https://169.254.169.254/latest", "https://fcm.googleapis.com.evil.example/x", "https://fcm.googleapis.com:8443/x", "https://localhost/x"])
+      expect((await cell.api("POST", "alerts", { ...at("x"), endpoint })).status).toBe(400);
+    expect(await query("SELECT 1 FROM push_subscriptions")).toHaveLength(0);
+  });
+  it("rings the unit's own phones, once", async () => {
+    expect((await cell.api("POST", "alerts", at("yaa"))).status).toBe(200);
+    expect((await cell2.api("POST", "alerts", at("kofi"))).status).toBe(200);
+    await remind(); await sendPushes(); await sendPushes();
+    const mine = (await rung()).filter((r) => r.endpoint.endsWith("/yaa"));
+    expect(mine).toHaveLength(1);
+    expect(mine[0]).toMatchObject({ act: "Open report", link: expect.stringMatching(/^report\//), title: expect.stringMatching(/^Sunday service is due/) });
+    expect(JSON.stringify(mine)).not.toMatch(/fee/i);
+  });
+  it("reminds again later, unless the report has gone in", async () => {
+    const o = await ob(cell.id, "service");
+    const [n] = await query("SELECT id FROM notifications WHERE dedupe_key LIKE $1", [`rem:${o.id}:%`]);
+    expect((await cell2.api("POST", "notifications/later", { id: n.id })).status).toBe(409); // not theirs
+    const [s] = await query("SELECT session_hash FROM push_subscriptions WHERE endpoint LIKE '%/yaa'");
+    const set = () => query("INSERT INTO push_later VALUES ($1,$2, now() - interval '1 second')", [n.id, s.session_hash]);
+    await clear(); await set(); await sendPushes();
+    expect(await rung()).toMatchObject([{ endpoint: at("yaa").endpoint, later: null }]);
+    await query("UPDATE obligations SET status = 'submitted' WHERE id = $1", [o.id]);
+    await clear(); await set(); await sendPushes();
+    expect(await rung()).toHaveLength(0);
+    expect((await cell.api("GET", "bundle")).notifications.find((x: { id: number }) => x.id === n.id).todo).toBe(false);
+  });
+  it("stops at sign-out", async () => {
+    const token = await signIn(cell.login.username, "password1", "0240000011"), out = client(token);
+    await out("POST", "alerts", at("old-phone"));
+    await out("POST", "auth/logout");
+    expect(await query("SELECT 1 FROM push_subscriptions WHERE endpoint LIKE '%old-phone'")).toHaveLength(0);
+  });
+});
+
+describe("support", () => {
+  let help: typeof admin;
+  beforeAll(async () => { help = await user("Kwame Help", "0240000077", "Support"); });
+
+  it("is for support only", async () => {
+    for (const who of [admin, pastor, staff, external, cell])
+      for (const [m, path, b] of [["GET", "support"], ["GET", "support/logs"], ["POST", "support/login", { kind: "user", id: admin.id }]] as const)
+        expect((await who.api(m, path, b)).status).toBe(403);
+    expect((await help.api("GET", "support")).status).toBe(200);
+  });
+  it("lists each person once, with their last sign-in", async () => {
+    await cell.api("GET", "bundle?installed=1");
+    const users = (await help.api("GET", "support")).users as Record<string, unknown>[];
+    const yaa = users.filter((u) => u.name === "Yaa Osei");
+    expect(yaa).toHaveLength(1);
+    expect(yaa[0]).toMatchObject({ kind: "leader", installed: true, alerts: true, fresh: false });
+    expect(+new Date(yaa[0].lastIn as string)).toBeGreaterThan(Date.now() - 3600e3);
+    expect(JSON.stringify(users)).not.toMatch(/0\d{9}/);
+  });
+  it("sees no money anywhere", async () => {
+    for (const path of ["fees", "offerings", `fees/${cell.id}`]) expect((await help.api("GET", path)).status).toBe(403);
+    const o = await ob(cell.id, "meeting");
+    await query("UPDATE obligations SET offering_pesewas = 25050, offering_status = 'pending', recipient_id = $2 WHERE id = $1", [o.id, admin.id]);
+    const seen = JSON.stringify([await help.api("GET", `events/${o.meeting_id}/reports`), await help.api("GET", `reports/${o.id}`), await help.api("GET", "overview")]);
+    expect(seen).not.toContain("25050");
+    expect(JSON.stringify(await admin.api("GET", `events/${o.meeting_id}/reports`))).toContain("25050");
+    expect((await help.api("POST", "fees/waive", { obligationId: o.id, reason: "please" })).status).toBe(403);
+  });
+  it("logs sign-ins and texts without passwords, codes or whole numbers", async () => {
+    const pass = "secret-wrong-pass";
+    await startLogin(cell.login.username, pass, "logs").catch(() => {});
+    await startLogin("my-password-by-mistake", pass, "logs").catch(() => {});
+    const c = await startLogin(cell.login.username, "password1", "logs");
+    await sendCode(c.challenge, c.people[0].id);
+    const all = (await help.api("GET", "support/logs")) as unknown as { action: string; about: string; who: string; problem: boolean }[];
+    expect(all[0]).toMatchObject({ action: "text.sent", about: "Sign-in code to 024 ••• 0011" });
+    expect(all[1]).toMatchObject({ action: "auth.wrong", who: "Empowered Cell 2", problem: true });
+    const raw = JSON.stringify(await query("SELECT * FROM audit_log WHERE action LIKE 'auth.%' OR action LIKE 'text.%'"));
+    expect(raw).not.toMatch(/0\d{9}|secret-wrong|by-mistake/);
+    const problems = (await help.api("GET", "support/logs?kind=problems")) as unknown as { problem: boolean }[];
+    expect(problems.length).toBeGreaterThan(0);
+    expect(problems.every((l) => l.problem)).toBe(true);
+    expect((await help.api("GET", "support/logs?kind=nope")).status).toBe(400);
+    expect(JSON.stringify(await admin.api("GET", "history"))).not.toContain("auth.");
+  });
+  it("sends a first login again, but never touches one in use", async () => {
+    const u = await admin.api("POST", "units", { parentId: fel.id, levelId: await level("Cell"), name: "New Cell", leader: { name: "Nii New", phone: "0240000088" }, text: false });
+    const nii = (await help.api("GET", "support")).users.find((x: { name: string }) => x.name === "Nii New");
+    expect(nii).toMatchObject({ lastIn: null, fresh: true });
+    const r = await help.api("POST", "support/login", { kind: "leader", id: nii.id });
+    expect(r.status).toBe(200);
+    expect(JSON.stringify(r)).not.toMatch(/password/i);
+    await expect(startLogin(u.login.username, u.login.password, "again")).rejects.toThrow(); // the first one no longer works
+    const kojo = (await help.api("GET", "support")).users.find((x: { name: string }) => x.name === "Yaa Osei");
+    expect((await help.api("POST", "support/login", { kind: "leader", id: kojo.id })).status).toBe(409);
+    expect((await help.api("POST", "support/login", { kind: "user", id: admin.id })).status).toBe(409);
   });
 });

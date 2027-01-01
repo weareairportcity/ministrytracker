@@ -2,27 +2,26 @@
 @import "@fontsource-variable/manrope";
 
 @theme static {
-  --color-page: #eef5f7;
+  --color-page: #f6f4f4;
   --color-card: #ffffff;
-  --color-soft: #f2f6f8;
-  --color-line: #e1e8ec;
-  --color-control: #cfd9df;
-  --color-ring: #7c8a96;
-  --color-primary: #1f5bd8;
-  --color-strong: #184bb4;
-  --color-tint: #edf3fd;
-  --color-ink: #0d1b2a;
-  --color-mute: #52606d;
-  --color-note: #46535f;
-  --color-danger: #c4242a;
+  --color-soft: #f7f5f5;
+  --color-line: #eae5e5;
+  --color-control: #d9d1d1;
+  --color-ring: #8b7f7f;
+  --color-primary: #ff5406;
+  --color-strong: #c23f00;
+  --color-tint: #fff0e8;
+  --color-ink: #1b1212;
+  --color-mute: #655a5a;
+  --color-note: #54494a;
+  --color-danger: #8f1239;
   --color-good: #0b6b63;
-  --color-blue: #3b82f6;
+  --color-main: #ff5406;
   --color-teal: #2ec4b6;
-  --color-orange: #f59e3b;
   --color-violet: #8b7cf6;
   --color-green: #6cc76a;
-  --color-yellow: #f2c94c;
-  --color-red: #ef5a5a;
+  --color-yellow: #dba400;
+  --color-wine: #a61b4b;
   --font-sans: "Manrope Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", roboto, arial, sans-serif;
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
@@ -36,8 +35,8 @@
   h2 { font-size: 16px; line-height: 1.4; font-weight: 600; }
   button, a, summary, select, label { touch-action: manipulation; }
   button:not(:disabled), select, summary { cursor: pointer; }
-  ::selection { background: #cfe0fb; }
-  :focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+  ::selection { background: #ffdcc9; }
+  :focus-visible { outline: 2px solid var(--color-ink); outline-offset: 2px; }
   input, select, textarea { accent-color: var(--color-primary); }
   dialog { color: inherit; }
 }
@@ -45,30 +44,33 @@
 @layer components {
   .sub { font-size: 14px; line-height: 1.43; color: var(--color-mute); }
   .lead { font-size: 15px; line-height: 1.55; color: var(--color-mute); text-wrap: pretty; }
-  .link { display: inline-flex; align-items: center; min-height: 44px; font-size: 15px; font-weight: 500; color: var(--color-primary); }
+  .link { display: inline-flex; align-items: center; min-height: 44px; font-size: 15px; font-weight: 600; color: var(--color-strong); }
 
   /* Buttons */
   .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; padding: 8px 18px; border: 1px solid transparent; border-radius: 12px; font-weight: 500; white-space: nowrap; transition: transform 160ms var(--ease-out), opacity 160ms ease, background-color 200ms ease, border-color 200ms ease; }
   .btn:active:not(:disabled), .press:active { transform: scale(0.97); }
   .btn:disabled { opacity: 0.45; cursor: not-allowed; }
   .btn svg { flex: none; }
-  .btn-main { background: var(--color-primary); color: #fff; }
+  /* White on this orange is readable only when large and bold, hence 19px. */
+  .btn-main, .pill { background: var(--color-primary); color: #fff; font-size: 19px; font-weight: 700; letter-spacing: -0.01em; }
+  .btn-main { padding-inline: 22px; }
   .btn-line { background: var(--color-card); border-color: var(--color-control); }
   .btn-text { color: var(--color-mute); }
-  .btn-danger { background: var(--color-card); border-color: #eab4b1; color: var(--color-danger); }
+  .btn-danger { background: var(--color-card); border-color: #dfb3c2; color: var(--color-danger); }
   .btn-stop { background: var(--color-danger); color: #fff; }
   .btn-icon { width: 44px; min-height: 44px; padding: 0; flex: none; border-radius: 10px; color: var(--color-mute); }
-  .pill { width: 100%; min-height: 56px; border-radius: 9999px; background: var(--color-ink); color: #fff; }
+  .pill { width: 100%; min-height: 56px; border-radius: 9999px; }
   .quiet { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 48px; font-weight: 500; }
   .press { transition: transform 160ms var(--ease-out), background-color 200ms ease; }
 
   /* Fields */
   .field { width: 100%; min-height: 48px; border-radius: 12px; background: var(--color-card); border: 1px solid var(--color-ring); padding: 8px 14px; font-size: 16px; color: var(--color-ink); transition: border-color 160ms ease; }
   .field::placeholder { color: var(--color-mute); opacity: 1; }
-  .field:focus { outline: 2px solid var(--color-primary); outline-offset: -1px; }
+  /* Dark, not orange: a coloured box would look like a mistake. */
+  .field:focus { outline: 2px solid var(--color-ink); outline-offset: -1px; }
   .field:disabled { background: var(--color-soft); }
   .field[aria-invalid="true"] { border: 2px solid var(--color-danger); padding-inline: 13px; animation: shake 320ms var(--ease-out); }
-  select.field { appearance: none; padding-right: 40px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' fill='none' stroke='%230d1b2a' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 8 5 5 5-5'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 12px center; }
+  select.field { appearance: none; padding-right: 40px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' fill='none' stroke='%231b1212' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 8 5 5 5-5'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 12px center; }
   .tickbox { appearance: none; flex: none; display: grid; place-items: center; width: 24px; height: 24px; border: 1px solid var(--color-ring); border-radius: 7px; background: var(--color-card); cursor: inherit; transition: background-color 160ms ease, border-color 160ms ease; }
   .tickbox::before { content: ""; width: 14px; height: 14px; background: #fff; clip-path: polygon(8% 50%, 20% 38%, 40% 58%, 80% 16%, 92% 28%, 40% 82%); opacity: 0; transform: scale(0.6); transition: transform 200ms var(--ease-out), opacity 120ms ease; }
   .tickbox:checked { background: var(--color-primary); border-color: var(--color-primary); }
@@ -81,15 +83,16 @@
   .row { display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 10px 18px; width: 100%; text-align: left; }
   a.row, button.row, label.row { transition: background-color 160ms ease; }
   a.row:active, button.row:active, label.row:active { background: var(--color-soft); }
-  .badge { display: inline-flex; align-items: center; gap: 6px; border-radius: 6px; padding: 3px 8px; font-size: 13px; line-height: 1.4; font-weight: 500; white-space: nowrap; }
-  .badge > i { width: 6px; height: 6px; border-radius: 6px; background: currentColor; }
+  .badge { display: inline-flex; align-items: center; gap: 6px; border-radius: 14px; padding: 4px 12px; font-size: 13px; line-height: 20px; font-weight: 600; white-space: nowrap; }
+  .badge:has(> svg) { padding-left: 4px; padding-right: 11px; }
+  .badge > svg { flex: none; }
   .code { display: inline-block; padding: 2px 7px; border-radius: 6px; background: var(--color-soft); color: var(--color-mute); font-size: 13px; line-height: 1.45; font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .bar { display: block; height: 6px; border-radius: 6px; background: var(--color-soft); overflow: hidden; }
-  .bar > i { display: block; height: 100%; border-radius: 6px; background: var(--color-blue); transform-origin: left; transition: width 420ms var(--ease-out); animation: grow 700ms var(--ease-out) 160ms backwards; }
+  .bar > i { display: block; height: 100%; border-radius: 6px; background: var(--color-main); transform-origin: left; transition: width 420ms var(--ease-out); animation: grow 700ms var(--ease-out) 160ms backwards; }
 
   /* Sheets: up from the bottom on a phone, in the middle on a wider screen */
   .sheet { margin: auto auto 0; width: 100%; max-width: 100%; max-height: 92dvh; overflow-y: auto; overscroll-behavior: contain; background: var(--color-card); border-radius: 32px 32px 0 0; padding: 0 20px calc(24px + env(safe-area-inset-bottom)); transition: transform 380ms var(--ease-drawer), opacity 220ms ease; }
-  .sheet::backdrop { background: rgb(13 27 42 / 0.45); transition: opacity 260ms ease; }
+  .sheet::backdrop { background: rgb(27 18 18 / 0.45); transition: opacity 260ms ease; }
   .sheet[data-leaving] { transform: translateY(100%); pointer-events: none; transition-duration: 220ms; }
   .sheet[data-leaving]::backdrop { opacity: 0; transition-duration: 200ms; }
   @starting-style {
@@ -109,24 +112,28 @@
   .digit { animation: digit 360ms var(--ease-out) 120ms backwards; }
   .swing { transform-origin: 50% 10%; animation: swing 900ms var(--ease-out) 300ms; }
   .slide { transition: transform 280ms var(--ease-in-out), opacity 160ms ease; }
-  .rise { animation: rise 620ms var(--ease-out) backwards; }
+  .deal { transform-box: fill-box; transform-origin: 50% 100%; animation: deal 520ms var(--ease-out) backwards; }
+  .deal > g { filter: drop-shadow(0 calc(var(--k) * 3px) calc(var(--k) * 9px) rgb(96 28 0 / 0.16)); }
+  .deal-later:not([data-seen]) :is(.deal, .tk) { animation: none; opacity: 0; }
   .tk { transform-box: fill-box; transform-origin: center; animation: tk 320ms var(--ease-out) backwards; }
-  .church { animation: church 700ms var(--ease-out); }
+  .logo-in { animation: logo-in 700ms var(--ease-out); }
   .gather { animation: gather 420ms cubic-bezier(0.34, 1.4, 0.64, 1) backwards; }
   .ringin { stroke-dasharray: 760; animation: ring 900ms var(--ease-out); }
-  .flip-pad { transform-style: preserve-3d; animation: flip-pad 2100ms linear; }
+  .flip-pad { transform-style: preserve-3d; }
   .flip-page { transform-origin: 6% 50%; transform: translateZ(var(--z)); will-change: transform; animation: flip-out 700ms cubic-bezier(0.37, 0, 0.63, 1) both, flip-back 340ms cubic-bezier(0.37, 0, 0.63, 1) forwards; }
   .print-slip { animation: print-slip 900ms 120ms both; }
   .print-slot { opacity: 0; animation: print-slot 1240ms; }
   .print-tick { stroke-dasharray: 1 2; animation: mark-draw 360ms var(--ease-out) 1020ms backwards; }
-  .mark-pad { fill: var(--color-primary); animation: mark-pad 1900ms linear infinite; }
+  .mark-pad { opacity: 0; animation: mark-pad 1900ms linear infinite; }
   .mark-slip { transform-box: fill-box; transform-origin: 0 100%; animation: mark-slip 1900ms infinite; }
   .mark-tick { stroke-dasharray: 1 2; animation: mark-tick 1900ms infinite; }
   .wait-late { animation: fade 200ms var(--ease-out) 500ms backwards; }
   .shake { animation: shake 320ms var(--ease-out); }
   .peek { animation: peek 1100ms var(--ease-in-out) 500ms; }
+  .alert-in { animation: alert-in 460ms var(--ease-out) backwards; }
+  .drop { transform-origin: calc(100% - 22px) 0; animation: pop 200ms var(--ease-out); }
   .spin { animation: spin 700ms linear infinite; }
-  .sk { background: #e6edf1; border-radius: 6px; animation: sk 1.6s ease-in-out infinite; }
+  .sk { background: #ece6e6; border-radius: 6px; animation: sk 1.6s ease-in-out infinite; }
 }
 
 @media (min-width: 768px) {
@@ -137,12 +144,11 @@
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .btn-main:hover:not(:disabled) { background: var(--color-strong); }
-  .btn-stop:hover:not(:disabled) { background: #a81d23; }
-  .pill:hover:not(:disabled) { background: #1c2e42; }
+  .btn-main:hover:not(:disabled), .pill:hover:not(:disabled) { filter: brightness(0.92); }
+  .btn-stop:hover:not(:disabled) { background: #741030; }
   .btn-line:hover:not(:disabled), .btn-text:hover:not(:disabled), .btn-icon:hover:not(:disabled) { background: var(--color-soft); }
-  .btn-danger:hover:not(:disabled) { background: #fdeae8; }
-  a.row:hover, button.row:hover, label.row:hover { background: #f8fafb; }
+  .btn-danger:hover:not(:disabled) { background: #fbecf1; }
+  a.row:hover, button.row:hover, label.row:hover { background: #fbf9f9; }
   .link:hover { text-decoration: underline; text-underline-offset: 4px; }
 }
 
@@ -150,25 +156,26 @@
 @keyframes draw { from { stroke-dashoffset: 30; } }
 @keyframes pop { from { opacity: 0.3; transform: scale(0.92); } }
 @keyframes digit { from { opacity: 0; transform: translateY(10px); filter: blur(3px); } }
-@keyframes rise { from { opacity: 0; transform: translateY(60px); } }
+/* A sheet of paper dealt onto the pile. */
+@keyframes deal { from { transform: translateY(460px) rotate(5deg); } }
 @keyframes tk { from { opacity: 0; transform: scale(0.4); } 60% { opacity: 1; transform: scale(1.15); } }
-@keyframes church { from { opacity: 0; clip-path: inset(0 50% 0 50%); } to { opacity: 1; clip-path: inset(0); } }
+@keyframes logo-in { from { opacity: 0; clip-path: inset(0 50% 0 50%); } to { opacity: 1; clip-path: inset(0); } }
 @keyframes gather { from { opacity: 0; transform: scale(0.6); } }
 @keyframes ring { from { stroke-dashoffset: 760; } }
 @keyframes breathe { to { opacity: 0.45; } }
-/* Out at an even pace, back in half the time. The pad slides over while it is open, to stay in the middle. */
+/* Out at an even pace, back in half the time. The pad itself never moves. */
 @keyframes flip-out { from { transform: rotateY(0deg) translateZ(var(--z)); } to { transform: rotateY(-180deg) translateZ(var(--z)); } }
 @keyframes flip-back { from { transform: rotateY(-180deg) translateZ(var(--z)); } to { transform: rotateY(0deg) translateZ(var(--z)); } }
-@keyframes flip-pad { 0%, 6% { transform: none; animation-timing-function: cubic-bezier(0.37, 0, 0.63, 1); } 40%, 74% { transform: translateX(44%); animation-timing-function: cubic-bezier(0.37, 0, 0.63, 1); } 100% { transform: none; } }
 @keyframes print-slip { 0% { transform: translateY(-74px); animation-timing-function: cubic-bezier(0.23, 1, 0.32, 1); } 25% { transform: translateY(-56px); animation-timing-function: cubic-bezier(0.23, 1, 0.32, 1); } 50% { transform: translateY(-38px); animation-timing-function: cubic-bezier(0.23, 1, 0.32, 1); } 75% { transform: translateY(-20px); animation-timing-function: cubic-bezier(0.23, 1, 0.32, 1); } 100% { transform: none; } }
 @keyframes print-slot { 0%, 100% { opacity: 0; } 8%, 82% { opacity: 1; } }
 @keyframes mark-draw { from { stroke-dashoffset: 1.02; opacity: 0; } 1% { opacity: 1; } }
 @keyframes mark-tick { 0%, 6% { stroke-dashoffset: 1.02; opacity: 0; animation-timing-function: cubic-bezier(0.23, 1, 0.32, 1); } 7% { opacity: 1; } 32%, 100% { stroke-dashoffset: 0; opacity: 1; } }
 @keyframes mark-slip { 0%, 50% { opacity: 1; transform: none; animation-timing-function: cubic-bezier(0.77, 0, 0.175, 1); } 82%, 100% { opacity: 0; transform: translate(10px, 34px) rotate(20deg); } }
-@keyframes mark-pad { 0%, 62% { fill: #a9c6f5; } 90%, 100% { fill: var(--color-primary); } }
+@keyframes mark-pad { 0%, 62% { opacity: 1; } 90%, 100% { opacity: 0; } }
 @keyframes grow { from { transform: scaleX(0); } }
 @keyframes sheet { from { transform: translateY(100%); } }
 @keyframes fade { from { opacity: 0; } }
+@keyframes alert-in { from { opacity: 0; transform: translateY(-130%); } }
 @keyframes spin { to { transform: rotate(360deg); } }
 @keyframes sk { 50% { opacity: 0.5; } }
 @keyframes swing { 20% { transform: rotate(14deg); } 40% { transform: rotate(-11deg); } 60% { transform: rotate(7deg); } 80% { transform: rotate(-4deg); } }
@@ -178,7 +185,7 @@
 /* Less motion: things still fade, but nothing travels. */
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after { animation: none !important; }
-  .in, .pop, .moment-sheet { animation: fade 200ms ease !important; }
+  .in, .pop, .moment-sheet, .alert-in, .drop { animation: fade 200ms ease !important; }
   .mark-wait { animation: breathe 1200ms ease-in-out infinite alternate !important; }
   .btn, .press, .slide, .bar > i { transition: none; }
   .btn:active:not(:disabled), .press:active { transform: none; }

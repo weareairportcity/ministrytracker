@@ -1,13 +1,14 @@
 "use client";
-import { Bell, BellOff, CalendarClock, CloudUpload, HandCoins, ListChecks, LockOpen, ReceiptText, Send, TriangleAlert, UserPlus, UserRoundPen, UsersRound, X, type LucideIcon } from "lucide-react";
+import { CalendarClock, CloudUpload, ListChecks, ReceiptText, Send, TriangleAlert, UserPlus, UserRoundPen, UsersRound, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { cedis, clock, day, opensAt, TZ, when, firstName } from "@/shared/rules";
+import { AlertsRow } from "./alerts";
 import { SignOut } from "./App";
 import { Avatar } from "./avatars";
 import { keepWay, wayKept } from "./First";
 import { early, isOpen, StatusBadge, timeLeft } from "./status";
-import { api, refresh, useStore, type LedUnit, type Report } from "./store";
-import { Code, CopyId, Empty, Fact, Hole, Kpi, Kpis, line, List, Page, Row, Section, Segments, Tick, Tile, Tip, type Hue } from "./ui";
+import { useStore, type LedUnit, type Report } from "./store";
+import { Code, CopyId, Empty, Fact, Hole, Kpi, Kpis, line, List, Page, Row, Section, Segments, Tick, Tile, Tip } from "./ui";
 
 const hour = () => Number(new Intl.DateTimeFormat("en-GB", { timeZone: TZ, hour: "numeric", hour12: false }).format(new Date()));
 export const greeting = (name: string) => `Good ${hour() < 12 ? "morning" : hour() < 17 ? "afternoon" : "evening"}, ${firstName(name)}`;
@@ -39,7 +40,7 @@ export function Home() {
   const row = (r: Report) => {
     const due = todo.includes(r), left = due && !early(r) ? timeLeft(r) : null, o = out.get(r.id);
     const plain = !o && (r.status === "submitted" && !(r.photoExpected && !r.hasPhoto));
-    return <Row key={r.id} href={link(r)} lead={o?.problem ? <Tile icon={TriangleAlert} hue="red" size={28} /> : r.version || o ? <Tick /> : isOpen(r) ? <Hole /> : <Tile icon={X} hue="red" size={28} />} title={r.title}
+    return <Row key={r.id} href={link(r)} lead={o?.problem ? <Tile icon={TriangleAlert} hue="wine" size={28} /> : r.version || o ? <Tick /> : isOpen(r) ? <Hole /> : <Tile icon={X} hue="wine" size={28} />} title={r.title}
       sub={due && !o ? early(r) ? line(many && r.unit, `Opens ${when(opensAt(r.at))}`) : <>{many && `${r.unit}, `}{left && <span className={until(r) - Date.now() < 864e5 ? "text-danger" : undefined}>{left}</span>}{left && size(r) ? ", " : ""}{size(r) ? `${people(size(r))} to mark` : ""}</>
         : line(many && r.unit, r.version > 0 && r.receivedAt ? `Sent ${day(r.receivedAt)}, ${r.late ? "late" : "on time"}` : day(r.at), r.version > 0 && !r.noMeetingReason && `${here(r)} here`)}
       end={plain || (due && r.status === "expected" && !o) ? undefined : <StatusBadge report={r} />} />;
@@ -50,31 +51,16 @@ export function Home() {
       {next && !empty && <a className="btn btn-main min-h-[52px] md:self-start md:px-8" href={`#/${link(next)}`}><ListChecks size={18} strokeWidth={1.75} aria-hidden />{out.get(next.id)?.problem ? "See what's wrong" : next.kind === "meeting" ? "Start meeting report" : "Take attendance"}</a>}
       {empty && <div className="card"><Empty art icon={UserPlus} title="Add your first person"><p>Then you can mark attendance.</p><a className="btn btn-main" href="#/member/new">Add a person</a></Empty></div>}
       {(week.length > 0 || owe > 0) && <Kpis>
-        {next ? <Kpi icon={CalendarClock} hue="orange" label={tonight ? `Due${tonight}` : "To send"} value={now.length} note={tonight ? `Before ${clock(new Date(until(next)))}` : `By ${day(new Date(until(next)))}`} />
-          : <Kpi icon={ReceiptText} hue={owe ? "red" : "green"} label="Fees" value={cedis(owe)} red={owe > 0} note={owe ? "To pay" : "Nothing to pay"} href="fees" />}
-        <Kpi icon={Send} hue="blue" label="Sent" value={sent} of={week.length} note="This week" />
+        {next ? <Kpi icon={CalendarClock} hue="yellow" label={tonight ? `Due${tonight}` : "To send"} value={now.length} note={tonight ? `Before ${clock(new Date(until(next)))}` : `By ${day(new Date(until(next)))}`} />
+          : <Kpi icon={ReceiptText} hue={owe ? "wine" : "green"} label="Fees" value={cedis(owe)} red={owe > 0} note={owe ? "To pay" : "Nothing to pay"} href="fees" />}
+        <Kpi icon={Send} hue="main" label="Sent" value={sent} of={week.length} note="This week" />
       </Kpis>}
-      {next && owe > 0 && <List>{owed.map((u) => <Row key={u.id} href={`fees/${u.id}`} icon={ReceiptText} hue="red" title={<>You owe <span className="tabular-nums">{cedis(u.balance)}</span></>} sub={many ? u.name : "See what it is for"} />)}</List>}
-      {waiting.length > 0 && <Section title="Waiting to send" count={waiting.length}><List>{waiting.map((o) => <Row key={o.submissionId} href={`report/${o.reportId}/view`} icon={CloudUpload} hue="orange" title={o.title} sub={`Done at ${clock(o.savedAt)}`} />)}</List></Section>}
+      {next && owe > 0 && <List>{owed.map((u) => <Row key={u.id} href={`fees/${u.id}`} icon={ReceiptText} hue="wine" title={<>You owe <span className="tabular-nums">{cedis(u.balance)}</span></>} sub={many ? u.name : "See what it is for"} />)}</List>}
+      {waiting.length > 0 && <Section title="Waiting to send" count={waiting.length}><List>{waiting.map((o) => <Row key={o.submissionId} href={`report/${o.reportId}/view`} icon={CloudUpload} hue="yellow" title={o.title} sub={`Done at ${clock(o.savedAt)}`} />)}</List></Section>}
       {week.some((r) => !waiting.some((o) => o.reportId === r.id)) && <Section title="This week"><List>{week.filter((r) => !waiting.some((o) => o.reportId === r.id)).map(row)}</List></Section>}
       {units.some((u) => u.incomplete > 0) && <List>{units.filter((u) => u.incomplete > 0).map((u: LedUnit) => <Row key={u.id} href="people/incomplete" icon={UserRoundPen} hue="violet" title={`${people(u.incomplete)} with missing details`} sub={many ? u.name : "Add them when you have time"} />)}</List>}
       {earlier.length > 0 && <Section title="Earlier"><List>{earlier.slice(0, 12).map(row)}</List></Section>}
       {!all.length && !empty && <div className="card"><Empty art icon={CalendarClock} title="No reports yet"><p>They show here when the office publishes the week.</p></Empty></div>}
-    </Page>
-  );
-}
-
-const look = (n: { title: string; link: string | null }): [LucideIcon, Hue] =>
-  /open again|wants to send/i.test(n.title) ? [LockOpen, "teal"] : /fee|waive|owe|paid|payment/i.test(n.title) ? [ReceiptText, "red"] : /offering/i.test(n.title) ? [HandCoins, "violet"] : /detail/i.test(n.title) ? [UserRoundPen, "violet"] : /due/i.test(n.title) ? [CalendarClock, "orange"] : [Bell, "blue"];
-export function Notices() {
-  const { bundle } = useStore();
-  const all = bundle!.notifications, fresh = all.some((n) => !n.read_at);
-  const read = () => void api("POST", "notifications/read", {}).then(refresh).catch(() => {});
-  return (
-    <Page title="Notices" back="" quiet right={fresh && <button type="button" className="link px-3" onClick={read}>Mark all read</button>}>
-      {all.length ? <List>{all.map((n) => { const [I, hue] = look(n); const inside = <><Tile icon={I} hue={hue} /><span className="flex min-w-0 flex-1 flex-col gap-0.5"><span className="leading-[1.4] font-medium break-words">{n.title}</span><span className="sub">{n.body}</span><time className="text-[13px] text-mute">{when(n.created_at)}</time></span>{!n.read_at && <span role="img" aria-label="New" className="mt-2 size-2 shrink-0 rounded-full bg-primary" />}</>;
-        return n.link ? <a key={n.id} className="row !items-start !py-3.5" href={`#/${n.link}`} onClick={read}>{inside}</a> : <div key={n.id} className="row !items-start !py-3.5">{inside}</div>; })}</List>
-        : <Empty art icon={BellOff} title="No notices yet"><p>Reminders and fees show here.</p></Empty>}
     </Page>
   );
 }
@@ -90,6 +76,7 @@ export function Me() {
       {leader && <Section title={bundle!.units.length > 1 ? "What you lead" : bundle!.units[0]?.level ?? "Unit"}><List>{bundle!.units.map((u) => <Row key={u.id} href={`unit/${u.id}`} icon={UsersRound} hue="teal" title={u.name} sub={<Code>{u.code}</Code>} />)}</List></Section>}
       {leader && <Section title="How you mark people"><div className="p-3"><Segments label="How you mark people" value={way} onChange={(v) => { setWay(v); keepWay(v); }} options={[["list", "Tap a list"], ["swipe", "Swipe cards"]]} /></div></Section>}
       {!leader && <List><Fact label="Role">{me.role}</Fact></List>}
+      <AlertsRow />
       <Tip>You stay signed in on this phone.</Tip>
       <SignOut />
     </Page>

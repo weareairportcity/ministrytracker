@@ -31,7 +31,7 @@ Both wipe their database first.
 ## Put it on the droplet
 
 1. Install Docker, point the domain at the droplet, and allow only ports 22, 80 and 443.
-2. Copy this project to `/opt/docket` and create `.env` from `.env.example`. Run `chmod 600 .env`. Set `DOMAIN`, a long random `POSTGRES_PASSWORD` (letters and numbers only), `MOOLRE_SMS_VASKEY` and `MOOLRE_SENDER_ID` (or, until Moolre approves the sender ID, `SMS_PROVIDER=mnotify` with the two mNotify values). Spaces is optional: without it, photos stay on the droplet. Keep the Spaces bucket private.
+2. Copy this project to `/opt/docket` and create `.env` from `.env.example`. Run `chmod 600 .env`. Set `DOMAIN`, a long random `POSTGRES_PASSWORD` (letters and numbers only), `MOOLRE_SMS_VASKEY` and `MOOLRE_SENDER_ID` (or, until Moolre approves the sender ID, `SMS_PROVIDER=mnotify` with the two mNotify values). For alerts on phones, run `npx web-push generate-vapid-keys` once and set the two `VAPID_` values. Spaces is optional: without it, photos stay on the droplet. Keep the Spaces bucket private.
 3. `docker compose pull && docker compose up -d --no-build`. Run the same line to install an update, after the Build on GitHub has finished. To go back to an older version, put its commit id in `.env` as `APP_VERSION` and run it again.
 4. `docker compose exec web npx tsx scripts/check-sms.ts 0241234567` shows the SMS credit and sends a test text.
 5. `docker compose exec web npx tsx scripts/import-structure.ts`

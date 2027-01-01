@@ -2,8 +2,8 @@ import { createHash, randomBytes, randomInt, scrypt, timingSafeEqual } from "nod
 import { promisify } from "node:util";
 import type { Permission } from "@/shared/rules";
 import { ghanaPhone } from "@/shared/rules";
-import { Oops, query, tx, type Q } from "./db";
-import { sendSms } from "./sms";
+import { audit, Oops, query, tx, type Q } from "./db";
+import { text } from "./sms";
 
 const kdf = promisify(scrypt) as (p: string, s: Buffer, n: number) => Promise<Buffer>;
 export async function hashPassword(p: string) {
@@ -57,10 +57,17 @@ export async function startLogin(username: string, password: string, ip: string)
   // connection, so a stranger guessing at a cell's login can't keep its leader out.
   const undo = [await limit(`ip:${ip}`, 60, 15), await limit(`login:${name}:${ip}`, 10, 15), await limit(`login:${name}`, 100, 15)];
   const phone = ghanaPhone(name);
-  const [user] = phone ? await query("SELECT id, name, phone, password_hash FROM users WHERE phone = $1 AND active", [phone]) : [];
-  const [unit] = user ? [] : await query("SELECT a.unit_id, a.password_hash FROM unit_accounts a JOIN units u ON u.id = a.unit_id WHERE a.username = $1 AND u.archived_at IS NULL", [name]);
+  const [user] = phone ? await query("SELECT u.id, u.name, u.phone, u.password_hash, r.name role FROM users u JOIN roles r ON r.id = u.role_id WHERE u.phone = $1 AND u.active", [phone]) : [];
+  const [unit] = user ? [] : await query("SELECT a.unit_id, a.password_hash, u.name FROM unit_accounts a JOIN units u ON u.id = a.unit_id WHERE a.username = $1 AND u.archived_at IS NULL", [name]);
   const ok = await checkPassword(password, (user ?? unit)?.password_hash ?? (await (dummy ??= hashPassword("no such account"))));
-  if (!ok || !(user ?? unit)) throw new Oops(401, "Wrong username or password.");
+  if (!ok || !(user ?? unit)) {
+    // Noted only for real accounts: what was typed for any other name may be a password in the wrong box.
+    if (user ?? unit) {
+      const [{ n }] = await query("SELECT count(*)::int n FROM rate_hits WHERE key = $1 AND at > now() - interval '15 minutes'", [`login:${name}:${ip}`]);
+      await audit(query, user ? `${user.name} (${user.role})` : `${unit.name} (Unit login)`, n >= 10 ? "auth.blocked" : "auth.wrong", user ? "user" : "unit", user?.id ?? unit.unit_id);
+    }
+    throw new Oops(401, "Wrong username or password.");
+  }
   for (const u of undo) await u();
   const [c] = await query("INSERT INTO login_challenges (user_id, unit_id) VALUES ($1,$2) RETURNING id", [user?.id ?? null, unit?.unit_id ?? null]);
   const people = user
@@ -84,7 +91,7 @@ export async function sendCode(challenge: string, personId: string) {
   const [took] = await query("UPDATE login_challenges SET code_hash = $2, term_id = $3, sends = sends + 1, attempts = 0, code_expires_at = now() + interval '10 minutes' WHERE id = $1 AND sends < 3 AND used_at IS NULL RETURNING id", [challenge, sha(challenge + code), c.user_id ? null : personId]);
   if (!took) throw new Oops(429, "Three codes were already sent. Start again in a few minutes.");
   try {
-    await sendSms(p.phone, `${code} is your Docket sign-in code. It works for 10 minutes. Don't share it with anyone.`);
+    await text(p.phone, "code", `${code} is your Docket sign-in code. It works for 10 minutes. Don't share it with anyone.`);
   } catch (e) {
     console.error("sign-in code", (e as Error).message);
     throw new Oops(502, "The code couldn't be sent. Try again in a moment.");
@@ -92,17 +99,26 @@ export async function sendCode(challenge: string, personId: string) {
   return { phone: mask(p.phone) };
 }
 
+/** The kind of phone or computer, from what the browser says about itself. */
+export const deviceOf = (ua: string | null) => (!ua ? null : /iPhone|iPod/.test(ua) ? "iPhone" : /iPad/.test(ua) ? "iPad" : /Android/.test(ua) ? (/Mobile/.test(ua) ? "Android phone" : "Android tablet") : /Windows|Macintosh|Linux|CrOS/.test(ua) ? "Computer" : null);
+
 /** Step 3: the code. Returns a session token for the cookie. */
-export async function verifyCode(challenge: string, code: string) {
+export async function verifyCode(challenge: string, code: string, device: string | null = null) {
   // Counted first, in its own statement, so parallel guesses can't share one attempt.
   const [c] = await query("UPDATE login_challenges SET attempts = attempts + 1 WHERE id = $1 AND used_at IS NULL AND code_hash IS NOT NULL AND code_expires_at > now() AND attempts < 5 RETURNING *", [challenge]);
   if (!c) throw new Oops(410, "This code has expired. Send a new one.");
-  if (c.code_hash !== sha(challenge + code.trim())) throw new Oops(401, c.attempts >= 5 ? "Wrong code too many times. Send a new one." : "Wrong code. Check your SMS.");
+  const [who] = c.user_id ? await query("SELECT u.name, r.name place FROM users u JOIN roles r ON r.id = u.role_id WHERE u.id = $1", [c.user_id]) : await query("SELECT t.name, u.name place FROM leadership_terms t JOIN units u ON u.id = t.unit_id WHERE t.id = $1", [c.term_id]);
+  const note = (q: Q, action: string) => audit(q, `${who.name} (${who.place})`, action, c.user_id ? "user" : "leader", c.user_id ?? c.term_id, { device });
+  if (c.code_hash !== sha(challenge + code.trim())) {
+    await note(query, "auth.code");
+    throw new Oops(401, c.attempts >= 5 ? "Wrong code too many times. Send a new one." : "Wrong code. Check your SMS.");
+  }
   const token = randomBytes(32).toString("base64url");
   await tx(async (q) => {
     const [won] = await q("UPDATE login_challenges SET used_at = now() WHERE id = $1 AND used_at IS NULL RETURNING id", [challenge]);
     if (!won) throw new Oops(410, "This code was already used.");
-    await q("INSERT INTO sessions (token_hash, user_id, term_id, expires_at) VALUES ($1,$2,$3, now() + interval '90 days')", [sha(token), c.user_id, c.user_id ? null : c.term_id]);
+    await q("INSERT INTO sessions (token_hash, user_id, term_id, device, seen_at, expires_at) VALUES ($1,$2,$3,$4, now(), now() + interval '90 days')", [sha(token), c.user_id, c.user_id ? null : c.term_id, device]);
+    await note(q, "auth.in");
   });
   return token;
 }
