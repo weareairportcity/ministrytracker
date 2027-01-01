@@ -10,10 +10,10 @@ export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Bool
 /** Joins the parts of a small line, leaving out what is missing. */
 export const line = (...parts: (string | false | null | undefined)[]) => parts.filter(Boolean).join(", ");
 
-export type Hue = "blue" | "teal" | "orange" | "violet" | "green" | "yellow" | "red";
-const PALE: Record<Hue, string> = { blue: "#e9f1fe", teal: "#def5f2", orange: "#fff1de", violet: "#f0edfe", green: "#e4f5e6", yellow: "#fdf6dc", red: "#fdeceb" };
+export type Hue = "main" | "teal" | "orange" | "violet" | "green" | "yellow" | "wine";
+const PALE: Record<Hue, string> = { main: "#fff0ee", teal: "#def5f2", orange: "#fff1de", violet: "#f0edfe", green: "#e4f5e6", yellow: "#fdf6dc", wine: "#fbecf1" };
 /** A white icon on a small coloured square. */
-export const Tile = ({ icon: Icon, hue = "blue", size = 34 }: { icon: LucideIcon; hue?: Hue; size?: number }) => <span aria-hidden className="grid shrink-0 place-items-center text-white" style={{ width: size, height: size, borderRadius: size > 30 ? 9 : 7, background: `var(--color-${hue})` }}><Icon size={Math.round(size * 0.6)} strokeWidth={2.25} /></span>;
+export const Tile = ({ icon: Icon, hue = "main", size = 34 }: { icon: LucideIcon; hue?: Hue; size?: number }) => <span aria-hidden className="grid shrink-0 place-items-center text-white" style={{ width: size, height: size, borderRadius: size > 30 ? 9 : 7, background: `var(--color-${hue})` }}><Icon size={Math.round(size * 0.6)} strokeWidth={2.25} /></span>;
 
 /** Names the tab and moves the reader to the top of a new screen. */
 function useTop(title: string) {
@@ -69,7 +69,7 @@ export function Page({ title, bar, crumb = "Church", back, over, lead, face, act
  * The big moments: sign in, all set, sent, nothing here. People on a soft sky with the church's logo, and a white
  * sheet over their feet. `split` puts the two side by side on a wide screen.
  */
-export function Moment({ title, sub, icon: Icon, hue = "blue", logo, names, rows = 3, back, nav, split, children, foot }: { title: string; sub?: ReactNode; icon?: LucideIcon; hue?: Hue; logo?: boolean; names?: string[]; rows?: number; back?: () => void; nav?: boolean; split?: boolean; children?: ReactNode; foot?: ReactNode }) {
+export function Moment({ title, sub, icon: Icon, hue = "main", logo, names, rows = 3, back, nav, split, children, foot }: { title: string; sub?: ReactNode; icon?: LucideIcon; hue?: Hue; logo?: boolean; names?: string[]; rows?: number; back?: () => void; nav?: boolean; split?: boolean; children?: ReactNode; foot?: ReactNode }) {
   const h = useTop(title);
   const { bundle } = useStore();
   const Box = split || !bundle ? "main" : "div"; // the signed-in screens already stand inside a <main>
@@ -80,12 +80,12 @@ export function Moment({ title, sub, icon: Icon, hue = "blue", logo, names, rows
         {names ? <div className="flex flex-1 flex-col items-center justify-center gap-4 pt-[calc(20px+env(safe-area-inset-top))] pb-14"><ChurchLogo width={83} name={false} /><Gather names={names} /></div>
           : <><div className="grid min-h-28 flex-1 place-items-center pt-[calc(20px+env(safe-area-inset-top))] pb-1"><ChurchLogo width={rows < 3 ? 127 : 145} /></div><Crowd rows={rows} /></>}
       </div>
-      <div className={cx("moment-sheet relative -mt-11 flex flex-col gap-5 rounded-t-[40px] bg-card px-6 pt-3 shadow-[0_-8px_28px_rgb(8_28_84/0.07)]", nav ? "pb-[calc(100px+env(safe-area-inset-bottom))]" : "pb-[calc(20px+env(safe-area-inset-bottom))]",
+      <div className={cx("moment-sheet relative -mt-11 flex flex-col gap-5 rounded-t-[40px] bg-card px-6 pt-3 shadow-[0_-8px_28px_rgb(60_20_20/0.07)]", nav ? "pb-[calc(100px+env(safe-area-inset-bottom))]" : "pb-[calc(20px+env(safe-area-inset-bottom))]",
         split ? "md:mt-0 md:items-center md:justify-center md:rounded-2xl md:shadow-none" : "md:w-full md:max-w-[440px] md:rounded-[28px] md:border md:border-line md:pb-6 md:shadow-none")}>
         <span aria-hidden className="mb-1 h-1 w-[42px] shrink-0 self-center rounded bg-control md:hidden" />
         <div className={cx("flex flex-col gap-5", split && "md:w-full md:max-w-[350px]")}>
           <div className="flex flex-col items-center gap-3.5 text-center md:pt-3">
-            {(Icon || logo) && <span aria-hidden className="pop grid size-[54px] place-items-center rounded-2xl border border-line bg-card shadow-[0_6px_14px_rgb(13_27_42/0.1)]" style={{ color: `var(--color-${hue})` }}>{logo ? <MarkPrint size={34} /> : Icon && <Icon size={26} strokeWidth={2.25} />}</span>}
+            {(Icon || logo) && <span aria-hidden className="pop grid size-[54px] place-items-center rounded-2xl border border-line bg-card shadow-[0_6px_14px_rgb(27_18_18/0.1)]" style={{ color: `var(--color-${hue})` }}>{logo ? <MarkPrint size={34} /> : Icon && <Icon size={26} strokeWidth={2.25} />}</span>}
             <div><h1 ref={h} tabIndex={-1} className="outline-none">{title}</h1>{sub && <div className="lead mt-1.5">{sub}</div>}</div>
           </div>
           {children}
@@ -108,7 +108,7 @@ export function Section({ title, hint, count, action, children }: { title: strin
 }
 export const List = ({ children }: { children: ReactNode }) => <div className="card rows">{children}</div>;
 /** A grey line of advice. */
-export const Tip = ({ icon = Info, hue = "blue", children, end }: { icon?: LucideIcon; hue?: Hue; children: ReactNode; end?: ReactNode }) => <div className="flex items-center gap-3 rounded-2xl bg-soft px-[18px] py-3.5"><Tile icon={icon} hue={hue} size={32} /><div className="min-w-0 flex-1 text-[15px]">{children}</div>{end}</div>;
+export const Tip = ({ icon = Info, hue = "main", children, end }: { icon?: LucideIcon; hue?: Hue; children: ReactNode; end?: ReactNode }) => <div className="flex items-center gap-3 rounded-2xl bg-soft px-[18px] py-3.5"><Tile icon={icon} hue={hue} size={32} /><div className="min-w-0 flex-1 text-[15px]">{children}</div>{end}</div>;
 
 export function Row({ href, onClick, icon, hue, lead, title, sub, end }: { href?: string; onClick?: () => void; icon?: LucideIcon; hue?: Hue; lead?: ReactNode; title: ReactNode; sub?: ReactNode; end?: ReactNode }) {
   const inner = (<>
@@ -130,11 +130,11 @@ export const CopyId = ({ code }: { code: string }) => <button type="button" aria
 export const Fact = ({ label, children }: { label: ReactNode; children: ReactNode }) => <div className="flex min-h-[50px] items-center justify-between gap-3 px-[18px] py-2 text-[15px]"><span className="text-mute">{label}</span><span className="flex flex-wrap items-center justify-end gap-2 text-right font-medium break-words tabular-nums">{children}</span></div>;
 
 export type Tone = "soft" | "info" | "good" | "warn" | "bad";
-const TONE: Record<Tone, [string, string]> = { soft: ["#f2f6f8", "#52606d"], info: ["#e6f0fd", "#184bb4"], good: ["#e2f4ea", "#0c6532"], warn: ["#fff0da", "#8f4304"], bad: ["#fdeae8", "#b11f25"] };
+const TONE: Record<Tone, [string, string]> = { soft: ["#f7f5f5", "#655a5a"], info: ["#ece6e6", "#1b1212"], good: ["#e2f4ea", "#0c6532"], warn: ["#fff0da", "#8f4304"], bad: ["#fbecf1", "#8f1239"] };
 export const Badge = ({ tone = "soft", children }: { tone?: Tone; children: ReactNode }) => <span className="badge" style={{ background: TONE[tone][0], color: TONE[tone][1] }}>{tone !== "soft" && <i />}{children}</span>;
 export const Code = ({ children }: { children?: string }) => (children ? <span className="code">{children}</span> : null);
 
-export const Bar = ({ value, hue = "blue" }: { value: number; hue?: Hue }) => <span className="bar" aria-hidden><i style={{ width: `${Math.max(0, Math.min(1, value || 0)) * 100}%`, background: `var(--color-${hue})` }} /></span>;
+export const Bar = ({ value, hue = "main" }: { value: number; hue?: Hue }) => <span className="bar" aria-hidden><i style={{ width: `${Math.max(0, Math.min(1, value || 0)) * 100}%`, background: `var(--color-${hue})` }} /></span>;
 
 export const Kpis = ({ children, four }: { children: ReactNode; four?: boolean }) => <div className={cx("grid grid-cols-2 gap-2.5 max-[339px]:grid-cols-1", four && "lg:grid-cols-4")}>{children}</div>;
 /** One number, big, on its own pale card. Small totals show as blocks you can count. */
@@ -153,10 +153,10 @@ export function Kpi({ icon, hue, label, value, of, note, red, href }: { icon: Lu
 }
 
 /** Nothing here yet, or nothing found. `art` shows the people when it is the only thing on the screen. */
-export function Empty({ title, icon: Icon, hue = "blue", art, children }: { title: string; icon: LucideIcon; hue?: Hue; art?: boolean; children?: ReactNode }) {
+export function Empty({ title, icon: Icon, hue = "main", art, children }: { title: string; icon: LucideIcon; hue?: Hue; art?: boolean; children?: ReactNode }) {
   return (
     <div className="mx-auto flex w-full max-w-[360px] flex-col items-center gap-3 px-4 py-8 text-center">
-      {art ? <div className="relative mb-8 w-full rounded-3xl bg-page"><div className="overflow-hidden rounded-3xl pt-4"><Crowd rows={2} width={320} height={136} size={58} /></div><span aria-hidden className="pop absolute -bottom-7 left-1/2 -ml-[27px] grid size-[54px] place-items-center rounded-2xl border border-line bg-card shadow-[0_6px_14px_rgb(13_27_42/0.1)]" style={{ color: `var(--color-${hue})` }}><Icon size={26} strokeWidth={2.25} /></span></div> : <Tile icon={Icon} hue={hue} size={40} />}
+      {art ? <div className="relative mb-8 w-full rounded-3xl bg-page"><div className="overflow-hidden rounded-3xl pt-4"><Crowd rows={2} width={320} height={136} size={58} /></div><span aria-hidden className="pop absolute -bottom-7 left-1/2 -ml-[27px] grid size-[54px] place-items-center rounded-2xl border border-line bg-card shadow-[0_6px_14px_rgb(27_18_18/0.1)]" style={{ color: `var(--color-${hue})` }}><Icon size={26} strokeWidth={2.25} /></span></div> : <Tile icon={Icon} hue={hue} size={40} />}
       <p className="text-[18px] leading-[1.35] font-semibold">{title}</p>{children && <div className="lead flex flex-col items-center gap-4">{children}</div>}
     </div>
   );
@@ -204,7 +204,7 @@ export function Segments<T extends string>({ label, value, onChange, options }: 
   const i = options.findIndex(([v]) => v === value);
   return (
     <div role="group" aria-label={label} className="relative grid w-full shrink-0 rounded-xl bg-soft p-[3px] md:max-w-[480px]" style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}>
-      <span aria-hidden className="slide absolute inset-y-[3px] left-[3px] rounded-[10px] bg-card shadow-[0_1px_2px_rgb(13_27_42/0.12)]" style={{ width: `calc((100% - 6px) / ${options.length})`, transform: `translateX(${Math.max(0, i) * 100}%)`, opacity: i < 0 ? 0 : 1 }} />
+      <span aria-hidden className="slide absolute inset-y-[3px] left-[3px] rounded-[10px] bg-card shadow-[0_1px_2px_rgb(27_18_18/0.12)]" style={{ width: `calc((100% - 6px) / ${options.length})`, transform: `translateX(${Math.max(0, i) * 100}%)`, opacity: i < 0 ? 0 : 1 }} />
       {options.map(([v, text, Icon]) => <button key={v} type="button" aria-pressed={v === value} onClick={() => onChange(v)} className={cx("relative inline-flex min-h-11 items-center justify-center gap-2 rounded-[10px] px-1.5 text-[15px] leading-tight font-medium transition-colors duration-200", v === value ? "text-ink" : "text-mute")}>{Icon && <Icon size={18} strokeWidth={1.75} aria-hidden />}{text}</button>)}
     </div>
   );
@@ -227,7 +227,7 @@ export function Submit({ busy, icon: Icon, children, className, pill, ...p }: { 
 export const Problem = ({ error }: { error: Error | null }) => (error ? <p role="alert" className="pop flex items-start gap-2 text-[15px] text-danger"><CircleAlert size={20} strokeWidth={1.75} aria-hidden className="mt-px shrink-0" />{error.message}</p> : null);
 
 /** Slides up on a phone and can be dragged down to close. Put it inside <Leaving> so it can leave the same way. */
-export function Sheet({ title, icon, hue = "blue", onClose, children }: { title: string; icon?: LucideIcon; hue?: Hue; onClose: () => void; children: ReactNode }) {
+export function Sheet({ title, icon, hue = "main", onClose, children }: { title: string; icon?: LucideIcon; hue?: Hue; onClose: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
   const id = useId();
   const [here, gone] = usePresence();
@@ -265,6 +265,6 @@ export function Sheet({ title, icon, hue = "blue", onClose, children }: { title:
 }
 /** Asks once before something that can't be taken back. */
 export const Sure = ({ title, children, icon: Icon, yes, no, busy, error, onYes, onClose }: { title: string; children: ReactNode; icon: LucideIcon; yes: string; no: string; busy: boolean; error?: Error | null; onYes: () => void; onClose: () => void }) => (
-  <Sheet title={title} icon={Icon} hue="red" onClose={onClose}><p className="lead mb-5">{children}</p><Problem error={error ?? null} /><div className="mt-4 flex flex-col gap-1 border-t border-line pt-5"><Submit pill type="button" className="!bg-danger" busy={busy} onClick={onYes}>{yes}</Submit><button type="button" className="quiet" onClick={onClose}>{no}</button></div></Sheet>
+  <Sheet title={title} icon={Icon} hue="wine" onClose={onClose}><p className="lead mb-5">{children}</p><Problem error={error ?? null} /><div className="mt-4 flex flex-col gap-1 border-t border-line pt-5"><Submit pill type="button" className="!bg-danger" busy={busy} onClick={onYes}>{yes}</Submit><button type="button" className="quiet" onClick={onClose}>{no}</button></div></Sheet>
 );
 export const delay = (ms: number) => ({ animationDelay: `${ms}ms` }) as CSSProperties;

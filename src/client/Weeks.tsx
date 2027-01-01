@@ -44,7 +44,7 @@ function NewWeek({ last, onClose }: { last?: Week; onClose: () => void }) {
   const monday = () => { const d = new Date(last ? Date.parse(last.ends_on) + 864e5 : Date.now()); if (!last) d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7)); return d.toISOString().slice(0, 10); };
   const [name, setName] = useState(last?.name.match(/\d+$/) ? last.name.replace(/\d+$/, (n) => String(Number(n) + 1)) : "Week 1"), [start, setStart] = useState(monday), [copy, setCopy] = useState(Boolean(last));
   const a = useAction();
-  return <Sheet title="New week" icon={CalendarDays} hue="blue" onClose={onClose}><form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); void a.run(async () => { const r = await api<{ id: string }>("POST", "weeks", { name, startsOn: start, copyFrom: copy ? last?.id : null }); go(`week/${r.id}`); }); }}>
+  return <Sheet title="New week" icon={CalendarDays} hue="main" onClose={onClose}><form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); void a.run(async () => { const r = await api<{ id: string }>("POST", "weeks", { name, startsOn: start, copyFrom: copy ? last?.id : null }); go(`week/${r.id}`); }); }}>
     <Text label="Name" value={name} onChange={setName} required /><Text label="Starts on" type="date" hint="A week is 7 days, usually from Monday." value={start} onChange={setStart} required />
     {last && <Check label={`Copy ${last.name}`} hint="Same services, places and deadlines." checked={copy} onChange={setCopy} />}
     <Problem error={a.error} /><Submit busy={a.busy}>Create draft</Submit>
@@ -68,7 +68,7 @@ export function WeekPage({ id }: { id: string }) {
         <h2 className="flex min-h-9 items-center gap-2 px-1.5 pb-2">Services<span className="font-normal text-mute tabular-nums">{live.length}</span></h2>
         {w.services.length ? <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{w.services.map((s) => (
           <div key={s.id} className="card flex flex-col gap-3 !rounded-2xl p-4">
-            <div className="flex min-h-8 items-center justify-between"><span className="badge !bg-[#e6f0fd] !text-strong">{day(s.starts_at)}</span>{s.cancelled_at ? <Badge>Cancelled</Badge> : edit && <a className="btn btn-icon -my-1.5 -mr-2" href={`#/service/${id}/${s.id}`} aria-label={`Edit ${s.name}`}><PencilLine size={18} strokeWidth={1.75} aria-hidden /></a>}</div>
+            <div className="flex min-h-8 items-center justify-between"><span className="badge !bg-[#fff0ee] !text-strong">{day(s.starts_at)}</span>{s.cancelled_at ? <Badge>Cancelled</Badge> : edit && <a className="btn btn-icon -my-1.5 -mr-2" href={`#/service/${id}/${s.id}`} aria-label={`Edit ${s.name}`}><PencilLine size={18} strokeWidth={1.75} aria-hidden /></a>}</div>
             <h3 className="leading-[1.4] font-semibold break-words">{s.name}</h3>
             <ul className="flex flex-col gap-1.5 text-[15px] text-note [&>li]:flex [&>li]:items-center [&>li]:gap-2.5 [&_svg]:shrink-0">
               <li><Clock size={17} strokeWidth={1.75} aria-hidden />{clock(s.starts_at)}</li>
@@ -82,7 +82,7 @@ export function WeekPage({ id }: { id: string }) {
       <Section title="Meetings" hint="One report each week" action={edit && w.meetings.length > 0 && <button className="link" onClick={() => setEditing(true)}>Edit meetings</button>}>
         <List>{w.meetings.map((m) => <Row key={m.id} icon={UsersRound} hue="teal" title={`${m.level} meetings`} sub={m.enabled ? `Due ${when(m.due_at)}` : "Not this week"} end={<Badge tone={m.enabled ? "good" : "soft"}>{m.enabled ? "On" : "Off"}</Badge>} />)}</List>
       </Section>
-      <Leaving>{sure && <Sheet key="sure" title={`Publish ${w.name}?`} icon={Megaphone} hue="blue" onClose={() => setSure(false)}><p className="lead mb-5">Leaders will see it now. Missed reports will cost them a fee.</p><Problem error={a.error} /><div className="mt-4 grid grid-cols-2 gap-2.5"><button type="button" className="btn btn-line" onClick={() => setSure(false)}>Not yet</button><Submit busy={a.busy} type="button" onClick={() => a.run(async () => { await api("PATCH", `weeks/${id}`, { publish: true }); setSure(false); toast(`${w.name} is published`); await r.reload(); })}>Publish now</Submit></div></Sheet>}</Leaving>
+      <Leaving>{sure && <Sheet key="sure" title={`Publish ${w.name}?`} icon={Megaphone} hue="main" onClose={() => setSure(false)}><p className="lead mb-5">Leaders will see it now. Missed reports will cost them a fee.</p><Problem error={a.error} /><div className="mt-4 grid grid-cols-2 gap-2.5"><button type="button" className="btn btn-line" onClick={() => setSure(false)}>Not yet</button><Submit busy={a.busy} type="button" onClick={() => a.run(async () => { await api("PATCH", `weeks/${id}`, { publish: true }); setSure(false); toast(`${w.name} is published`); await r.reload(); })}>Publish now</Submit></div></Sheet>}</Leaving>
       <Leaving>{editing && <Meetings key="meetings" week={w} onClose={() => setEditing(false)} onDone={async () => { setEditing(false); toast("Saved"); await r.reload(); }} />}
       {online && <Online key="online" s={online} onClose={() => setOnline(null)} onDone={async () => { setOnline(null); toast("Saved"); await r.reload(); }} />}</Leaving>
     </Page>

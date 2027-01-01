@@ -50,8 +50,8 @@ function Toast() {
     <div aria-live="polite" className="pointer-events-none fixed inset-x-4 bottom-[calc(96px+env(safe-area-inset-bottom))] z-50 grid justify-items-center md:right-6 md:bottom-6 md:left-auto">
       <AnimatePresence>
         {t && <m.div key={t.id} initial={{ opacity: 0, transform: "translateY(24px)" }} animate={{ opacity: 1, transform: "translateY(0px)" }} exit={{ opacity: 0, transform: "translateY(24px)", transition: { duration: 0.18, ease: EASE_OUT } }} transition={{ duration: 0.32, ease: EASE_OUT }}
-          className="pointer-events-auto col-start-1 row-start-1 flex min-h-16 w-full max-w-[420px] items-center gap-3 rounded-2xl border border-line bg-card py-2 pr-2 pl-3.5 shadow-[0_10px_30px_rgb(13_27_42/0.14)] md:w-[360px]">
-          <Tile icon={t.bad ? CircleAlert : CircleCheck} hue={t.bad ? "red" : "green"} />
+          className="pointer-events-auto col-start-1 row-start-1 flex min-h-16 w-full max-w-[420px] items-center gap-3 rounded-2xl border border-line bg-card py-2 pr-2 pl-3.5 shadow-[0_10px_30px_rgb(27_18_18/0.14)] md:w-[360px]">
+          <Tile icon={t.bad ? CircleAlert : CircleCheck} hue={t.bad ? "wine" : "green"} />
           <p className="min-w-0 flex-1 text-[15px] leading-[1.4] font-medium break-words">{t.text}{t.sub && <span className="sub block font-normal">{t.sub}</span>}</p>
           {t.to && <a className="link px-3" href={`#/${t.to[1]}`} onClick={closeToast}>{t.to[0]}</a>}
           {!t.to && <button type="button" className="btn btn-icon" aria-label="Close message" onClick={closeToast}><X size={20} strokeWidth={1.75} aria-hidden /></button>}
@@ -103,11 +103,11 @@ function Shell() {
       </div>
       <main id="main" tabIndex={-1} className="flex min-w-0 flex-col bg-card outline-none md:rounded-2xl md:border md:border-line md:[overflow:clip]"><Screen route={route} b={s.bundle} items={items} rest={items.slice(small.length)} /></main>
       {bar && <div className="pointer-events-none fixed inset-x-4 bottom-[calc(18px+env(safe-area-inset-bottom))] z-40 flex items-center justify-center gap-2.5 md:hidden">
-        <nav aria-label="Main" className="pointer-events-auto relative grid min-w-0 flex-1 rounded-full border border-line bg-card p-[5px] shadow-[0_6px_20px_rgb(13_27_42/0.08)]" style={{ gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))` }}>
+        <nav aria-label="Main" className="pointer-events-auto relative grid min-w-0 flex-1 rounded-full border border-line bg-card p-[5px] shadow-[0_6px_20px_rgb(27_18_18/0.08)]" style={{ gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))` }}>
           <span aria-hidden className="slide absolute inset-y-[5px] left-[5px] rounded-full bg-tint" style={{ width: `calc((100% - 10px) / ${tabs.length})`, transform: `translateX(${Math.max(0, tab) * 100}%)`, opacity: tab < 0 ? 0 : 1 }} />
           {tabs.map((i, n) => { const on = n === tab; return <a key={i.to} href={`#/${i.to}`} aria-current={on ? "page" : undefined} className={cx("press relative flex h-12 min-w-0 items-center justify-center gap-1.5 rounded-full text-[14px]", on ? "font-semibold text-strong" : "text-mute")}><i.icon size={19} strokeWidth={1.75} aria-hidden className="shrink-0" />{i.label}</a>; })}
         </nav>
-        {adds && <a href="#/member/new" aria-label="Add a person" className="press pointer-events-auto grid size-[60px] shrink-0 place-items-center rounded-full bg-primary text-white shadow-[0_6px_20px_rgb(13_27_42/0.14)]"><Plus size={24} strokeWidth={2} aria-hidden /></a>}
+        {adds && <a href="#/member/new" aria-label="Add a person" className="press pointer-events-auto grid size-[60px] shrink-0 place-items-center rounded-full bg-primary bg-(image:--brand) text-white shadow-[0_6px_20px_rgb(27_18_18/0.14)]"><Plus size={24} strokeWidth={2} aria-hidden /></a>}
       </div>}
     </div>
   );
