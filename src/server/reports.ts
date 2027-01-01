@@ -11,9 +11,9 @@ export const OB = `
   FROM obligations o JOIN units u ON u.id = o.unit_id JOIN levels l ON l.id = u.level_id
   LEFT JOIN services s ON s.id = o.service_id LEFT JOIN week_meetings m ON m.id = o.meeting_id LEFT JOIN users r ON r.id = o.recipient_id`;
 
-export async function notify(q: Q, n: { unitId?: string; userId?: string; title: string; body: string; key: string; sms?: string | null; link?: string }) {
-  await q(`INSERT INTO notifications (unit_id, user_id, title, body, dedupe_key, sms_phone, sms_status, link) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (dedupe_key) DO NOTHING`,
-    [n.unitId ?? null, n.userId ?? null, n.title, n.body, n.key, n.sms ?? null, n.sms ? "queued" : null, n.link ?? null]);
+export async function notify(q: Q, n: { unitId?: string; userId?: string; title: string; body: string; key: string; link?: string }) {
+  await q(`INSERT INTO notifications (unit_id, user_id, title, body, dedupe_key, link) VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (dedupe_key) DO NOTHING`,
+    [n.unitId ?? null, n.userId ?? null, n.title, n.body, n.key, n.link ?? null]);
 }
 
 /**
@@ -224,8 +224,7 @@ export async function reopen(q: Q, ctx: Ctx, ids: string[], until: Date) {
   if (!rows.length) throw new Oops(409, "None of these can be reopened. Only missed reports can.");
   for (const r of rows) {
     const [o] = await q(`${OB} WHERE o.id = $1`, [r.id]);
-    const [t] = await q("SELECT phone FROM leadership_terms WHERE unit_id = $1 AND role='leader' AND ended_at IS NULL", [o.unit_id]);
-    await notify(q, { unitId: o.unit_id, key: `reopen:${r.id}:${until.toISOString()}`, sms: t?.phone, link: `report/${r.id}`, title: `${o.title} is open again`, body: `${o.unit_name}: send it before ${when(until)}. It will be marked late and the fee stays.` });
+    await notify(q, { unitId: o.unit_id, key: `reopen:${r.id}:${until.toISOString()}`, link: `report/${r.id}`, title: `${o.title} is open again`, body: `${o.unit_name}: send it before ${when(until)}. It will be marked late and the fee stays.` });
   }
   await audit(q, ctx.actor, "report.reopen", "obligation", null, { ids: rows.map((r) => r.id), until });
   return rows.length;
