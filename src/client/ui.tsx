@@ -1,7 +1,7 @@
 "use client";
 import { ArrowLeft, Bell, Check as CheckIcon, ChevronRight, CircleAlert, CloudUpload, Copy, Eye, EyeOff, Info, LoaderCircle, RefreshCw, RotateCcw, Search, WifiOff, X, type LucideIcon } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { ChurchLogo, Crowd, Gather, Mark } from "./art";
+import { ChurchLogo, Crowd, Gather, MarkPrint, MarkWait } from "./art";
 import { Avatar } from "./avatars";
 import { usePresence } from "./motion";
 import { toast, useStore, type ApiError } from "./store";
@@ -85,7 +85,7 @@ export function Moment({ title, sub, icon: Icon, hue = "blue", logo, names, rows
         <span aria-hidden className="mb-1 h-1 w-[42px] shrink-0 self-center rounded bg-control md:hidden" />
         <div className={cx("flex flex-col gap-5", split && "md:w-full md:max-w-[350px]")}>
           <div className="flex flex-col items-center gap-3.5 text-center md:pt-3">
-            {(Icon || logo) && <span aria-hidden className="pop grid size-[54px] place-items-center rounded-2xl border border-line bg-card shadow-[0_6px_14px_rgb(13_27_42/0.1)]" style={{ color: `var(--color-${hue})` }}>{logo ? <Mark size={34} /> : Icon && <Icon size={26} strokeWidth={2.25} />}</span>}
+            {(Icon || logo) && <span aria-hidden className="pop grid size-[54px] place-items-center rounded-2xl border border-line bg-card shadow-[0_6px_14px_rgb(13_27_42/0.1)]" style={{ color: `var(--color-${hue})` }}>{logo ? <MarkPrint size={34} /> : Icon && <Icon size={26} strokeWidth={2.25} />}</span>}
             <div><h1 ref={h} tabIndex={-1} className="outline-none">{title}</h1>{sub && <div className="lead mt-1.5">{sub}</div>}</div>
           </div>
           {children}
@@ -165,7 +165,8 @@ export function Empty({ title, icon: Icon, hue = "blue", art, children }: { titl
 export function Loading({ error, retry, rows = 4, kpis }: { error?: string | null; retry?: () => void; rows?: number; kpis?: boolean }) {
   if (error) { const off = error.startsWith("No connection"); return <Empty art icon={off ? WifiOff : RefreshCw} hue="orange" title={off ? "No signal" : "This couldn't load"}><p>{off ? "Connect, then try again." : error}</p><button className="btn btn-line" onClick={retry}><RotateCcw size={18} strokeWidth={1.75} aria-hidden />Try again</button></Empty>; }
   return (
-    <div role="status" aria-label="Loading" className="flex flex-col gap-4">
+    <div role="status" aria-label="Loading" className="relative flex flex-col gap-4">
+      <span className="wait-late absolute inset-x-0 top-24 z-10 mx-auto grid size-[76px] place-items-center rounded-3xl border border-line bg-card"><MarkWait size={40} /></span>
       {kpis && <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">{[0, 1, 2, 3].map((i) => <span key={i} className="flex h-[132px] flex-col justify-between rounded-[20px] bg-soft p-4"><span className="sk h-3 w-2/3" /><span className="sk h-6 w-10" /><span className="sk h-2.5 w-1/2" /></span>)}</div>}
       <div className="card rows">{Array.from({ length: rows }, (_, i) => <div key={i} className="row"><span className="sk size-9 !rounded-full" /><span className="flex flex-1 flex-col gap-2"><span className="sk h-3.5" style={{ width: `${54 - (i % 4) * 8}%` }} /><span className="sk h-2.5" style={{ width: `${70 - (i % 3) * 9}%` }} /></span></div>)}</div>
     </div>

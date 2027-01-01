@@ -4,7 +4,7 @@ import { AnimatePresence, domAnimation, LazyMotion, MotionConfig } from "motion/
 import * as m from "motion/react-m";
 import { useEffect, useState } from "react";
 import { Accounts, HistoryPage } from "./Accounts";
-import { ChurchLogo, Mark } from "./art";
+import { ChurchLogo, FLIP_MS, Mark, MarkFlip } from "./art";
 import { Avatar } from "./avatars";
 import { FeesPage, UnitFees } from "./Fees";
 import { FirstSteps, firstSteps } from "./First";
@@ -67,7 +67,11 @@ function Shell() {
   const route = useRoute();
   const [, again] = useState(0);
   useEffect(() => { if (s.phase === "out") document.title = "Sign in · Docket"; }, [s.phase]);
-  if (s.phase === "loading") return <div className="grid min-h-dvh place-items-center bg-page" role="status"><div className="flex flex-col items-center gap-8"><Mark size={84} /><ChurchLogo width={110} /></div><span className="sr-only">Opening…</span></div>;
+  // Opening the app: let the flip land on the mark once, and play it again for as long as loading takes.
+  const [turn, setTurn] = useState(0);
+  const opening = s.phase === "loading" || turn === 0;
+  useEffect(() => { if (!opening) return; const t = setTimeout(() => setTurn((n) => n + 1), turn || !matchMedia("(prefers-reduced-motion: reduce)").matches ? FLIP_MS + (turn ? 700 : 0) : 0); return () => clearTimeout(t); }, [opening, turn]);
+  if (opening) return <div className="grid min-h-dvh place-items-center bg-page" role="status"><div className="flex flex-col items-center gap-8"><MarkFlip key={turn} size={84} /><ChurchLogo width={110} /></div><span className="sr-only">Opening…</span></div>;
   if (s.phase === "out" || !s.bundle) return s.ended ? <SignedOut /> : <SignIn />;
   if (firstSteps(s.bundle)) return <FirstSteps onEnd={() => again((n) => n + 1)} />;
   const items = itemsFor(s.bundle);
@@ -86,7 +90,7 @@ function Shell() {
     <div className="md:grid md:min-h-dvh md:grid-cols-[232px_minmax(0,1fr)] md:gap-2 md:p-2 lg:grid-cols-[247px_minmax(0,1fr)]">
       <a href="#main" onClick={(e) => { e.preventDefault(); document.getElementById("main")?.focus(); }} className="btn btn-main !fixed top-2 left-2 z-50 -translate-y-20 focus:translate-y-0">Skip to content</a>
       <div className="sticky top-2 hidden h-[calc(100dvh-16px)] flex-col overflow-hidden rounded-2xl border border-line bg-card md:flex">
-        <div className="flex h-[70px] shrink-0 items-center gap-3 border-b border-line px-4"><Mark size={32} still /><p className="min-w-0 text-[15px] leading-[1.3] font-semibold">Docket<span className="sub block text-[13px] font-normal">The Airport City Church</span></p></div>
+        <div className="flex h-[70px] shrink-0 items-center gap-3 border-b border-line px-4"><Mark size={34} /><p className="min-w-0 text-[15px] leading-[1.3] font-semibold">Docket<span className="sub block text-[13px] font-normal">The Airport City Church</span></p></div>
         {items.some((i) => i.to === "people") && <form role="search" className="relative shrink-0 border-b border-line p-2" onSubmit={(e) => { e.preventDefault(); const q = String(new FormData(e.currentTarget).get("q") ?? "").trim(); if (q) go(`people/q/${encodeURIComponent(q)}`); }}>
           <Search size={18} strokeWidth={1.75} aria-hidden className="pointer-events-none absolute top-1/2 left-5 -translate-y-1/2" /><input name="q" type="search" aria-label="Search people" placeholder="Search" autoComplete="off" className="min-h-11 w-full rounded-[10px] bg-transparent pr-3 pl-10 text-[15px] placeholder:text-mute focus:bg-soft" /></form>}
         <nav aria-label="Main" className="min-h-0 flex-1 overflow-y-auto p-2">

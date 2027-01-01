@@ -1,5 +1,5 @@
 "use client";
-import { CalendarOff, CalendarX, Camera, Check, CircleAlert, Clock, FileQuestion, GalleryHorizontalEnd, ListChecks, LoaderCircle, MessageCircle, MessageSquareText, PencilLine, SearchX, Send, Share2, Trash2, TriangleAlert, UserCheck, UserPlus, UsersRound, WifiOff } from "lucide-react";
+import { CalendarOff, CalendarX, Camera, Check, CircleAlert, Clock, FileQuestion, GalleryHorizontalEnd, ListChecks, MessageCircle, MessageSquareText, PencilLine, SearchX, Send, Share2, Trash2, TriangleAlert, UserCheck, UserPlus, UsersRound, WifiOff } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { cedis, clock, day, ghanaPhone, opensAt, reportText, toPesewas, when, firstName } from "@/shared/rules";
 import { Avatar } from "./avatars";
@@ -9,6 +9,7 @@ import { Leaving } from "./motion";
 import { early, isOpen, StatusBadge } from "./status";
 import { api, discard, dropDraft, flush, go, loadDraft, saveDraft, send, toast, useStore, type Draft, type LedUnit, type Mark, type Report } from "./store";
 import { Badge, Bar, cx, Empty, Fact, Find, Hole, Kpi, Kpis, line, List, Loading, Moment, Page, Problem, Row, Section, Segments, Select, Sheet, Submit, Text, Tick, Tile, Tip, useAction } from "./ui";
+import { MarkWait } from "./art";
 
 /** Shrinks a photo on the phone, so it sends on a weak signal. */
 async function shrink(file: File): Promise<ArrayBuffer> {
@@ -343,7 +344,7 @@ function PhotoGoing({ reportId }: { reportId: string }) {
   const out = outbox.find((o) => o.reportId === reportId && o.sent);
   if (!out) return null;
   const mb = (n: number) => (n / 1_000_000).toFixed(1), size = out.photo?.byteLength ?? 0;
-  return sending ? <div role="status" className="card flex flex-col gap-3 p-4"><div className="flex items-center gap-3"><LoaderCircle size={24} strokeWidth={2} className="spin text-primary" aria-hidden /><p className="flex-1 text-[15px] font-medium">Sending the photo<span className="sub block font-normal tabular-nums">{mb(size * photo)} of {mb(size)} MB</span></p><span className="text-[15px] font-semibold tabular-nums">{Math.round(photo * 100)}%</span></div><Bar value={photo} /></div>
+  return sending ? <div role="status" className="card flex flex-col gap-3 p-4"><div className="flex items-center gap-3"><MarkWait size={34} /><p className="flex-1 text-[15px] font-medium">Sending the photo<span className="sub block font-normal tabular-nums">{mb(size * photo)} of {mb(size)} MB</span></p><span className="text-[15px] font-semibold tabular-nums">{Math.round(photo * 100)}%</span></div><Bar value={photo} /></div>
     : <div role="status" className="card flex items-center gap-3 py-3 pr-2 pl-4"><Tile icon={CircleAlert} hue="red" /><p className="flex-1 text-[15px] font-medium">The photo didn&rsquo;t send<span className="sub block font-normal">Your report is still sent.</span></p><button type="button" className="link px-2.5" disabled={!online} onClick={() => void flush()}>Try again</button></div>;
 }
 
