@@ -11,7 +11,7 @@ export type Report = {
   noMeetingReason: string | null; offering: number | null; recipientId: string | null; recipient: string | null; offeringStatus: string | null; offeringNote: string | null;
   photoExpected: boolean; hasPhoto: boolean; reviewNote: string | null; owed: number; marks: Record<string, Mark>; visitors: Contact[];
 };
-export type Member = Contact & { cellId: string; designation: string | null };
+export type Member = Contact & { cellId: string; designation: string | null; /** They lead the cell they are in. */ leads: boolean };
 export type LedUnit = {
   id: string; code: string; name: string; level: string; role: string; termId: string; leader: string | null; holdsMembers: boolean; hasMeetings: boolean; hasBelow: boolean; balance: number;
   incomplete: number; cells: { id: string; code: string; name: string }[]; people: Member[]; visitors: Contact[]; obligations: Report[];

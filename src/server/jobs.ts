@@ -34,7 +34,7 @@ export async function remindDetails(hour = new Date().getUTCHours()) {
   await tx(async (q) => {
     for (const c of cells)
       await notify(q, { unitId: c.id, key: `details:${c.id}:${new Date().toISOString().slice(0, 10)}`, link: "people/incomplete", title: c.n === 1 ? `Finish adding ${c.one}` : `${c.n} people to finish`,
-        body: `${c.name}: add their birthday and address.` });
+        body: `${c.name}: some details are missing.` });
   });
 }
 

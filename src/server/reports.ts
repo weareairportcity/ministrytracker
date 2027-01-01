@@ -181,18 +181,54 @@ export async function submit(q: Q, ctx: Ctx, id: string, s: Submission) {
 }
 
 /** A member (alias p) added with just a name and number, whose other details are still to come. */
-export const INCOMPLETE = "(p.archived_at IS NULL AND (COALESCE(p.residence, '') = '' OR COALESCE(p.school_work, '') = '' OR p.birth_month IS NULL OR p.joined_year IS NULL))";
+export const INCOMPLETE = "(p.archived_at IS NULL AND (COALESCE(p.residence, '') = '' OR COALESCE(p.school_work, '') = '' OR p.birth_month IS NULL OR p.joined_year IS NULL OR p.foundation IS NULL))";
 
 export async function addPerson(q: Q, actor: string, p: Row) {
   const [row] = await q(
     `INSERT INTO people (id, unit_id, name, phone, designation_id, residence, school_work, email, birth_day, birth_month, birth_year, joined_day, joined_month, joined_year, foundation, created_by)
-     VALUES (COALESCE($1, gen_random_uuid()),$2,$3,$4,COALESCE($5,(SELECT id FROM designations WHERE is_default LIMIT 1)),$6,$7,$8,$9,$10,$11,$12,$13,$14,COALESCE($15,'not_started'),$16)
+     VALUES (COALESCE($1, gen_random_uuid()),$2,$3,$4,COALESCE($5,(SELECT id FROM designations WHERE is_default LIMIT 1)),$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
      ON CONFLICT (id) DO NOTHING RETURNING id`,
     [p.id ?? null, p.unitId, p.name.trim(), p.phone, p.designationId ?? null, p.residence ?? null, p.schoolWork ?? null, p.email ?? null, p.birthDay ?? null, p.birthMonth ?? null, p.birthYear ?? null, p.joinedDay ?? null, p.joinedMonth ?? null, p.joinedYear ?? null, p.foundation ?? null, actor]);
   if (!row) return p.id as string;
   await q("INSERT INTO cell_memberships (person_id, unit_id) VALUES ($1,$2)", [row.id, p.unitId]);
   await audit(q, actor, "person.add", "person", row.id, { name: p.name, unitId: p.unitId });
   return row.id as string;
+}
+
+/** Moves a member to another cell. Past reports keep the cell they were marked in. */
+export async function movePerson(q: Q, personId: string, unitId: string) {
+  await q("UPDATE people SET unit_id=$2 WHERE id=$1", [personId, unitId]);
+  await q("UPDATE cell_memberships SET ended_at=now() WHERE person_id=$1 AND ended_at IS NULL", [personId]);
+  await q("INSERT INTO cell_memberships (person_id, unit_id) VALUES ($1,$2)", [personId, unitId]);
+}
+
+const words = (n: string) => n.toLowerCase().trim().split(/\s+/);
+/** "Yaa" and "Yaa Osei" on one phone in one cell are one person; a child on a parent's phone has another name. */
+const sameName = (a: string, b: string) => { const [s, l] = [words(a), words(b)].sort((x, y) => x.length - y.length); return s.every((w) => l.includes(w)); };
+/**
+ * A cell's leader is one of its members, so they are on the list to mark. Finds them or adds them, and
+ * returns which member they are. Somebody who already leads another cell stays a member there: nobody is counted twice.
+ */
+export async function leaderAsMember(q: Q, actor: string, unitId: string, l: { name: string; phone: string }, old?: Row) {
+  const [cell] = await q("SELECT u.name FROM units u JOIN levels v ON v.id=u.level_id WHERE u.id=$1 AND v.holds_members", [unitId]);
+  if (!cell) return null;
+  const here = await q("SELECT id, name, phone FROM people WHERE unit_id=$1 AND archived_at IS NULL AND (phone=$2 OR id=$3) ORDER BY (phone=$2 AND name_key(name)=name_key($4)) DESC, created_at", [unitId, l.phone, old?.person_id ?? null, l.name]);
+  // The same leader with a new number is still the same member.
+  const found = here.find((p) => sameName(p.name, l.name));
+  if (found) {
+    const name = l.name.length > found.name.length ? l.name : found.name;
+    if (name !== found.name || l.phone !== found.phone) await q("UPDATE people SET name=$2, phone=$3 WHERE id=$1", [found.id, name, l.phone]);
+    return { id: found.id as string, name };
+  }
+  const [away] = await q(`SELECT p.id, p.name, p.unit_id, EXISTS (SELECT 1 FROM leadership_terms t WHERE t.person_id=p.id AND t.unit_id=p.unit_id AND t.role='leader' AND t.ended_at IS NULL) leads
+    FROM people p WHERE p.archived_at IS NULL AND p.phone=$1 AND name_key(p.name)=name_key($2) ORDER BY p.created_at LIMIT 1`, [l.phone, l.name]);
+  if (!away) return { id: await addPerson(q, actor, { unitId, name: l.name, phone: l.phone }), name: l.name };
+  if (!away.leads) {
+    await movePerson(q, away.id, unitId);
+    await audit(q, actor, "person.edit", "person", away.id, { fields: ["unitId"] });
+    await notify(q, { unitId: away.unit_id, key: `moved:${away.id}:${Date.now()}`, link: "people", title: `${away.name} left your cell`, body: `They now lead ${cell.name}.` });
+  }
+  return { id: away.id as string, name: away.name as string };
 }
 
 export async function decide(q: Q, ctx: Ctx, id: string, approve: boolean, note: string) {

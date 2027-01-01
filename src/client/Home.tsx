@@ -27,7 +27,7 @@ export function Home() {
   const now = todo.filter((r) => !early(r)), next = now[0];
   const waiting = [...out.values()].filter((o) => !o.problem);
   const owed = units.filter((u) => u.balance > 0), owe = owed.reduce((n, u) => n + u.balance, 0);
-  const empty = units.find((u) => u.holdsMembers && !u.people.length);
+  const empty = units.find((u) => u.holdsMembers && u.people.every((p) => p.leads));
   // This week is the week of whatever is next, or of the latest report.
   const latest = [...all].sort((a, b) => +new Date(b.dueAt) - +new Date(a.dueAt))[0];
   const week = all.filter((r) => r.weekId === (todo[0] ?? latest)?.weekId && r.status !== "cancelled").sort((a, b) => (todo.indexOf(a) + 1 || 999) - (todo.indexOf(b) + 1 || 999) || +new Date(b.at) - +new Date(a.at));
@@ -49,7 +49,7 @@ export function Home() {
     <Page title={done ? `All done, ${firstName(bundle!.me.name)}` : greeting(bundle!.me.name)} bar={many ? "Home" : units[0]?.name} crumb="Home" over={longDay(new Date())}
       lead={out.get(next?.id ?? "")?.problem ? "One report needs fixing." : next ? `You have ${now.length} ${now.length === 1 ? "report" : "reports"} to send${tonight}.` : waiting.length ? `${waiting.length} ${waiting.length === 1 ? "report" : "reports"} will send ${online ? "in a moment" : "when you have signal"}.` : done ? "All your reports are sent." : todo[0] ? `Next: ${todo[0].title}, ${day(todo[0].at)}.` : "Nothing to send yet."}>
       {next && !empty && <a className="btn btn-main min-h-[52px] md:self-start md:px-8" href={`#/${link(next)}`}><ListChecks size={18} strokeWidth={1.75} aria-hidden />{out.get(next.id)?.problem ? "See what's wrong" : next.kind === "meeting" ? "Start meeting report" : "Take attendance"}</a>}
-      {empty && <div className="card"><Empty art icon={UserPlus} title="Add your first person"><p>Then you can mark attendance.</p><a className="btn btn-main" href="#/member/new">Add a person</a></Empty></div>}
+      {empty && <div className="card"><Empty art icon={UserPlus} title="Add your first person"><p>You are already on the list.</p><a className="btn btn-main" href="#/member/new">Add a person</a></Empty></div>}
       {(week.length > 0 || owe > 0) && <Kpis>
         {next ? <Kpi icon={CalendarClock} hue="yellow" label={tonight ? `Due${tonight}` : "To send"} value={now.length} note={tonight ? `Before ${clock(new Date(until(next)))}` : `By ${day(new Date(until(next)))}`} />
           : <Kpi icon={ReceiptText} hue={owe ? "wine" : "green"} label="Fees" value={cedis(owe)} red={owe > 0} note={owe ? "To pay" : "Nothing to pay"} href="fees" />}
