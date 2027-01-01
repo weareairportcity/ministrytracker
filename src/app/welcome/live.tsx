@@ -1,6 +1,6 @@
 "use client";
-import { useRef, useState } from "react";
-import { MarkPrint } from "@/client/art";
+import { useEffect, useRef, useState } from "react";
+import { MarkPrint, Sheets } from "@/client/art";
 import { Avatar } from "@/client/avatars";
 import s from "./welcome.module.css";
 
@@ -54,4 +54,17 @@ export function Plate() {
       </div>
     </section>
   );
+}
+
+/** The sheets at the foot of the page. They wait to be seen, so nobody misses them being dealt. */
+export function Dealt() {
+  const at = useRef<HTMLDivElement>(null);
+  const [wait, setWait] = useState(false), [seen, setSeen] = useState(false);
+  useEffect(() => {
+    setWait(true);
+    const o = new IntersectionObserver(([e]) => { if (e.isIntersecting) { setSeen(true); o.disconnect(); } }, { threshold: 0.35 });
+    o.observe(at.current!);
+    return () => o.disconnect();
+  }, []);
+  return <div ref={at} className={wait ? "deal-later" : undefined} data-seen={seen || undefined}><Sheets at="wide" className={s.sheets} /></div>;
 }

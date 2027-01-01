@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
-import { ChurchLogo, Crowd, Logo } from "@/client/art";
-import { LiveSlip, Plate } from "./live";
+import { Logo } from "@/client/art";
+import { Dealt, LiveSlip, Plate } from "./live";
 import s from "./welcome.module.css";
 
 export const metadata: Metadata = {
@@ -25,7 +25,7 @@ const ASKED = [
   ["What if there is no signal?", "Take attendance as usual. It stays on your phone, and sends when you are back online with Docket open."],
   ["Do I need to install it?", "No. It opens in your phone’s browser. You can add it to your home screen so it opens like any other app."],
   ["When can I start?", "One hour before the service begins."],
-  ["When are reports due?", "Cell and fellowship meetings by Saturday, 11:59pm. Sunday service by Sunday, 11:59pm. Wednesday service by Wednesday, 11pm. You get a text before then."],
+  ["When are reports due?", "Cell and fellowship meetings by Saturday, 11:59pm. Sunday service by Sunday, 11:59pm. Wednesday service by Wednesday, 11pm. Docket reminds you before then."],
   ["What if I miss it?", "A missed report adds a fee of GHS 100. Only the Pastor can remove it."],
   ["Who can see our members?", "You, the leaders above you, and the church office."],
 ];
@@ -84,8 +84,8 @@ export default function Welcome() {
         </section>
 
         <section aria-labelledby="go-h" className={s.go}>
-          <div className={s.goSay}><div><h2 id="go-h">See you on Sunday</h2><p>Sign in with the username and password your church gave you.</p><Open /></div><ChurchLogo width={190} left /></div>
-          <Crowd rows={4} width={1440} height={430} size={118} className={s.crowd} />
+          <div className={s.goSay}><div><h2 id="go-h">See you on Sunday</h2><p>Sign in with the username and password your church gave you.</p><Open /></div></div>
+          <Dealt />
         </section>
       </main>
 

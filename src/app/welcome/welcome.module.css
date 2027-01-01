@@ -1,6 +1,6 @@
 /* One shape: a slip torn off a pad, as in the logo. --bite is the size of the holes along its left edge. */
 .page {
-  --red: var(--color-primary); --deep: var(--color-strong); --pale: #fff0ee; --sky: #ffc9c2; --warm: #ff9a3d; --ink: var(--color-ink);
+  --main: var(--color-primary); --deep: var(--color-strong); --pale: #fff0e8; --sky: #ffdcc9; --warm: #ff9b69; --ink: var(--color-ink);
   --gap: clamp(20px, 5.5vw, 80px); --big: clamp(34px, 4.2vw, 60px);
   background: #fff; color: var(--ink); font-size: 17px; line-height: 1.55; overflow-x: clip;
 }
@@ -11,7 +11,7 @@
 .slip, .button, .frame, .window, .signal img, .build span { --m: radial-gradient(circle at 0 50%, #0000 calc(var(--bite) - 0.5px), #000 var(--bite)) 0 0 / 100% var(--pitch); /* taste-skill-ignore: a mask, not a fill */ }
 .slip { --bite: 9px; --pitch: 30px; background: #fff; color: var(--ink); -webkit-mask: var(--m); mask: var(--m); }
 
-.button { --bite: 4px; --pitch: calc(100% / 3); display: inline-flex; align-items: center; justify-content: center; min-height: 56px; padding: 0 28px 0 32px; font-size: 19px; font-weight: 700; letter-spacing: -0.01em; color: #fff; white-space: nowrap; background: var(--red) var(--brand); /* taste-skill-ignore: the brand colour */ border-radius: 0 10px 10px 0; -webkit-mask: var(--m); mask: var(--m); transition: transform 160ms var(--ease-out), background-color 160ms ease; }
+.button { --bite: 4px; --pitch: calc(100% / 3); display: inline-flex; align-items: center; justify-content: center; min-height: 56px; padding: 0 28px 0 32px; font-size: 19px; font-weight: 700; letter-spacing: -0.01em; color: #fff; white-space: nowrap; background: var(--main); border-radius: 0 10px 10px 0; -webkit-mask: var(--m); mask: var(--m); transition: transform 160ms var(--ease-out), background-color 160ms ease; }
 /* The mask would cut an outer ring, so this one sits inside. */
 .page .button:focus-visible { outline: 3px solid #fff; outline-offset: -7px; }
 .button:active { transform: scale(0.97); }
@@ -19,7 +19,7 @@
 
 .tick, .hole { display: inline-grid; flex: none; width: 24px; height: 24px; border-radius: 50%; }
 .hole { border: 2px solid var(--color-ring); }
-.tick { place-items: center; background: var(--red); }
+.tick { place-items: center; background: var(--main); }
 .tick::after { content: ""; width: 58%; height: 58%; background: #fff; clip-path: polygon(6% 52%, 19% 39%, 39% 59%, 81% 15%, 94% 28%, 39% 85%); }
 
 .skip { position: absolute; left: 12px; top: -60px; z-index: 9; padding: 12px 18px; background: var(--ink); color: #fff; }
@@ -38,7 +38,7 @@
 .say h1 { font-size: clamp(44px, 6.1vw, 100px); max-width: 8.2em; }
 .say p { max-width: 31em; margin: 28px 0 36px; font-size: 19px; }
 .stage { --bite: clamp(20px, 2.3vw, 34px); --pitch: calc(var(--bite) * 3.2); position: relative; display: grid; place-items: center; padding: 104px 32px 56px 64px; isolation: isolate; }
-.stage::before { content: ""; position: absolute; inset: 0; z-index: -1; background: var(--red) var(--brand); -webkit-mask: radial-gradient(circle at 0 50%, #0000 calc(var(--bite) - 0.5px), #000 var(--bite)) 0 0 / 100% var(--pitch); mask: radial-gradient(circle at 0 50%, #0000 calc(var(--bite) - 0.5px), #000 var(--bite)) 0 0 / 100% var(--pitch); /* taste-skill-ignore: a mask, not a fill */ }
+.stage::before { content: ""; position: absolute; inset: 0; z-index: -1; background: var(--main); -webkit-mask: radial-gradient(circle at 0 50%, #0000 calc(var(--bite) - 0.5px), #000 var(--bite)) 0 0 / 100% var(--pitch); mask: radial-gradient(circle at 0 50%, #0000 calc(var(--bite) - 0.5px), #000 var(--bite)) 0 0 / 100% var(--pitch); /* taste-skill-ignore: a mask, not a fill */ }
 
 .live { --bite: 10px; --pitch: 33px; width: min(100%, 410px); min-height: 495px; display: grid; border-radius: 0 20px 20px 0; }
 .mark { display: flex; flex-direction: column; padding: 26px 22px 24px 30px; }
@@ -120,11 +120,11 @@
 .goSay { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 40px; padding: clamp(64px, 7vw, 104px) var(--gap) 0; }
 .goSay h2 { font-size: clamp(44px, 6.1vw, 100px); }
 .goSay p:not([class]) { margin: 20px 0 30px; font-size: 19px; }
-.crowd { margin-top: 40px; }
+.sheets { margin-top: 40px; }
 
 .foot { background: var(--ink); color: #fff; padding: clamp(40px, 5vw, 72px) var(--gap) 32px; }
 .build { display: flex; align-items: flex-end; gap: 4px; height: clamp(120px, 23vw, 330px); font-weight: 800; letter-spacing: -0.04em; }
-.build span { --bite: clamp(5px, 1vw, 14px); --pitch: calc(var(--bite) * 3.3); flex: 1; display: grid; place-items: end center; height: 100%; font-size: clamp(56px, 15vw, 218px); line-height: 1; background: var(--red); -webkit-mask: var(--m); mask: var(--m); }
+.build span { --bite: clamp(5px, 1vw, 14px); --pitch: calc(var(--bite) * 3.3); flex: 1; display: grid; place-items: end center; height: 100%; font-size: clamp(56px, 15vw, 218px); line-height: 1; background: var(--main); -webkit-mask: var(--m); mask: var(--m); }
 .build span:nth-child(2) { height: 74%; background: var(--warm); color: var(--ink); }
 .build span:nth-child(3) { height: 62%; background: #fff; color: var(--ink); }
 .build span:nth-child(4) { height: 92%; background: var(--sky); color: var(--ink); }
@@ -167,7 +167,7 @@
   .say p { margin: 22px 0 28px; }
   .stage { padding: 56px var(--gap) 64px calc(var(--gap) + 22px); margin-left: var(--gap); }
   .top nav { color: var(--ink); gap: 24px; }
-  .top nav a:focus-visible { outline-color: var(--red); }
+  .top nav a:focus-visible { outline-color: var(--main); }
   .steps { grid-template-columns: 1fr 1fr; }
   .steps > div { min-height: 480px; padding-top: 56px; }
   .plate { align-items: center; }
@@ -198,5 +198,5 @@
   .window img { width: 210%; max-width: none; aspect-ratio: auto; }
   .asked summary { font-size: 18px; min-height: 64px; padding-inline: 20px; }
   .asked details p { padding-inline: 20px; }
-  .crowd { margin-top: 16px; height: 300px !important; }
+  .sheets { margin-top: 16px; height: 300px !important; }
 }
