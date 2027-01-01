@@ -3,7 +3,7 @@ import { sendSms, smsBalance } from "@/server/sms";
 
 const answer = (body: object, status = 200) => vi.fn(async () => new Response(JSON.stringify(body), { status }));
 const live = (f: ReturnType<typeof answer>) => {
-  vi.stubEnv("SMS_MODE", ""); vi.stubEnv("MOOLRE_SMS_VASKEY", "vas"); vi.stubEnv("MOOLRE_SENDER_ID", "TACC"); vi.stubEnv("MOOLRE_API_URL", "");
+  vi.stubEnv("SMS_MODE", ""); vi.stubEnv("SMS_PROVIDER", ""); vi.stubEnv("MOOLRE_SMS_VASKEY", "vas"); vi.stubEnv("MOOLRE_SENDER_ID", "TACC"); vi.stubEnv("MOOLRE_API_URL", "");
   vi.stubGlobal("fetch", f);
   return () => { const [url, init] = f.mock.calls[0] as unknown as [string, RequestInit]; return { url, headers: init.headers as Record<string, string>, body: JSON.parse(init.body as string) }; };
 };
@@ -36,4 +36,17 @@ it("never texts a made-up number", async () => {
 it("reads the credit left", async () => {
   live(answer({ status: 1, code: "ASMQ03", data: { balance: 857 } }));
   expect(await smsBalance()).toBe(857);
+});
+
+const mnotify = (f: ReturnType<typeof answer>) => { const sent = live(f); vi.stubEnv("SMS_PROVIDER", "mnotify"); vi.stubEnv("MNOTIFY_API_KEY", "mk"); vi.stubEnv("MNOTIFY_SENDER_ID", "Church"); return sent; };
+it("sends through mNotify when told to", async () => {
+  const sent = mnotify(answer({ status: "success" }));
+  await sendSms("0241112222", "Hi");
+  const { url, body } = sent();
+  expect(url).toBe("https://api.mnotify.com/api/sms/quick?key=mk");
+  expect(body).toMatchObject({ recipient: ["233241112222"], sender: "Church", message: "Hi" });
+});
+it("fails when mNotify refuses", async () => {
+  mnotify(answer({ status: "error", message: "sender id not found" }));
+  await expect(sendSms("0241112222", "Hi")).rejects.toThrow("sender id not found");
 });
