@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -736,4 +737,25 @@ describe("a cell leader is a member of the cell", () => {
     await cell.api("PATCH", `people/${id}`, { foundation: "not_started" });
     expect(await n()).toBe(before - 1);
   });
+});
+
+describe("loading leaders from a CSV", () => {
+  const load = (rows: string[], ...args: string[]) => spawnSync("npx", ["tsx", "scripts/import-leaders.ts", ...args], { input: ["Kind,Unit,Under,Leader,Phone", ...rows].join("\n"), encoding: "utf8", env: process.env });
+  const row = ["Cell,Sheet Cell 1,Empowered,\"Sheet One, Esq\",0240000501", "Cell,Sheet Medical Cell,Empowered,\"Sheet One, Esq\",0240000501", "Cell,Sheet Cell 10,Empowered,Sheet Ten,0240000502", "Cell,Sheet Cell 2,Empowered,Sheet Two,0240000503"];
+  const n = async () => (await query("SELECT count(*)::int n FROM units WHERE name LIKE 'Sheet%'"))[0].n;
+  it("adds all or nothing, once, with logins that work", async () => {
+    expect(load([...row, "Cell,Sheet Bad,Empowered,No Number,123"]).status).toBe(1);
+    expect(load(row, "--try").stderr).toContain("4 units added, 4 leaders added");
+    expect(await n()).toBe(0);
+    const made = load(row);
+    expect(made.stdout.trim().split("\n")).toHaveLength(5);
+    const [, user, pass] = made.stdout.match(/0240000503,([^,]+),(\S+)/)!;
+    const two = client(await signIn(user, pass, "0240000503"));
+    expect((await two("GET", "bundle")).me.name).toBe("Sheet Two");
+    expect(load(row).stderr).toContain("0 units added, 0 leaders added, 4 already there");
+    // One person leading two cells is a member of one, and one sign-in opens both.
+    expect(await query("SELECT 1 FROM people WHERE phone='0240000501' AND archived_at IS NULL")).toHaveLength(1);
+    const names = (await admin.api("GET", "units")).units.map((u: { name: string }) => u.name).filter((x: string) => x.startsWith("Sheet Cell"));
+    expect(names).toEqual(["Sheet Cell 1", "Sheet Cell 2", "Sheet Cell 10"]);
+  }, 40_000);
 });

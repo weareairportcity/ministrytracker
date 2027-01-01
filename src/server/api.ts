@@ -3,9 +3,10 @@ import { cedis, firstName, ghanaPhone, laterTime, PERMISSIONS, type Permission }
 import { audit, Oops, query, tx, type Q, type Row } from "./db";
 import * as auth from "./auth";
 import { need, needManage, needView, type Ctx } from "./auth";
+import { issueLogin, setLeader } from "./leaders";
 import { checkPayment, paymentsReady, sendPaymentCode, startPayment } from "./moolre";
 import { readPhoto, savePhoto } from "./photos";
-import { INCOMPLETE, addPerson, askToReopen, cancelService, decide, leaderAsMember, movePerson, notify, OB, place, reopen, submit, syncObligations, waive } from "./reports";
+import { INCOMPLETE, addPerson, askToReopen, cancelService, decide, movePerson, notify, OB, place, reopen, submit, syncObligations, waive } from "./reports";
 import { goodEndpoint, pushKey } from "./push";
 import { everyone, logs } from "./support";
 import { createWeek, saveService, weekWarnings } from "./weeks";
@@ -46,7 +47,7 @@ add("GET", "bundle", null, async ({ q, ctx, search, req }) => {
     const reports = info.holdsMembers || info.hasMeetings;
     units.push({
       ...u, ...info,
-      cells: reports ? await q("SELECT u.id, u.name, u.code FROM units u JOIN levels l ON l.id = u.level_id WHERE l.holds_members AND u.archived_at IS NULL AND u.id IN (SELECT unit_tree($1)) ORDER BY u.sort, u.name", [u.id]) : [],
+      cells: reports ? await q("SELECT u.id, u.name, u.code FROM units u JOIN levels l ON l.id = u.level_id WHERE l.holds_members AND u.archived_at IS NULL AND u.id IN (SELECT unit_tree($1)) ORDER BY u.sort, u.name COLLATE by_number", [u.id]) : [],
       incomplete: (await q(`SELECT count(*)::int n FROM people p WHERE ${INCOMPLETE} AND p.unit_id IN (SELECT unit_tree($1))`, [u.id]))[0].n,
       people: reports ? await q(`SELECT p.id, p.code, p.name, p.phone, p.unit_id "cellId", d.name designation, ${LEADS} leads FROM people p LEFT JOIN designations d ON d.id = p.designation_id WHERE p.archived_at IS NULL AND p.unit_id IN (SELECT unit_tree($1)) ORDER BY p.name`, [u.id]) : [],
       visitors: reports ? await q("SELECT id, code, name, phone FROM visitors WHERE unit_id = $1 ORDER BY created_at DESC LIMIT 100", [u.id]) : [],
@@ -63,7 +64,7 @@ add("GET", "bundle", null, async ({ q, ctx, search, req }) => {
   const mine = ctx.kind === "user" ? ["user_id = $1", ctx.id] : ["unit_id = ANY($1::uuid[])", ctx.units.map((u) => u.id)];
   return {
     now: new Date(), me: { kind: ctx.kind, id: ctx.id, code: ctx.code, name: ctx.name, role: ctx.roleName, perms: [...ctx.perms], mustChange: ctx.mustChange,
-      scope: ctx.scope && (await q("SELECT id, name FROM units WHERE id = ANY($1) AND archived_at IS NULL ORDER BY sort, name", [ctx.scope])) },
+      scope: ctx.scope && (await q("SELECT id, name FROM units WHERE id = ANY($1) AND archived_at IS NULL ORDER BY sort, name COLLATE by_number", [ctx.scope])) },
     units, paymentsReady: paymentsReady(), pushKey: pushKey(),
     counts: ctx.kind === "leader" ? null : (await q(
       `WITH mine AS (SELECT unit_tree(r) id FROM unnest($2::uuid[]) r)
@@ -216,22 +217,10 @@ add("GET", "units", null, async ({ q, ctx }) => {
       `SELECT u.id, u.code, u.name, u.parent_id "parentId", u.level_id "levelId", a.username,
         (SELECT count(*)::int FROM people p WHERE p.unit_id=u.id AND p.archived_at IS NULL) members,
         COALESCE((SELECT json_agg(json_build_object('id',t.id,'code',t.code,'name',t.name,'role',t.role,'phone',CASE WHEN $2 THEN t.phone END) ORDER BY t.role DESC, t.started_at) FROM leadership_terms t WHERE t.unit_id=u.id AND t.ended_at IS NULL),'[]') leaders
-       FROM units u LEFT JOIN unit_accounts a ON a.unit_id=u.id WHERE u.archived_at IS NULL AND u.id IN (SELECT unit_tree(r) FROM unnest($1::uuid[]) r) ORDER BY u.sort, u.name`, [roots, contacts]),
+       FROM units u LEFT JOIN unit_accounts a ON a.unit_id=u.id WHERE u.archived_at IS NULL AND u.id IN (SELECT unit_tree(r) FROM unnest($1::uuid[]) r) ORDER BY u.sort, u.name COLLATE by_number`, [roots, contacts]),
   };
 });
 const leaderIn = z.object({ name: text(), phone });
-async function issueLogin(q: Q, unitId: string, sms: boolean) {
-  const [u] = await q("SELECT u.name, a.username, (SELECT phone FROM leadership_terms t WHERE t.unit_id=u.id AND role='leader' AND ended_at IS NULL) phone FROM units u LEFT JOIN unit_accounts a ON a.unit_id=u.id WHERE u.id=$1", [unitId]);
-  let username = u.username as string | null;
-  if (!username) {
-    const base = u.name.toLowerCase().normalize("NFD").replace(/[^a-z0-9]+/g, "").slice(0, 24) || "unit";
-    for (let n = 1; !username; n++) { const t = n === 1 ? base : `${base}-${n}`; if (!(await q("SELECT 1 FROM unit_accounts WHERE username=$1", [t])).length) username = t; }
-  }
-  const password = auth.tempPassword();
-  await q("INSERT INTO unit_accounts (unit_id, username, password_hash) VALUES ($1,$2,$3) ON CONFLICT (unit_id) DO UPDATE SET password_hash=$3, must_change=true", [unitId, username, await auth.hashPassword(password)]);
-  if (sms && u.phone) await notify(q, { unitId, key: `login:${unitId}:${Date.now()}`, title: "Docket login", body: "Your new sign-in details were sent by text." });
-  return { username, password, phone: u.phone as string | null, unit: u.name as string };
-}
 /** Texts login details straight away, never storing the password in the outbox. */
 async function textLogin(l: { username: string; password: string; phone: string | null; unit: string }) {
   if (!l.phone) return false;
@@ -239,15 +228,6 @@ async function textLogin(l: { username: string; password: string; phone: string 
   if (!(await auth.limit(`logintext:${l.phone}`, 5, 60).catch(() => null))) return false;
   const { text } = await import("./sms");
   return text(l.phone, "login", `Your ${l.unit} login for Docket\nUsername: ${l.username}\nPassword: ${l.password}\n${process.env.APP_URL ?? ""}`).then(() => true, (e) => { console.error("login text", e.message); return false; });
-}
-async function setLeader(q: Q, ctx: Ctx, unitId: string, l: { name: string; phone: string }) {
-  const [old] = await q("UPDATE leadership_terms SET ended_at=now() WHERE unit_id=$1 AND role='leader' AND ended_at IS NULL RETURNING id, name, phone, person_id", [unitId]);
-  // Sessions opened from the old leader's phone through any of their other units stay; this unit simply drops out of them.
-  if (old) await q("DELETE FROM sessions WHERE term_id=$1", [old.id]);
-  await q("UPDATE leadership_terms SET ended_at=now() WHERE unit_id=$1 AND phone=$2 AND ended_at IS NULL", [unitId, l.phone]);
-  const member = await leaderAsMember(q, ctx.actor, unitId, l, old), name = member?.name ?? l.name;
-  await q("INSERT INTO leadership_terms (unit_id, role, name, phone, person_id) VALUES ($1,'leader',$2,$3,$4)", [unitId, name, l.phone, member?.id ?? null]);
-  await audit(q, ctx.actor, "leader.change", "unit", unitId, { from: old?.name ?? null, to: name });
 }
 add("POST", "units", z.object({ parentId: id, levelId: id, name: text(80), leader: leaderIn.nullish(), text: z.boolean() }), async ({ ctx, body }) => {
   const out = await tx(async (q) => {
@@ -260,7 +240,7 @@ add("POST", "units", z.object({ parentId: id, levelId: id, name: text(80), leade
     const [u] = await q("INSERT INTO units (level_id, parent_id, name) VALUES ($1,$2,$3) RETURNING id", [body.levelId, body.parentId, body.name]);
     await audit(q, ctx.actor, "unit.create", "unit", u.id, { name: body.name });
     if (!body.leader) { await syncObligations(q); return { id: u.id, login: null }; }
-    await setLeader(q, ctx, u.id, body.leader);
+    await setLeader(q, ctx.actor, u.id, body.leader);
     const login = await issueLogin(q, u.id, body.text);
     await syncObligations(q);
     return { id: u.id, login };
@@ -298,7 +278,7 @@ add("PATCH", "units/:id", z.object({ name: text(80).optional(), parentId: id.opt
   return {};
 });
 add("POST", "units/:id/leader", leaderIn.extend({ text: z.boolean() }), async ({ ctx, p, body }) => {
-  const login = await tx(async (q) => { await needManage(q, ctx, p.id); await setLeader(q, ctx, p.id, body as never); return issueLogin(q, p.id, body.text); });
+  const login = await tx(async (q) => { await needManage(q, ctx, p.id); await setLeader(q, ctx.actor, p.id, body as never); return issueLogin(q, p.id, body.text); });
   return { login, texted: body.text ? await textLogin(login) : false };
 }, { noTx: true });
 add("POST", "units/:id/login", z.object({ text: z.boolean() }), async ({ ctx, p, body }) => {
@@ -557,7 +537,7 @@ async function guardWaive(q: Q, ctx: Ctx, o: { perms?: string[]; roleId?: string
 }
 add("GET", "accounts", null, async ({ q, ctx }) => {
   need(ctx, "accounts.manage");
-  return { users: await q('SELECT u.id, u.code, u.name, u.phone, u.active, u.role_id "roleId", r.name role, u.unit_ids "unitIds", ARRAY(SELECT x.name FROM units x WHERE x.id = ANY(u.unit_ids) ORDER BY x.sort, x.name) "unitNames" FROM users u JOIN roles r ON r.id=u.role_id ORDER BY u.active DESC, u.name'), roles: await q("SELECT r.*, (SELECT count(*)::int FROM users u WHERE u.role_id=r.id AND active) users FROM roles r ORDER BY name") };
+  return { users: await q('SELECT u.id, u.code, u.name, u.phone, u.active, u.role_id "roleId", r.name role, u.unit_ids "unitIds", ARRAY(SELECT x.name FROM units x WHERE x.id = ANY(u.unit_ids) ORDER BY x.sort, x.name COLLATE by_number) "unitNames" FROM users u JOIN roles r ON r.id=u.role_id ORDER BY u.active DESC, u.name'), roles: await q("SELECT r.*, (SELECT count(*)::int FROM users u WHERE u.role_id=r.id AND active) users FROM roles r ORDER BY name") };
 });
 /** null is the whole church, and has to be said: leaving it out must not give somebody everything. */
 const scopeIn = z.array(id).min(1, "Choose at least one unit").max(200).nullable();
