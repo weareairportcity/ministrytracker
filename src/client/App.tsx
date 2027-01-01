@@ -38,7 +38,7 @@ function itemsFor(b: Bundle): Item[] {
     [{ to: "", label: "Overview", icon: ChartNoAxesColumn }, true], [{ to: "weeks", label: "Weeks", icon: CalendarDays }, true],
     [{ to: "people", label: "People", icon: Users, count: c?.people }, p.has("view.contacts")], [{ to: "units", label: "Units", icon: Network, count: c?.units }, true],
     [{ to: "offerings", label: "Offerings", icon: HandCoins, count: c?.offerings }, p.has("view.money")], [{ to: "fees", label: "Fees", icon: ReceiptText }, p.has("view.money")], [{ to: "reviews", label: "Reviews", icon: ClipboardCheck, count: c?.reviews }, true],
-    [{ to: "accounts", label: "Accounts", icon: UserCog }, p.has("accounts.manage")], [{ to: "history", label: "History", icon: History }, p.has("accounts.manage")], [{ to: "settings", label: "Settings", icon: Settings }, true],
+    [{ to: "accounts", label: "Accounts", icon: UserCog }, p.has("accounts.manage")], [{ to: "history", label: "History", icon: History }, p.has("accounts.manage")], [{ to: "settings", label: "Settings", icon: Settings }, !b.me.scope],
   ] as [Item, boolean][]).filter((x) => x[1]).map((x) => x[0]);
 }
 const SUPPORT: Item[] = [{ to: "support", label: "Support", icon: LifeBuoy }, { to: "users", label: "Users", icon: UsersRound }, { to: "logs", label: "Logs", icon: ScrollText }];

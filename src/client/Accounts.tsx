@@ -3,12 +3,13 @@ import { Building2, CalendarDays, ClipboardCheck, FileText, HandCoins, History, 
 import { useState } from "react";
 import { PERMISSIONS, when, type Permission } from "@/shared/rules";
 import { api, can, toast, useApi, useMe } from "./store";
+import type { UnitsRes } from "./People";
 import { LoginSheet, type Login } from "./Units";
 import { Avatar } from "./avatars";
 import { Leaving } from "./motion";
-import { Badge, Check, Empty, List, Loading, Page, Problem, Row, Section, Select, Sheet, Submit, Text, Tile, useAction, type Hue } from "./ui";
+import { Badge, Check, Empty, List, Loading, Page, Problem, Row, Section, Segments, Select, Sheet, Submit, Text, Tile, useAction, type Hue } from "./ui";
 
-type User = { id: string; code?: string; name: string; phone: string; active: boolean; roleId: string; role: string };
+type User = { id: string; code?: string; name: string; phone: string; active: boolean; roleId: string; role: string; unitIds: string[] | null; unitNames: string[] };
 type Role = { id: string; name: string; permissions: Permission[]; users: number };
 export function Accounts() {
   const r = useApi<{ users: User[]; roles: Role[] }>("accounts");
@@ -18,7 +19,7 @@ export function Accounts() {
   const done = async (l?: Login | null, name = "") => { setUser(null); setRole(null); await r.reload(); if (l) setLogin({ login: l, name }); else toast("Saved"); };
   return (
     <Page title="Accounts" lead="For office staff. Leaders get their logins in Units.">
-      <Section title="People" action={<button className="btn btn-main" onClick={() => setUser("new")}><UserPlus size={18} strokeWidth={1.75} aria-hidden />Add person</button>}><List>{r.data.users.map((u) => <Row key={u.id} onClick={() => setUser(u)} lead={<Avatar name={u.name} />} title={u.name} sub={<span className="tabular-nums">{[u.phone, u.code].filter(Boolean).join(", ")}</span>} end={<Badge tone={u.active ? "info" : "soft"} sign="star">{u.active ? u.role : "Switched off"}</Badge>} />)}</List></Section>
+      <Section title="People" action={<button className="btn btn-main" onClick={() => setUser("new")}><UserPlus size={18} strokeWidth={1.75} aria-hidden />Add person</button>}><List>{r.data.users.map((u) => <Row key={u.id} onClick={() => setUser(u)} lead={<Avatar name={u.name} />} title={u.name} sub={<span className="tabular-nums">{[u.phone, u.code].filter(Boolean).join(", ")}{u.unitIds && <span className="block">Only {u.unitNames.join(", ")}</span>}</span>} end={<Badge tone={u.active ? "info" : "soft"} sign="star">{u.active ? u.role : "Switched off"}</Badge>} />)}</List></Section>
       <Section title="Roles" action={<button className="btn btn-line" onClick={() => setRole("new")}><Plus size={18} strokeWidth={1.75} aria-hidden />Add role</button>}><List>{r.data.roles.map((x) => <Row key={x.id} onClick={() => setRole(x)} icon={ShieldCheck} hue="violet" title={x.name} sub={`${x.users} ${x.users === 1 ? "person" : "people"}, ${x.permissions.length} of ${Object.keys(PERMISSIONS).length} permissions`} />)}</List></Section>
       <Leaving>
       {user && <UserSheet key="user" u={user === "new" ? null : user} roles={r.data.roles} onClose={() => setUser(null)} onDone={done} />}
@@ -31,15 +32,34 @@ export function Accounts() {
 function UserSheet({ u, roles, onClose, onDone }: { u: User | null; roles: Role[]; onClose: () => void; onDone: (l?: Login | null, name?: string) => Promise<void> }) {
   const me = useMe();
   const [name, setName] = useState(u?.name ?? ""), [phone, setPhone] = useState(u?.phone ?? ""), [roleId, setRole] = useState(u?.roleId ?? "");
+  const [part, setPart] = useState<"all" | "some">(u && !u.unitIds ? "all" : "some"), [picked, setPicked] = useState(new Set(u?.unitIds ?? []));
   const a = useAction();
-  const self = u?.id === me.id;
+  const self = u?.id === me.id, unitIds = part === "all" ? null : [...picked];
+  const same = JSON.stringify(unitIds && [...unitIds].sort()) === JSON.stringify(u?.unitIds ? [...u.unitIds].sort() : null);
   const patch = (b: object) => a.run(async () => { const r = await api<{ login: Login | null }>("PATCH", `accounts/users/${u!.id}`, b); await onDone(r.login, u!.name); });
-  return <Sheet title={u?.name ?? "Add person"} icon={UserPlus} hue="teal" onClose={onClose}><form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); if (u) void patch({ name, phone: phone === u.phone ? undefined : phone, roleId: self || roleId === u.roleId ? undefined : roleId }); else void a.run(async () => { const r = await api<{ login: Login }>("POST", "accounts/users", { name, phone, roleId }); await onDone(r.login, name); }); }}>
+  return <Sheet title={u?.name ?? "Add person"} icon={UserPlus} hue="teal" onClose={onClose}><form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); if (u) void patch({ name, phone: phone === u.phone ? undefined : phone, roleId: self || roleId === u.roleId ? undefined : roleId, unitIds: self || same ? undefined : unitIds }); else void a.run(async () => { const r = await api<{ login: Login }>("POST", "accounts/users", { name, phone, roleId, unitIds }); await onDone(r.login, name); }); }}>
     <Text label="Name" value={name} onChange={setName} autoComplete="off" required /><Text label="Phone number" type="tel" hint="They sign in with this number." value={phone} onChange={setPhone} autoComplete="off" required />
     {!self && <Select label="Role" value={roleId} onChange={setRole}><option value="" disabled>Choose a role</option>{roles.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</Select>}
-    <Problem error={a.error} /><Submit busy={a.busy} disabled={!roleId}>{u ? "Save" : "Add person"}</Submit>
+    {!self && <div className="flex flex-col gap-2.5"><span className="text-[14px] font-medium">What they look after</span><Segments label="What they look after" value={part} onChange={setPart} options={[["all", "Whole church"], ["some", "Only some units"]]} />
+      {part === "some" && <><UnitPicker picked={picked} onChange={setPicked} /><p className="sub">They see only these units and what is under them. Weeks, settings and accounts stay with the office.</p></>}</div>}
+    <Problem error={a.error} /><Submit busy={a.busy} disabled={!roleId || (part === "some" && !picked.size)}>{u ? "Save" : "Add person"}</Submit>
     {u && <div className="grid gap-3 sm:grid-cols-2"><button type="button" className="btn btn-line" disabled={a.busy} onClick={() => patch({ resetPassword: true })}><KeyRound size={18} strokeWidth={1.75} aria-hidden />Reset password</button>{!self && <button type="button" className={u.active ? "btn btn-danger" : "btn btn-line"} disabled={a.busy} onClick={() => patch({ active: !u.active })}>{u.active ? <PowerOff size={18} strokeWidth={1.75} aria-hidden /> : <Power size={18} strokeWidth={1.75} aria-hidden />}{u.active ? "Switch off" : "Switch on"}</button>}</div>}
   </form></Sheet>;
+}
+/** The units in their own order. Ticking one brings everything under it. */
+function UnitPicker({ picked, onChange }: { picked: Set<string>; onChange: (v: Set<string>) => void }) {
+  const r = useApi<UnitsRes>("units");
+  if (!r.data) return <Loading error={r.error} retry={r.reload} rows={3} />;
+  const { units, levels } = r.data, kind = new Map(levels.map((l) => [l.id, l]));
+  const walk = (of: string, depth: number, inside: boolean): { u: (typeof units)[number]; depth: number; inside: boolean }[] =>
+    units.filter((u) => u.parentId === of && !kind.get(u.levelId)?.holdsMembers).flatMap((u) => [{ u, depth, inside }, ...walk(u.id, depth + 1, inside || picked.has(u.id))]);
+  const top = units.find((u) => !u.parentId);
+  const set = (id: string, on: boolean) => {
+    const n = new Set(picked), drop = (p: string) => units.filter((u) => u.parentId === p).forEach((u) => { n.delete(u.id); drop(u.id); });
+    if (on) { n.add(id); drop(id); } else n.delete(id);
+    onChange(n);
+  };
+  return <div role="group" aria-label="Units" tabIndex={0} className="max-h-[280px] overflow-y-auto rounded-xl border border-control px-3 py-1">{top && walk(top.id, 0, false).map(({ u, depth, inside }) => <div key={u.id} style={{ paddingLeft: Math.min(depth, 3) * 20 }}><Check label={u.name} checked={inside || picked.has(u.id)} disabled={inside} onChange={(v) => set(u.id, v)} /></div>)}</div>;
 }
 function RoleSheet({ r, onClose, onDone }: { r: Role | null; onClose: () => void; onDone: () => Promise<void> }) {
   const [name, setName] = useState(r?.name ?? ""), [perms, setPerms] = useState<Set<Permission>>(new Set(r?.permissions ?? ["view.all"]));

@@ -36,10 +36,10 @@ export function UnitPage({ id }: { id?: string }) {
   const leader = bundle!.me.kind === "leader";
   const level = new Map(levels.map((l) => [l.id, l]));
   // Everything below (but not including) a unit you lead is yours to manage.
-  const led = new Set(bundle!.units.map((u) => u.id));
+  const led = new Set(bundle!.units.map((u) => u.id)), mine = leader ? bundle!.units : bundle!.me.scope?.flatMap((s) => units.filter((u) => u.id === s.id));
   const above = (u: { parentId: string | null }): boolean => { const p = units.find((x) => x.id === u.parentId); return Boolean(p && (led.has(p.id) || above(p))); };
-  if (!id && leader && bundle!.units.length > 1) return <Page title="Units"><List>{bundle!.units.map((u) => <Row key={u.id} href={`unit/${u.id}`} icon={Network} hue="teal" title={u.name} sub={<Code>{u.code}</Code>} />)}</List></Page>;
-  const unit = units.find((u) => u.id === (id ?? (leader ? bundle!.units[0]?.id : units.find((x) => !x.parentId)?.id)));
+  if (!id && mine && mine.length > 1) return <Page title="Units"><List>{mine.map((u) => <Row key={u.id} href={`unit/${u.id}`} icon={Network} hue="teal" title={u.name} sub={<Code>{u.code}</Code>} />)}</List></Page>;
+  const unit = units.find((u) => u.id === (id ?? (mine ? mine[0]?.id : units.find((x) => !x.parentId)?.id)));
   if (!unit) return <Page title="Units" back="units"><Empty art icon={Network} hue="yellow" title="Unit not found"><p>It may have moved.</p></Empty></Page>;
   const kids = units.filter((u) => u.parentId === unit.id);
   const lower = levels.filter((l) => l.rank > level.get(unit.levelId)!.rank);

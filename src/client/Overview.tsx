@@ -19,7 +19,7 @@ const reports = (n: number) => `${n} ${n === 1 ? "report" : "reports"}`;
 
 export function Overview({ unit }: { unit?: string }) {
   const { bundle } = useStore();
-  const led = bundle!.units.filter((u) => u.hasBelow);
+  const led: { id: string; name: string }[] = bundle!.me.scope ?? bundle!.units.filter((u) => u.hasBelow);
   const [week, setWeek] = useState("");
   const [mine, setMine] = useState(led[0]?.id ?? "");
   const r = useApi<Data>(`overview?unit=${unit ?? mine}&week=${week}`);
