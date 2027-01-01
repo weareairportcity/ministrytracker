@@ -16,7 +16,7 @@ npm run dev                     # http://localhost:3000
 npm run worker                  # second terminal: reminders, deadlines, fees
 ```
 
-Without an mNotify key, texts (including sign-in codes) are written to `data/sms.log`.
+Without a Moolre SMS key, texts (including sign-in codes) are written to `data/sms.log`.
 
 ## Tests
 
@@ -31,11 +31,12 @@ Both wipe their database first.
 ## Put it on the droplet
 
 1. Install Docker, point the domain at the droplet, and allow only ports 22, 80 and 443.
-2. Copy this project to `/opt/ministrytracker` and create `.env` from `.env.example`. Run `chmod 600 .env`. Set `DOMAIN`, a long random `POSTGRES_PASSWORD` (letters and numbers only), mNotify and Spaces. Keep the Spaces bucket private.
+2. Copy this project to `/opt/ministrytracker` and create `.env` from `.env.example`. Run `chmod 600 .env`. Set `DOMAIN`, a long random `POSTGRES_PASSWORD` (letters and numbers only), `MOOLRE_SMS_VASKEY` and `MOOLRE_SENDER_ID`. Spaces is optional: without it, photos stay on the droplet. Keep the Spaces bucket private.
 3. `docker compose pull && docker compose up -d --no-build`. Run the same line to install an update, after the Build on GitHub has finished. To go back to an older version, put its commit id in `.env` as `APP_VERSION` and run it again.
-4. `docker compose exec web npx tsx scripts/import-structure.ts`
-5. `docker compose exec web npx tsx scripts/create-user.ts "Name" 0241234567 Admin`, then the same for `Pastor`. The first Pastor has to be made here: only someone who can waive fees can give that power in the app.
-6. Add `deploy/backup.sh` to cron, run it once, then run `deploy/restore-test.sh`.
+4. `docker compose exec web npx tsx scripts/check-sms.ts 0241234567` shows the SMS credit and sends a test text.
+5. `docker compose exec web npx tsx scripts/import-structure.ts`
+6. `docker compose exec web npx tsx scripts/create-user.ts "Name" 0241234567 Admin`, then the same for `Pastor`. The first Pastor has to be made here: only someone who can waive fees can give that power in the app.
+7. Add `deploy/backup.sh` to cron, run it once, then run `deploy/restore-test.sh`.
 
 ### Bring back a backup
 
