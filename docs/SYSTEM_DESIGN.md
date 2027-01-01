@@ -105,6 +105,8 @@ Roles are editable sets of permissions. These are the starting ones:
 
 Because admins and staff can edit roles, one safeguard is fixed: **only someone who already holds the waive permission can grant it**. Otherwise anyone could give it to themselves.
 
+**Every office account looks after the whole church or only some units.** The Admin chooses when adding the person, and has to choose: leaving it out is refused. Someone limited to some units sees and changes only those units and what is under them, and is told only about those. Whatever their role says, they never get the powers that reach everyone: weeks, online totals, settings, accounts and support.
+
 **Support** helps people use the app. It has its own pages: who can sign in and when they last did, who has Docket on their phone, whose alerts are on, and a log of sign-ins, reports, changes and texts. The log never holds a password or a code, and shows only part of a phone number. Support can send a first login again, but cannot reset one that is in use. The server removes amounts from everything it sends to an account without the money permission.
 
 External accounts are read-only. By default they see totals, not members' phone numbers or birthdays **[Assumed]**.

@@ -80,7 +80,7 @@ describe("who can do what", () => {
     const pr = roles.find((r: { name: string }) => r.name === "Pastor"), ar = roles.find((r: { name: string }) => r.name === "Admin");
     expect((await admin.api("PATCH", `accounts/roles/${ar.id}`, { name: "Admin", permissions: [...ar.permissions, "fees.waive"] })).status).toBe(403);
     expect((await admin.api("POST", "accounts/roles", { name: "Sneaky", permissions: ["fees.waive"] })).status).toBe(403);
-    expect((await admin.api("POST", "accounts/users", { name: "Me", phone: "0249999999", roleId: pr.id })).status).toBe(403);
+    expect((await admin.api("POST", "accounts/users", { name: "Me", phone: "0249999999", roleId: pr.id, unitIds: null })).status).toBe(403);
     expect((await admin.api("PATCH", `accounts/users/${staff.id}`, { roleId: pr.id })).status).toBe(403);
     // Taking over the Pastor's account by changing its phone is the same thing.
     expect((await admin.api("PATCH", `accounts/users/${users.find((u: { name: string }) => u.name === "Pastor P").id}`, { phone: "0249999999" })).status).toBe(403);
@@ -606,5 +606,73 @@ describe("support", () => {
     const kojo = (await help.api("GET", "support")).users.find((x: { name: string }) => x.name === "Yaa Osei");
     expect((await help.api("POST", "support/login", { kind: "leader", id: kojo.id })).status).toBe(409);
     expect((await help.api("POST", "support/login", { kind: "user", id: admin.id })).status).toBe(409);
+  });
+});
+
+describe("staff who look after part of the church", () => {
+  let part: typeof admin, other: Awaited<ReturnType<typeof unit>>, otherCell: Awaited<ReturnType<typeof unit>>;
+  beforeAll(async () => {
+    other = await unit(admin.api, await root(), "Fellowship", "Far Fellowship", { name: "Far Leader", phone: "0240000301" });
+    otherCell = await unit(other.api, other.id, "Cell", "Far Cell", { name: "Far Cell Leader", phone: "0240000302" });
+    await otherCell.api("POST", "people", { unitId: otherCell.id, name: "Far Member", phone: "0240000303" });
+    part = await user("Joy Part", "0240000310", "Staff");
+    expect((await admin.api("PATCH", `accounts/users/${part.id}`, { unitIds: [fel.id] })).status).toBe(200);
+    await week();
+  });
+
+  it("must be said, and must be real", async () => {
+    const { roles } = await admin.api("GET", "accounts"), roleId = roles.find((r: { name: string }) => r.name === "Staff").id, b = { name: "X", phone: "0240000311", roleId };
+    expect((await admin.api("POST", "accounts/users", b)).status).toBe(400); // left out never means everything
+    expect((await admin.api("POST", "accounts/users", { ...b, unitIds: [] })).status).toBe(400);
+    expect((await admin.api("POST", "accounts/users", { ...b, unitIds: [randomUUID()] })).status).toBe(400);
+    expect((await admin.api("PATCH", `accounts/users/${admin.id}`, { unitIds: [fel.id] })).status).toBe(400); // not your own
+  });
+  it("sees its own part and nothing else", async () => {
+    const b = await part.api("GET", "bundle");
+    expect(b.me.scope).toMatchObject([{ id: fel.id }]);
+    expect((await part.api("GET", "overview")).unit.id).toBe(fel.id);
+    expect((await part.api("GET", `overview?unit=${cell.id}`)).status).toBe(200);
+    const far = await ob(otherCell.id, "service");
+    await query("UPDATE obligations SET status = 'review_late' WHERE id = $1", [far.id]);
+    await query("INSERT INTO ledger_entries (unit_id, obligation_id, kind, pesewas, reason, actor) VALUES ($1,$2,'charge',10000,'test','test')", [otherCell.id, far.id]);
+    await query("UPDATE obligations SET offering_pesewas = 100, offering_status = 'pending', recipient_id = $2 WHERE id = $1", [far.id, admin.id]);
+    for (const path of [`overview?unit=${await root()}`, `overview?unit=${other.id}`, `people?unit=${other.id}`, `people?unit=${await root()}`, `fees/${otherCell.id}`, `reports/${far.id}`, `events/${far.service_id}/reports?unit=${other.id}`, `events/${far.service_id}/reports?unit=${await root()}`])
+      expect((await part.api("GET", path)).status, path).toBe(403);
+    for (const path of ["units", "people", "people?q=Far", "fees", "reviews", "offerings", `events/${far.service_id}/reports`, "bundle", "overview"])
+      expect(JSON.stringify(await part.api("GET", path)), path).not.toMatch(/Far |0240000303/);
+    for (const path of ["units", "people", "fees", "reviews", "offerings"]) // the office still sees it
+      expect(JSON.stringify(await admin.api("GET", path)), path).toMatch(/Far /);
+    expect((await admin.api("GET", "bundle")).counts.units).toBeGreaterThan(b.counts.units);
+  });
+  it("changes its own part and nothing else", async () => {
+    const far = await ob(otherCell.id, "service");
+    expect((await part.api("POST", `reviews/${far.id}`, { approve: true, note: "" })).status).toBe(403);
+    await query("UPDATE obligations SET status = 'missed', closed_at = now() WHERE id = $1", [far.id]);
+    expect((await part.api("POST", "reopen", { ids: [far.id], until: new Date(Date.now() + 36e5).toISOString() })).status).toBe(403);
+    expect((await part.api("PATCH", `units/${otherCell.id}`, { name: "Mine now" })).status).toBe(403);
+    expect((await part.api("PATCH", `units/${cell.id}`, { parentId: other.id })).status).toBe(403);
+    expect((await part.api("POST", `units/${otherCell.id}/login`, { text: false })).status).toBe(403);
+    expect((await part.api("POST", "units", { parentId: await root(), levelId: await level("Fellowship"), name: "New", leader: null, text: false })).status).toBe(403);
+    expect((await part.api("POST", "people", { unitId: otherCell.id, name: "No", phone: "0240000320" })).status).toBe(403);
+    expect((await part.api("POST", "people", { unitId: cell.id, name: "Yes Please", phone: "0240000321" })).status).toBe(200);
+    expect((await part.api("POST", "units", { parentId: fel.id, levelId: await level("Cell"), name: "Part Cell", leader: null, text: false })).status).toBe(200);
+  });
+  it("has no power over the whole church, even with the Admin role", async () => {
+    await query("UPDATE users SET role_id = (SELECT id FROM roles WHERE name = 'Admin') WHERE id = $1", [part.id]);
+    for (const [m, path, b] of [["GET", "accounts"], ["GET", "history"], ["GET", "support"], ["POST", "weeks", { name: "W", startsOn: "2030-01-07" }], ["POST", "settings/rates", { pesewas: 1 }]] as const)
+      expect((await part.api(m, path, b)).status, path).toBe(403);
+    await query("UPDATE users SET role_id = (SELECT id FROM roles WHERE name = 'Staff') WHERE id = $1", [part.id]);
+  });
+  it("is offered and told about its own part only", async () => {
+    const names = async (who: typeof cell) => (await who.api("GET", "bundle")).recipients.map((r: { name: string }) => r.name);
+    expect(await names(cell)).toContain("Joy Part");
+    expect(await names(otherCell)).not.toContain("Joy Part");
+    const far = await ob(otherCell.id, "service"), near = await ob(cell.id, "service");
+    await query("UPDATE obligations SET status = 'missed', closed_at = now(), reopened_until = NULL WHERE id = ANY($1)", [[far.id, near.id]]);
+    expect((await otherCell.api("POST", `reports/${far.id}/ask`)).status).toBe(200);
+    expect((await cell.api("POST", `reports/${near.id}/ask`)).status).toBe(200);
+    const told = (await query("SELECT dedupe_key k FROM notifications WHERE user_id = $1 AND dedupe_key LIKE 'ask:%'", [part.id])).map((n) => n.k);
+    expect(told.some((k) => k.includes(near.id))).toBe(true);
+    expect(told.some((k) => k.includes(far.id))).toBe(false);
   });
 });

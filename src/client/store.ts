@@ -19,7 +19,7 @@ export type LedUnit = {
 /** `kind` and `about` say what it is for; `todo`, whether it still waits for somebody. */
 export type Notice = { id: number; title: string; body: string; link: string | null; created_at: string; read_at: string | null; kind: string; about: string; todo: boolean };
 export type Bundle = {
-  now: string; me: { kind: "user" | "leader"; id: string; code: string; name: string; role: string; perms: Permission[]; mustChange: boolean };
+  now: string; me: { kind: "user" | "leader"; id: string; code: string; name: string; role: string; perms: Permission[]; mustChange: boolean; /** The only units an office account looks after. None: the whole church. */ scope?: { id: string; name: string }[] | null };
   units: LedUnit[]; recipients: { id: string; name: string }[]; paymentsReady: boolean;
   counts: { people: number; units: number; reviews: number; offerings: number } | null;
   notifications: Notice[];

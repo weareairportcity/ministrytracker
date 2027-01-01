@@ -62,12 +62,14 @@ add("GET", "bundle", null, async ({ q, ctx, search, req }) => {
   }
   const mine = ctx.kind === "user" ? ["user_id = $1", ctx.id] : ["unit_id = ANY($1::uuid[])", ctx.units.map((u) => u.id)];
   return {
-    now: new Date(), me: { kind: ctx.kind, id: ctx.id, code: ctx.code, name: ctx.name, role: ctx.roleName, perms: [...ctx.perms], mustChange: ctx.mustChange },
+    now: new Date(), me: { kind: ctx.kind, id: ctx.id, code: ctx.code, name: ctx.name, role: ctx.roleName, perms: [...ctx.perms], mustChange: ctx.mustChange,
+      scope: ctx.scope && (await q("SELECT id, name FROM units WHERE id = ANY($1) AND archived_at IS NULL ORDER BY sort, name", [ctx.scope])) },
     units, paymentsReady: paymentsReady(), pushKey: pushKey(),
     counts: ctx.kind === "leader" ? null : (await q(
-      `SELECT (SELECT count(*)::int FROM people WHERE archived_at IS NULL) people, (SELECT count(*)::int FROM units WHERE archived_at IS NULL) units,
-        (SELECT count(*)::int FROM obligations WHERE status LIKE 'review_%') reviews, (SELECT count(*)::int FROM obligations WHERE recipient_id = $1 AND offering_status = 'pending') offerings`, [ctx.id]))[0],
-    recipients: await q("SELECT u.id, u.name FROM users u JOIN roles r ON r.id = u.role_id WHERE u.active AND 'offering.receive' = ANY(r.permissions) ORDER BY u.name"),
+      `WITH mine AS (SELECT unit_tree(r) id FROM unnest($2::uuid[]) r)
+       SELECT (SELECT count(*)::int FROM people WHERE archived_at IS NULL AND unit_id IN (SELECT id FROM mine)) people, (SELECT count(*)::int FROM units WHERE archived_at IS NULL AND id IN (SELECT id FROM mine)) units,
+        (SELECT count(*)::int FROM obligations WHERE status LIKE 'review_%' AND unit_id IN (SELECT id FROM mine)) reviews, (SELECT count(*)::int FROM obligations WHERE recipient_id = $1 AND offering_status = 'pending') offerings`, [ctx.id, await rootsOf(q, ctx)]))[0],
+    recipients: await q("SELECT u.id, u.name FROM users u JOIN roles r ON r.id = u.role_id WHERE u.active AND 'offering.receive' = ANY(r.permissions) AND (u.unit_ids IS NULL OR EXISTS (SELECT 1 FROM unnest($1::uuid[]) x WHERE unit_path(x) && u.unit_ids)) ORDER BY u.name", [ctx.units.map((u) => u.id)]),
     // `todo`: whether it still waits for somebody, so it can leave the top of the list by itself.
     notifications: await q(`SELECT id, title, body, link, created_at, read_at, split_part(dedupe_key, ':', 1) kind, split_part(dedupe_key, ':', 2) about,
       CASE split_part(dedupe_key, ':', 1)
@@ -147,17 +149,21 @@ add("GET", "reports/:id", null, async ({ q, ctx, p }) => {
 });
 add("GET", "reviews", null, async ({ q, ctx }) => {
   need(ctx, "view.all");
-  return (await q(`${OB} WHERE o.status LIKE 'review_%' ORDER BY o.due_at LIMIT 300`)).map(slim);
+  return (await q(`${OB} WHERE o.status LIKE 'review_%' AND o.unit_id IN (SELECT unit_tree(r) FROM unnest($1::uuid[]) r) ORDER BY o.due_at LIMIT 300`, [await rootsOf(q, ctx)])).map(slim);
 });
-add("POST", "reviews/:id", z.object({ approve: z.boolean(), note: z.string().max(500) }), async ({ q, ctx, p, body }) => { need(ctx, "reviews.decide"); await decide(q, ctx, p.id, body.approve, body.note); return {}; });
-add("POST", "reopen", z.object({ ids: z.array(id).min(1).max(1000), until: z.iso.datetime() }), async ({ q, ctx, body }) => { need(ctx, "reports.reopen"); return { reopened: await reopen(q, ctx, body.ids, new Date(body.until)) }; });
+add("POST", "reviews/:id", z.object({ approve: z.boolean(), note: z.string().max(500) }), async ({ q, ctx, p, body }) => { need(ctx, "reviews.decide"); await mineAll(q, ctx, [p.id]); await decide(q, ctx, p.id, body.approve, body.note); return {}; });
+add("POST", "reopen", z.object({ ids: z.array(id).min(1).max(1000), until: z.iso.datetime() }), async ({ q, ctx, body }) => { need(ctx, "reports.reopen"); await mineAll(q, ctx, body.ids); return { reopened: await reopen(q, ctx, body.ids, new Date(body.until)) }; });
 
 add("POST", "reports/:id/ask", null, async ({ q, ctx, p }) => { await askToReopen(q, ctx, p.id); return {}; });
 
 // Overview -------------------------------------------------------------------
 const rootId = async (q: Q) => (await q("SELECT id FROM units WHERE parent_id IS NULL"))[0].id as string;
+/** The top of everything this account sees: what a leader leads, what staff look after, or the church. */
+const rootsOf = async (q: Q, ctx: Ctx) => (ctx.kind === "leader" ? ctx.units.map((u) => u.id) : ctx.scope ?? [await rootId(q)]);
+/** Refuses unless every one of these reports is in the part of the church this account looks after. */
+const mineAll = async (q: Q, ctx: Ctx, ids: string[]) => { for (const o of await q("SELECT DISTINCT unit_id FROM obligations WHERE id = ANY($1::uuid[])", [ids])) await needView(q, ctx, o.unit_id); };
 add("GET", "overview", null, async ({ q, ctx, search }) => {
-  const unit = search.get("unit") || (ctx.units[0]?.id ?? (await rootId(q)));
+  const unit = search.get("unit") || (await rootsOf(q, ctx))[0];
   await needView(q, ctx, unit);
   const weeks = await q("SELECT id, name, starts_on, ends_on FROM weeks WHERE published_at IS NOT NULL ORDER BY starts_on DESC LIMIT 60");
   const week = weeks.find((w) => w.id === search.get("week")) ?? weeks.find((w) => Date.parse(w.starts_on) <= Date.now()) ?? weeks[0];
@@ -188,7 +194,7 @@ add("GET", "overview", null, async ({ q, ctx, search }) => {
 });
 /** Every unit's report for one service or one kind of meeting. */
 add("GET", "events/:id/reports", null, async ({ q, ctx, p, search }) => {
-  const unit = search.get("unit") || (ctx.units[0]?.id ?? (await rootId(q)));
+  const unit = search.get("unit") || (await rootsOf(q, ctx))[0];
   await needView(q, ctx, unit);
   return (await q(`SELECT x.*, (SELECT array_agg(n.name ORDER BY i) FROM unnest(x.path[2:cardinality(x.path)-1]) WITH ORDINALITY t(uid,i) JOIN units n ON n.id=t.uid) trail,
       (SELECT phone FROM leadership_terms t WHERE t.unit_id=x.unit_id AND t.role='leader' AND t.ended_at IS NULL) phone,
@@ -200,7 +206,7 @@ add("GET", "events/:id/reports", null, async ({ q, ctx, p, search }) => {
 
 // Structure ------------------------------------------------------------------
 add("GET", "units", null, async ({ q, ctx }) => {
-  const roots = ctx.perms.has("view.all") ? [await rootId(q)] : ctx.units.map((u) => u.id);
+  const roots = await rootsOf(q, ctx);
   const contacts = ctx.kind === "leader" || ctx.perms.has("view.contacts");
   return {
     levels: await q('SELECT id, name, rank, holds_members "holdsMembers", has_meetings "hasMeetings" FROM levels ORDER BY rank'),
@@ -320,21 +326,21 @@ const memberCell = async (q: Q, unitId: string) => {
   if (!(await q("SELECT 1 FROM units u JOIN levels l ON l.id=u.level_id WHERE u.id=$1 AND l.holds_members AND u.archived_at IS NULL", [unitId])).length) throw new Oops(400, "Choose the cell they belong to.");
 };
 add("GET", "people", null, async ({ q, ctx, search }) => {
-  const unit = search.get("unit") || (ctx.units[0]?.id ?? (await rootId(q)));
-  await needView(q, ctx, unit);
+  const one = search.get("unit") || ctx.units[0]?.id, roots = one ? [one] : await rootsOf(q, ctx);
+  for (const r of roots) await needView(q, ctx, r);
   if (ctx.kind === "user") need(ctx, "view.contacts");
   const s = `%${(search.get("q") ?? "").trim().replace(/[%_\\]/g, "\\$&")}%`;
   return {
     designations: await q("SELECT id, name FROM designations ORDER BY sort, name"),
     totals: (await q(
       `SELECT count(*)::int members, count(DISTINCT p.unit_id)::int cells, count(*) FILTER (WHERE p.created_at > now() - interval '7 days')::int fresh, count(*) FILTER (WHERE ${INCOMPLETE})::int incomplete,
-        (SELECT count(*)::int FROM visitors v WHERE v.created_at > now() - interval '7 days' AND v.unit_id IN (SELECT unit_tree($1))) visitors
-       FROM people p WHERE p.archived_at IS NULL AND p.unit_id IN (SELECT unit_tree($1))`, [unit]))[0],
+        (SELECT count(*)::int FROM visitors v WHERE v.created_at > now() - interval '7 days' AND v.unit_id IN (SELECT unit_tree(r) FROM unnest($1::uuid[]) r)) visitors
+       FROM people p WHERE p.archived_at IS NULL AND p.unit_id IN (SELECT unit_tree(r) FROM unnest($1::uuid[]) r)`, [roots]))[0],
     people: await q(
       `SELECT p.id, p.code, p.unit_id "unitId", u.name cell, p.name, p.phone, p.designation_id "designationId", d.name designation, p.residence, p.school_work "schoolWork", p.email, p.birth_day "birthDay", p.birth_month "birthMonth", p.birth_year "birthYear",
         p.joined_day "joinedDay", p.joined_month "joinedMonth", p.joined_year "joinedYear", p.foundation, p.created_at "createdAt"
        FROM people p JOIN units u ON u.id=p.unit_id LEFT JOIN designations d ON d.id=p.designation_id
-       WHERE p.archived_at IS NULL AND p.unit_id IN (SELECT unit_tree($1)) AND (p.name ILIKE $2 OR p.phone LIKE $2 OR p.code ILIKE $2) ORDER BY p.name LIMIT 500`, [unit, s]),
+       WHERE p.archived_at IS NULL AND p.unit_id IN (SELECT unit_tree(r) FROM unnest($1::uuid[]) r) AND (p.name ILIKE $2 OR p.phone LIKE $2 OR p.code ILIKE $2) ORDER BY p.name LIMIT 500`, [roots, s]),
   };
 });
 add("POST", "people", personIn.extend({ sharedPhone: z.boolean().optional() }), async ({ q, ctx, body }) => {
@@ -377,7 +383,7 @@ add("GET", "weeks/:id", null, async ({ q, ctx, p }) => {
   return {
     ...w, meetings: await q("SELECT m.*, l.name level FROM week_meetings m JOIN levels l ON l.id=m.level_id WHERE week_id=$1 ORDER BY l.rank", [p.id]),
     services: await q("SELECT s.*, t.name type, ARRAY(SELECT unit_id FROM service_units WHERE service_id=s.id) unit_ids FROM services s JOIN service_types t ON t.id=s.type_id WHERE week_id=$1 ORDER BY starts_at", [p.id]),
-    types: await q("SELECT * FROM service_types ORDER BY weekday, name"), warnings: await weekWarnings(q, p.id),
+    types: await q("SELECT * FROM service_types ORDER BY weekday, name"), warnings: ctx.scope ? [] : await weekWarnings(q, p.id), // about the whole church, for whoever plans the week
   };
 });
 add("POST", "weeks", z.object({ name: text(60), startsOn: date, copyFrom: id.nullish() }), async ({ q, ctx, body }) => {
@@ -421,7 +427,7 @@ add("POST", "services/:id/online", z.object({ total: z.int().min(0).max(1_000_00
 // Offerings ------------------------------------------------------------------
 add("GET", "offerings", null, async ({ q, ctx }) => {
   need(ctx, "view.money");
-  return (await q(`${OB} WHERE o.offering_status IS NOT NULL ORDER BY (o.offering_status='confirmed'), o.received_at DESC LIMIT 300`)).map(slim);
+  return (await q(`${OB} WHERE o.offering_status IS NOT NULL AND (o.unit_id IN (SELECT unit_tree(r) FROM unnest($1::uuid[]) r) OR o.recipient_id = $2) ORDER BY (o.offering_status='confirmed'), o.received_at DESC LIMIT 300`, [await rootsOf(q, ctx), ctx.id])).map(slim);
 });
 add("POST", "offerings/:id", z.object({ confirm: z.boolean(), note: z.string().max(300) }), async ({ q, ctx, p, body }) => {
   if (!body.confirm && !body.note.trim()) throw new Oops(400, "Say what is wrong, such as the amount you received.");
@@ -435,7 +441,7 @@ add("POST", "offerings/:id", z.object({ confirm: z.boolean(), note: z.string().m
 // Fees -----------------------------------------------------------------------
 add("GET", "fees", null, async ({ q, ctx }) => {
   if (ctx.kind === "user") need(ctx, "view.money");
-  const roots = ctx.perms.has("view.all") ? [await rootId(q)] : ctx.units.map((u) => u.id);
+  const roots = await rootsOf(q, ctx);
   return q(`SELECT u.id, u.name, l.name level, sum(e.pesewas)::int balance, count(*) FILTER (WHERE e.kind='charge')::int fees, (SELECT name FROM leadership_terms t WHERE t.unit_id=u.id AND role='leader' AND ended_at IS NULL) leader
     FROM ledger_entries e JOIN units u ON u.id=e.unit_id JOIN levels l ON l.id=u.level_id WHERE u.id IN (SELECT unit_tree(r) FROM unnest($1::uuid[]) r) GROUP BY u.id, l.name ORDER BY balance DESC, u.name`, [roots]);
 });
@@ -449,7 +455,7 @@ add("GET", "fees/:id", null, async ({ q, ctx, p }) => {
       FROM ledger_entries e WHERE e.unit_id=$1 ORDER BY e.id DESC`, [p.id]),
   };
 });
-add("POST", "fees/waive", z.object({ obligationId: id, reason: z.string().max(300) }), async ({ q, ctx, body }) => { need(ctx, "fees.waive"); await waive(q, ctx, body.obligationId, body.reason); return {}; });
+add("POST", "fees/waive", z.object({ obligationId: id, reason: z.string().max(300) }), async ({ q, ctx, body }) => { need(ctx, "fees.waive"); await mineAll(q, ctx, [body.obligationId]); await waive(q, ctx, body.obligationId, body.reason); return {}; });
 add("POST", "payments", z.object({ unitId: id, pesewas: z.int().min(100, "Pay at least GHS 1"), phone, channel: z.enum(["MTN", "TELECEL", "AT"]) }), async ({ ctx, body }) => {
   if (!ctx.units.some((u) => u.id === body.unitId)) throw new Oops(403, "Only this unit's leaders can pay its fees here.");
   await auth.limit(`pay:${body.unitId}`, 10, 60);
@@ -534,25 +540,30 @@ async function guardWaive(q: Q, ctx: Ctx, o: { perms?: string[]; roleId?: string
 }
 add("GET", "accounts", null, async ({ q, ctx }) => {
   need(ctx, "accounts.manage");
-  return { users: await q('SELECT u.id, u.code, u.name, u.phone, u.active, u.role_id "roleId", r.name role FROM users u JOIN roles r ON r.id=u.role_id ORDER BY u.active DESC, u.name'), roles: await q("SELECT r.*, (SELECT count(*)::int FROM users u WHERE u.role_id=r.id AND active) users FROM roles r ORDER BY name") };
+  return { users: await q('SELECT u.id, u.code, u.name, u.phone, u.active, u.role_id "roleId", r.name role, u.unit_ids "unitIds", ARRAY(SELECT x.name FROM units x WHERE x.id = ANY(u.unit_ids) ORDER BY x.sort, x.name) "unitNames" FROM users u JOIN roles r ON r.id=u.role_id ORDER BY u.active DESC, u.name'), roles: await q("SELECT r.*, (SELECT count(*)::int FROM users u WHERE u.role_id=r.id AND active) users FROM roles r ORDER BY name") };
 });
-add("POST", "accounts/users", z.object({ ...person, roleId: id }), async ({ q, ctx, body }) => {
+/** null is the whole church, and has to be said: leaving it out must not give somebody everything. */
+const scopeIn = z.array(id).min(1, "Choose at least one unit").max(200).nullable();
+const realUnits = async (q: Q, ids: string[] | null) => { if (ids && (await q("SELECT count(*)::int n FROM units WHERE id = ANY($1::uuid[]) AND archived_at IS NULL", [ids]))[0].n !== new Set(ids).size) throw new Oops(400, "One of these units no longer exists."); };
+add("POST", "accounts/users", z.object({ ...person, roleId: id, unitIds: scopeIn }), async ({ q, ctx, body }) => {
   need(ctx, "accounts.manage");
   await guardWaive(q, ctx, { roleId: body.roleId });
+  await realUnits(q, body.unitIds);
   if ((await q("SELECT 1 FROM users WHERE phone=$1", [body.phone])).length) throw new Oops(409, "Someone already has an account with that number.");
   const password = auth.tempPassword();
-  const [u] = await q("INSERT INTO users (name, phone, role_id, password_hash) VALUES ($1,$2,$3,$4) RETURNING id", [body.name, body.phone, body.roleId, await auth.hashPassword(password)]);
-  await audit(q, ctx.actor, "user.create", "user", u.id, { name: body.name, roleId: body.roleId });
+  const [u] = await q("INSERT INTO users (name, phone, role_id, password_hash, unit_ids) VALUES ($1,$2,$3,$4,$5) RETURNING id", [body.name, body.phone, body.roleId, await auth.hashPassword(password), body.unitIds]);
+  await audit(q, ctx.actor, "user.create", "user", u.id, { name: body.name, roleId: body.roleId, unitIds: body.unitIds });
   return { login: { username: body.phone, password } };
 });
-add("PATCH", "accounts/users/:id", z.object({ name: text().optional(), phone: phone.optional(), roleId: id.optional(), active: z.boolean().optional(), resetPassword: z.literal(true).optional() }), async ({ q, ctx, p, body }) => {
+add("PATCH", "accounts/users/:id", z.object({ name: text().optional(), phone: phone.optional(), roleId: id.optional(), unitIds: scopeIn.optional(), active: z.boolean().optional(), resetPassword: z.literal(true).optional() }), async ({ q, ctx, p, body }) => {
   need(ctx, "accounts.manage");
   await guardWaive(q, ctx, { userId: p.id, roleId: body.roleId });
-  if (p.id === ctx.id && (body.active === false || body.roleId)) throw new Oops(400, "You can't change your own role or switch yourself off.");
+  if (p.id === ctx.id && (body.active === false || body.roleId || body.unitIds !== undefined)) throw new Oops(400, "You can't change your own role or units, or switch yourself off.");
   const password = body.resetPassword ? auth.tempPassword() : null;
   const [u] = await q("UPDATE users SET name=COALESCE($2,name), phone=COALESCE($3,phone), role_id=COALESCE($4,role_id), active=COALESCE($5,active), password_hash=COALESCE($6,password_hash), must_change=must_change OR $6::text IS NOT NULL WHERE id=$1 RETURNING phone",
     [p.id, body.name ?? null, body.phone ?? null, body.roleId ?? null, body.active ?? null, password && (await auth.hashPassword(password))]);
   if (!u) throw new Oops(404, "This account no longer exists.");
+  if (body.unitIds !== undefined) { await realUnits(q, body.unitIds); await q("UPDATE users SET unit_ids = $2 WHERE id = $1", [p.id, body.unitIds]); }
   if (body.active === false || body.phone || password) await q("DELETE FROM sessions WHERE user_id=$1 AND token_hash<>$2", [p.id, ctx.tokenHash]);
   await audit(q, ctx.actor, "user.change", "user", p.id, { ...body });
   return { login: password ? { username: u.phone, password } : null };
@@ -563,7 +574,7 @@ add("PATCH", "accounts/roles/:id", roleIn, async ({ q, ctx, p, body }) => {
   need(ctx, "accounts.manage");
   await guardWaive(q, ctx, { roleId: p.id, perms: body.permissions });
   await q("UPDATE roles SET name=$2, permissions=$3 WHERE id=$1", [p.id, body.name, body.permissions]);
-  const [{ n }] = await q("SELECT count(*)::int n FROM users u JOIN roles r ON r.id=u.role_id WHERE u.active AND 'accounts.manage'=ANY(r.permissions)");
+  const [{ n }] = await q("SELECT count(*)::int n FROM users u JOIN roles r ON r.id=u.role_id WHERE u.active AND u.unit_ids IS NULL AND 'accounts.manage'=ANY(r.permissions)");
   if (!n) throw new Oops(409, "Someone has to be able to manage accounts.");
   await audit(q, ctx.actor, "role.change", "role", p.id, body);
   return {};

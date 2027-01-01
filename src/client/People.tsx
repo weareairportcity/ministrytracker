@@ -27,7 +27,7 @@ export function People({ incomplete, find: first = "" }: { incomplete: boolean; 
   const kept = r.error?.startsWith("No connection") ? own?.people.filter((p) => p.name.toLowerCase().includes(q.toLowerCase())) : null;
   const n = (x: number) => `${x} ${x === 1 ? "person" : "people"}`;
   return (
-    <Page title={own?.name ?? "People"} bar="People" lead={t ? `${n(t.members)}${t.incomplete ? `, ${t.incomplete} with missing details` : ""}` : own?.level ?? "Everyone in the church"} action={add && <a className="btn btn-main max-md:!hidden" href="#/member/new"><Plus size={18} strokeWidth={1.75} aria-hidden />Add member</a>}>
+    <Page title={own?.name ?? "People"} bar="People" lead={t ? `${n(t.members)}${t.incomplete ? `, ${t.incomplete} with missing details` : ""}` : own?.level ?? (bundle!.me.scope ? "Everyone you look after" : "Everyone in the church")} action={add && <a className="btn btn-main max-md:!hidden" href="#/member/new"><Plus size={18} strokeWidth={1.75} aria-hidden />Add member</a>}>
       {led.length > 1 && <Select label="Show" value={unit} onChange={setUnit}>{led.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</Select>}
       {office && t && !first && <Kpis four><Kpi icon={UsersRound} hue="main" label="Members" value={t.members} note={`In ${t.cells} ${t.cells === 1 ? "cell" : "cells"}`} /><Kpi icon={UserPlus} hue="teal" label="New" value={t.fresh} note="Last 7 days" /><Kpi icon={UserCheck} hue="violet" label="Visitors" value={t.visitors} note="Last 7 days" /><Kpi icon={UserRoundPen} hue="yellow" label="To finish" value={t.incomplete} note="Missing details" /></Kpis>}
       <div className="card">

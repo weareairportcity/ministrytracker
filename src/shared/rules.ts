@@ -17,6 +17,8 @@ export const PERMISSIONS = {
   "support.view": "See the support pages: users and logs",
 } as const;
 export type Permission = keyof typeof PERMISSIONS;
+/** These change or show things for everyone, so an account that looks after only part of the church never has them, whatever its role says. */
+export const CHURCH_WIDE: readonly Permission[] = ["weeks.manage", "online.enter", "settings.manage", "accounts.manage", "support.view"];
 
 /** "+233 24 123 4567", "233241234567" or "0241234567" → "0241234567", or null. */
 export function ghanaPhone(input: string): string | null {
