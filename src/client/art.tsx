@@ -24,19 +24,21 @@ const PAGES = [
   ["#f2c94c", "M36 36h28v26H36ZM36 45h28M44 31v6M56 31v6"],
   ["#dce7fb", "M36 48a14 14 0 1 0 28 0a14 14 0 1 0-28 0M50 41v14"],
 ];
-/** Flip: the pad flips through its pages and lands on the mark. Starts on the mark too, so it can play again. */
+/** Flip: the pad's pages turn to the left one by one, then snap back fast, and the mark lands on top. Starts on the mark too, so it can play again. */
 export const MarkFlip = ({ size = 84 }: { size?: number }) => {
-  const page = (children: React.ReactNode, i?: number) => <svg key={i ?? "end"} viewBox={BOX} fill="none" className={`absolute inset-0 size-full ${i === undefined ? "" : "flip-page"}`} style={i === undefined ? undefined : { zIndex: 9 - i, animationDelay: `${120 + i * 210}ms` }}>{children}</svg>;
+  const last = PAGES.length;
+  // Each page lies a hair above the next, so the pile is in the right order on both sides.
+  const page = (i: number, children: React.ReactNode) => <svg key={i} viewBox={BOX} fill="none" className="flip-page absolute inset-0 size-full" style={{ "--z": `${(last - i + 1) * 0.4}px`, animationDelay: `${120 + i * 170}ms, ${1560 + (last - i) * 50}ms` } as React.CSSProperties}>{children}</svg>;
   return (
-    <span aria-hidden className="relative block shrink-0" style={{ width: size, height: size, perspective: size * 5 }}>
-      {page(<><Stub /><Ticked className="flip-tick" /></>)}
-      {[...PAGES].reverse().map(([fill, d], r) => page(<><path d={STUB} fill={fill} /><path d={d} stroke="var(--color-ink)" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" /></>, PAGES.length - r))}
-      {page(<><Stub /><Ticked /></>, 0)}
+    <span aria-hidden className="flip-pad relative block shrink-0" style={{ width: size, height: size, perspective: size * 6 }}>
+      <svg viewBox={BOX} fill="none" className="absolute inset-0 size-full"><Stub /></svg>
+      {PAGES.map(([fill, d], k) => page(k + 1, <><path d={STUB} fill={fill} /><path d={d} stroke="var(--color-ink)" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" /></>))}
+      {page(0, <><Stub /><Ticked /></>)}
     </span>
   );
 };
-/** How long the flip takes, tick included. */
-export const FLIP_MS = 2000;
+/** How long the flip takes, there and back. */
+export const FLIP_MS = 2150;
 
 /** Tear, for waiting: it ticks, tears off, and a fresh slip is underneath. */
 export const MarkWait = ({ size = 32 }: { size?: number }) => (
