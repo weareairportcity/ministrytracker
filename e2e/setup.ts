@@ -14,6 +14,6 @@ export default async function setup() {
   run("npx tsx scripts/import-structure.ts");
   const pw = (o: string) => o.match(/password (\S+)/)![1];
   mkdirSync("test-results", { recursive: true });
-  if (process.env.E2E_PART === "fees") return;
+  if ((process.env.E2E_PART ?? "journey") !== "journey") return;
   writeFileSync("test-results/logins.json", JSON.stringify({ admin: pw(run('npx tsx scripts/create-user.ts "Ada Mensah" 0240000001 Admin')), pastor: pw(run('npx tsx scripts/create-user.ts "Pastor John" 0240000002 Pastor')) }));
 }
