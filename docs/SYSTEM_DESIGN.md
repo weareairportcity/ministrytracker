@@ -38,6 +38,7 @@ graph TD
 - A **level** is a kind of unit (PFCC, Group, Fellowship, Cell). Admins can add, rename and reorder levels.
 - A **unit** is one actual group, such as "Empowered Cell 2". It has a level and a parent. Levels can be skipped, as Children's Church does.
 - Every member belongs to exactly one cell. Leaders of higher units also have a home cell, so nobody is counted twice.
+- **A cell's leader is a member of that cell** and is marked at every service and meeting like anyone else. Naming a leader puts them on the list: a member already there is used, a member of another cell moves over, and anyone else is added. Somebody who leads two cells stays a member of the first. They can't be removed or moved while they lead; after a change of leader they stay on as a member.
 - A leader can create units, leaders and logins **anywhere below their own unit**, but not beside or above it.
 - Units are archived, not deleted, once they have history.
 
@@ -124,11 +125,11 @@ Fields come from the Membership Database template:
 | Residence, School/Work, Email | Can be added later |
 | Birthday | Day and month needed, year optional |
 | Date joined church | Full date, or month and year |
-| Foundation School status | Completed, In Progress, Yet to Start |
+| Foundation School status | Completed, In Progress, Not started. Can be added later, and is reminded about until somebody chooses |
 | Consistency | Green, Yellow, Red. Calculated, see below |
 
 - New members are **active immediately**.
-- Adding someone while taking attendance asks only for name and number (and the cell, if there are several). From the next day the cell leader is reminded, by notice between 9am and 8pm, at most once a week per cell, until residence, school or work, birthday and date joined are filled in.
+- Adding someone while taking attendance asks only for name and number (and the cell, if there are several). From the next day the cell leader is reminded, by notice between 9am and 8pm, at most once a week per cell, until residence, school or work, birthday, date joined and foundation school are filled in.
 - Only name and contact block saving; other fields show as "details to complete" **[Assumed]**. Admins can change which are required.
 - A matching phone number shows a warning with the existing person. It does not block, because families share phones.
 - The template can be filled in and imported, with a preview of errors before anything is saved.
