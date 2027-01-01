@@ -91,6 +91,33 @@ test("alerts, notices and the support pages", async ({ browser }) => {
   await office.goto("/#/support");
   await expect(office.getByRole("heading", { level: 1, name: "Support" })).toHaveCount(0);
 
+  // Staff for one section: chosen when the account is made, and the whole app keeps to it.
+  await office.goto("/#/accounts");
+  await office.getByRole("button", { name: "Add person" }).click();
+  const sheet = office.getByRole("dialog");
+  await sheet.getByLabel("Name").fill("Joy Part");
+  await sheet.getByLabel("Phone number").fill("0240000220");
+  await sheet.getByLabel("Role").selectOption({ label: "Staff" });
+  await expect(sheet.getByRole("button", { name: "Add person" })).toBeDisabled(); // nothing chosen yet
+  await sheet.getByRole("checkbox", { name: "Test Fellowship" }).check();
+  await shot(office, "add-staff");
+  await sheet.getByRole("button", { name: "Add person" }).click();
+  await expect(office.getByText("Password", { exact: true })).toBeVisible();
+  await office.getByRole("button", { name: "Done" }).click();
+  await expect(office.getByText("Only Test Fellowship")).toBeVisible();
+  await shot(office, "accounts");
+  await query("UPDATE users SET must_change = false, password_hash = (SELECT password_hash FROM users WHERE phone = '0240000201') WHERE phone = '0240000220'");
+  const joyToken = await signIn("0240000220", "password1", "0240000220");
+  const joy = await open(browser, desk, joyToken, "denied"), joyPhone = await open(browser, phone, joyToken, "denied");
+  for (const [p, size] of [[joy, "desk"], [joyPhone, "phone"]] as const) for (const path of ["", "units", "people", "weeks", "fees", "me"]) {
+    await p.goto(`/#/${path}`);
+    await expect(p.getByRole("heading", { level: 1 })).toBeVisible();
+    await ready(p);
+    await expect(p.getByText("PFCC 1")).toHaveCount(0);
+    await shot(p, `part-${path || "home"}-${size}`);
+  }
+  for (const name of ["Settings", "Accounts", "History"]) await expect(joy.getByRole("link", { name })).toHaveCount(0);
+
   // Support, on a computer and on a phone.
   const token = await signIn("0240000203", "password1", "0240000203");
   const help = await open(browser, desk, token, "denied"), small = await open(browser, phone, token, "denied");
