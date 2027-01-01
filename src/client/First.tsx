@@ -29,7 +29,7 @@ export function FirstSteps({ onEnd }: { onEnd: () => void }) {
     const old = read();
     if (old?.owner === b.me.id && !(b.me.mustChange && old.at > 0)) return old;
     const cell = ownCell(b);
-    return { owner: b.me.id, at: -1, steps: ["password", ...(b.me.kind === "leader" && !wayKept() ? ["way" as const] : []), ...(cell && !cell.people.length ? ["people" as const] : [])] };
+    return { owner: b.me.id, at: -1, steps: ["password", ...(b.me.kind === "leader" && !wayKept() ? ["way" as const] : []), ...(cell && cell.people.every((p) => p.leads) ? ["people" as const] : [])] };
   });
   const move = (at: number) => { const next = { ...k, at }; write(next); setK(next); scrollTo(0, 0); };
   const end = () => { write(null); if (!/^#\/(r|report)\//.test(where())) go(""); onEnd(); };
@@ -122,14 +122,14 @@ function FirstPeople({ bar, cell }: { bar: Bar; cell: LedUnit }) {
     void a.run(async () => { await api("POST", "people", { unitId: cell.id, name, phone, sharedPhone }); await refresh(); setName(""); setPhone(""); form.current?.querySelector("input")?.focus(); });
   };
   return (
-    <Frame bar={bar} skip={!cell.people.length} title="Who is in your cell?" lead="Just a name and a number." foot={<button type="button" className="btn btn-main min-h-[52px] w-full" disabled={!cell.people.length} onClick={bar.next}>Continue</button>}>
+    <Frame bar={bar} skip={cell.people.every((p) => p.leads)} title="Who is in your cell?" lead="Just a name and a number." foot={<button type="button" className="btn btn-main min-h-[52px] w-full" disabled={cell.people.every((p) => p.leads)} onClick={bar.next}>Continue</button>}>
       <form ref={form} noValidate className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); save(false); }}>
         <Text label="Name" value={name} onChange={(v) => { setName(v); setErr((x) => ({ ...x, name: "" })); }} error={err.name} autoComplete="off" autoCapitalize="words" />
         <Text label="Phone number" type="tel" inputMode="tel" value={phone} onChange={(v) => { setPhone(v); a.clear(); setErr((x) => ({ ...x, phone: "" })); }} error={err.phone} autoComplete="off" />
         <Problem error={a.error} />
         {same ? <button type="button" className="btn btn-line" onClick={() => save(true)}>They share a phone. Add them</button> : <Submit busy={a.busy} icon={Plus} className="!border-control !bg-card !text-ink">Add to my cell</Submit>}
       </form>
-      {cell.people.length > 0 && <Section title="Added" count={cell.people.length}><List>{[...cell.people].reverse().map((p) => <Row key={p.id} lead={<Avatar name={p.name} />} title={p.name} sub={p.phone} />)}</List></Section>}
+      {cell.people.length > 0 && <Section title="In your cell" count={cell.people.length}><List>{[...cell.people].reverse().map((p) => <Row key={p.id} lead={<Avatar name={p.name} />} title={p.name} sub={p.leads ? "Leads this cell" : p.phone} />)}</List></Section>}
     </Frame>
   );
 }

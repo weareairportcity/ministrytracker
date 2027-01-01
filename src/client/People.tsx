@@ -6,10 +6,11 @@ import { Leaving } from "./motion";
 import { api, can, go, refresh, toast, useApi, useStore, type ApiError } from "./store";
 import { Badge, Code, CopyId, Empty, Fact, Find, Kpi, Kpis, line, List, Loading, Page, Problem, Row, Section, Segments, Select, Submit, Sure, Text, useAction } from "./ui";
 
-type Person = { id: string; code: string; unitId: string; cell: string; name: string; phone: string; designationId: string | null; designation: string | null; residence: string | null; schoolWork: string | null; email: string | null; birthDay: number | null; birthMonth: number | null; birthYear: number | null; joinedDay: number | null; joinedMonth: number | null; joinedYear: number | null; foundation: string };
+type Person = { id: string; code: string; unitId: string; cell: string; name: string; phone: string; designationId: string | null; designation: string | null; residence: string | null; schoolWork: string | null; email: string | null; birthDay: number | null; birthMonth: number | null; birthYear: number | null; joinedDay: number | null; joinedMonth: number | null; joinedYear: number | null; foundation: string | null; leads: boolean };
 type Res = { totals: { members: number; cells: number; fresh: number; visitors: number; incomplete: number }; people: Person[]; designations: { id: string; name: string }[] };
 export type UnitsRes = { levels: { id: string; name: string; rank: number; holdsMembers: boolean; hasMeetings: boolean }[]; units: { id: string; code: string; name: string; parentId: string | null; levelId: string; username: string | null; members: number; leaders: { id: string; code: string; name: string; role: string; phone: string | null }[] }[] };
-const missing = (p: Person) => [!p.residence && "residence", !p.schoolWork && "school or work", !p.birthMonth && "birthday", !p.joinedYear && "date joined"].filter(Boolean) as string[];
+const missing = (p: Person) => [!p.residence && "residence", !p.schoolWork && "school or work", !p.birthMonth && "birthday", !p.joinedYear && "date joined", !p.foundation && "foundation school"].filter(Boolean) as string[];
+const kindOf = (p: Person) => (p.designation && p.designation !== "Member" ? p.designation : p.leads ? "Leader" : "Member");
 const todo = (p: Person) => missing(p).length;
 
 const COLS = "lg:grid lg:grid-cols-[minmax(0,1.5fr)_150px_120px_minmax(0,1.1fr)_130px_100px]";
@@ -42,7 +43,7 @@ export function People({ incomplete, find: first = "" }: { incomplete: boolean; 
             {people.map((p) => { const m = missing(p); return (
               <a key={p.id} href={`#/member/${p.id}`} className={`row ${COLS}`}>
                 <span className="flex min-w-0 flex-1 items-center gap-3"><Avatar name={p.name} /><span className="min-w-0"><span className="block leading-[1.4] font-medium break-words">{p.name}</span><span className="sub block tabular-nums lg:hidden">{line(p.code, (led.length > 1 || own?.hasBelow || office) && p.cell)}</span>{incomplete && <span className="sub block">Needs {m.join(", ")}</span>}</span></span>
-                <span className="hidden lg:block"><Code>{p.code}</Code></span><span className="hidden text-[15px] tabular-nums lg:block">{p.phone}</span><span className="hidden truncate text-[15px] lg:block">{p.cell}</span><span className="hidden lg:block"><Badge tone={p.designation && p.designation !== "Member" ? "info" : "soft"} sign="star">{p.designation ?? "Member"}</Badge></span>
+                <span className="hidden lg:block"><Code>{p.code}</Code></span><span className="hidden text-[15px] tabular-nums lg:block">{p.phone}</span><span className="hidden truncate text-[15px] lg:block">{p.cell}</span><span className="hidden lg:block"><Badge tone={kindOf(p) !== "Member" ? "info" : "soft"} sign="star">{kindOf(p)}</Badge></span>
                 {m.length ? <Badge tone="warn" sign="plus">{m.length} to add</Badge> : <span className="hidden text-[15px] text-mute lg:block">Complete</span>}
               </a>); })}
             {r.data.people.length === 500 && <p className="sub px-[18px] py-3">Showing the first 500. Search to find someone.</p>}
@@ -101,8 +102,8 @@ function Profile({ p, canEdit }: { p: Person; canEdit: boolean }) {
         <Fact label="Birthday">{p.birthDay && p.birthMonth ? line(`${p.birthDay} ${MONTHS[p.birthMonth - 1]}`) : none}</Fact>
         <Fact label="Residence">{p.residence ?? none}</Fact><Fact label="School or work">{p.schoolWork ?? none}</Fact>
         <Fact label="Joined">{p.joinedYear ? `${p.joinedMonth ? `${MONTHS[p.joinedMonth - 1]} ` : ""}${p.joinedYear}` : none}</Fact>
-        <Fact label="Foundation school"><Badge tone={p.foundation === "completed" ? "good" : p.foundation === "in_progress" ? "info" : "soft"}>{FOUNDATION[p.foundation] ?? p.foundation}</Badge></Fact>
-        {p.designation && p.designation !== "Member" && <Fact label="Designation">{p.designation}</Fact>}{p.email && <Fact label="Email">{p.email}</Fact>}
+        <Fact label="Foundation school">{p.foundation ? <Badge tone={p.foundation === "completed" ? "good" : p.foundation === "in_progress" ? "info" : "soft"}>{FOUNDATION[p.foundation] ?? p.foundation}</Badge> : none}</Fact>
+        {kindOf(p) !== "Member" && <Fact label="Designation">{kindOf(p)}</Fact>}{p.email && <Fact label="Email">{p.email}</Fact>}
       </List></Section>
     </Page>
   );
@@ -115,19 +116,19 @@ function Form({ person: p, designations, units, canEdit }: { person: Person | nu
   const [f, setF] = useState({
     unitId: p?.unitId ?? (cells.length === 1 ? cells[0].id : ""), name: s(p?.name), phone: s(p?.phone), designationId: p?.designationId ?? designations.find((d) => d.name === "Member")?.id ?? "",
     residence: s(p?.residence), schoolWork: s(p?.schoolWork), email: s(p?.email), birthDay: s(p?.birthDay), birthMonth: s(p?.birthMonth), birthYear: s(p?.birthYear),
-    joinedDay: s(p?.joinedDay), joinedMonth: s(p?.joinedMonth), joinedYear: s(p?.joinedYear), foundation: p?.foundation ?? "not_started",
+    joinedDay: s(p?.joinedDay), joinedMonth: s(p?.joinedMonth), joinedYear: s(p?.joinedYear), foundation: s(p?.foundation),
   });
   const set = (k: keyof typeof f) => (v: string) => setF((o) => ({ ...o, [k]: v }));
   const a = useAction();
   const [removing, setRemoving] = useState(false);
   const err = (a.error as ApiError | null)?.fields ?? {};
   const save = (another: boolean, sharedPhone = false) => a.run(async () => {
-    const body = { ...f, designationId: f.designationId || null, birthDay: n(f.birthDay), birthMonth: n(f.birthMonth), birthYear: n(f.birthYear), joinedDay: n(f.joinedDay), joinedMonth: n(f.joinedMonth), joinedYear: n(f.joinedYear) };
+    const body = { ...f, designationId: f.designationId || null, foundation: f.foundation || null, birthDay: n(f.birthDay), birthMonth: n(f.birthMonth), birthYear: n(f.birthYear), joinedDay: n(f.joinedDay), joinedMonth: n(f.joinedMonth), joinedYear: n(f.joinedYear) };
     if (!f.unitId) throw new Error("Choose their cell.");
     await api(p ? "PATCH" : "POST", p ? `people/${p.id}` : "people", p ? body : { ...body, sharedPhone });
     void refresh().catch(() => {});
     toast(p ? "Saved" : `${f.name} added`, false, p ? {} : { sub: "Details can wait" });
-    if (another) { setF((o) => ({ ...o, name: "", phone: "", residence: "", schoolWork: "", email: "", birthDay: "", birthMonth: "", birthYear: "", joinedDay: "", joinedMonth: "", joinedYear: "" })); scrollTo(0, 0); setTimeout(() => document.querySelector<HTMLInputElement>("form input")?.focus()); }
+    if (another) { setF((o) => ({ ...o, name: "", phone: "", residence: "", schoolWork: "", email: "", birthDay: "", birthMonth: "", birthYear: "", joinedDay: "", joinedMonth: "", joinedYear: "", foundation: "" })); scrollTo(0, 0); setTimeout(() => document.querySelector<HTMLInputElement>("form input")?.focus()); }
     else go(p ? `member/${p.id}` : "people");
   });
   const date = (label: string, d: "birthDay" | "joinedDay", m: "birthMonth" | "joinedMonth", y: "birthYear" | "joinedYear", hint: string) => (
@@ -155,7 +156,7 @@ function Form({ person: p, designations, units, canEdit }: { person: Person | nu
             <Text label="Residence" value={f.residence} onChange={set("residence")} autoComplete="off" />
             <Text label="School or work" value={f.schoolWork} onChange={set("schoolWork")} autoComplete="off" />
             <Text label="Email" type="email" inputMode="email" value={f.email} onChange={set("email")} error={err.email} autoComplete="off" />
-            <Select label="Foundation school" value={f.foundation} onChange={set("foundation")}>{Object.entries(FOUNDATION).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select>
+            <Select label="Foundation school" value={f.foundation} onChange={set("foundation")}><option value="">Choose</option>{Object.entries(FOUNDATION).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select>
             <Select label="Designation" value={f.designationId} onChange={set("designationId")}>{designations.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</Select>
           </fieldset>
         </details>
@@ -163,7 +164,7 @@ function Form({ person: p, designations, units, canEdit }: { person: Person | nu
         {canEdit && <div className="flex flex-wrap gap-3 max-sm:[&>.btn]:w-full">
           {a.error && (a.error as ApiError).code === "same_phone" ? <button type="button" className="btn btn-main" onClick={() => save(false, true)}>They share a phone. Save</button> : <Submit busy={a.busy} className="min-h-[52px]">{p ? "Save changes" : "Add member"}</Submit>}
           {!p && <button type="button" className="btn btn-line min-h-[52px]" disabled={a.busy} onClick={() => save(true)}>Save and add another</button>}
-          {p && <button type="button" className="btn btn-danger" onClick={() => setRemoving(true)}><Trash2 size={18} strokeWidth={1.75} aria-hidden />Remove from cell</button>}
+          {p && !p.leads && <button type="button" className="btn btn-danger" onClick={() => setRemoving(true)}><Trash2 size={18} strokeWidth={1.75} aria-hidden />Remove from cell</button>}
         </div>}
       </form>
       <Leaving>{removing && p && <Sure key="sure" title={`Remove ${p.name}?`} icon={UserRoundX} yes="Remove from cell" no={`Keep ${p.name.split(" ")[0]}`} busy={a.busy} error={a.error} onClose={() => setRemoving(false)} onYes={() => a.run(async () => { await api("PATCH", `people/${p.id}`, { archive: true }); void refresh().catch(() => {}); toast(`${p.name} removed`); go("people"); })}>They leave your cell. The church keeps their record.</Sure>}</Leaving>
