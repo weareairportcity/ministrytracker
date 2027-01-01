@@ -269,7 +269,7 @@ All times are Ghana time and editable.
 Sunday's 9pm reminder and the exact times of the extra meeting reminders are suggestions **[Assumed]**.
 
 - Reminders go only to units that have not submitted.
-- **Channels:** in-app and push first. SMS through Moolre goes to leaders without push, and as the last reminder.
+- **Channels:** in-app and push first. SMS through Moolre (mNotify until Moolre approves the sender ID) goes to leaders without push, and as the last reminder.
 - The unit above sees who is still missing, so leaders can follow up themselves.
 
 ## 10. Fees
