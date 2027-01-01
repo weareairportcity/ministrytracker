@@ -75,7 +75,7 @@ export function Me() {
       <CopyId code={me.code} />
       {leader && <Section title={bundle!.units.length > 1 ? "What you lead" : bundle!.units[0]?.level ?? "Unit"}><List>{bundle!.units.map((u) => <Row key={u.id} href={`unit/${u.id}`} icon={UsersRound} hue="teal" title={u.name} sub={<Code>{u.code}</Code>} />)}</List></Section>}
       {leader && <Section title="How you mark people"><div className="p-3"><Segments label="How you mark people" value={way} onChange={(v) => { setWay(v); keepWay(v); }} options={[["list", "Tap a list"], ["swipe", "Swipe cards"]]} /></div></Section>}
-      {!leader && <List><Fact label="Role">{me.role}</Fact></List>}
+      {!leader && <List><Fact label="Role">{me.role}</Fact><Fact label="Looks after">{me.scope?.map((u) => u.name).join(", ") ?? "The whole church"}</Fact></List>}
       <AlertsRow />
       <Tip>You stay signed in on this phone.</Tip>
       <SignOut />

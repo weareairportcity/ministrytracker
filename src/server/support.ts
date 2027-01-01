@@ -3,7 +3,7 @@ import { Oops, type Q } from "./db";
 /** Everyone who can sign in: office accounts, and each leader or assistant once, however many units they lead. */
 export const everyone = (q: Q) => q(`
   WITH who AS (
-    SELECT 'user' kind, u.id, u.name, 'Church office, ' || r.name place, ARRAY[u.id] ids, u.must_change fresh, u.created_at since FROM users u JOIN roles r ON r.id = u.role_id WHERE u.active
+    SELECT 'user' kind, u.id, u.name, COALESCE((SELECT string_agg(x.name, ', ' ORDER BY x.name) FROM units x WHERE x.id = ANY(u.unit_ids)), 'Church office') || ', ' || r.name place, ARRAY[u.id] ids, u.must_change fresh, u.created_at since FROM users u JOIN roles r ON r.id = u.role_id WHERE u.active
     UNION ALL
     SELECT 'leader', (array_agg(t.id ORDER BY l.rank, t.started_at))[1], (array_agg(t.name ORDER BY l.rank, t.started_at))[1], string_agg(u.name, ', ' ORDER BY l.rank, u.name), array_agg(t.id), bool_and(COALESCE(a.must_change, true)), min(a.first_issued_at)
     FROM leadership_terms t JOIN units u ON u.id = t.unit_id AND u.archived_at IS NULL JOIN levels l ON l.id = u.level_id LEFT JOIN unit_accounts a ON a.unit_id = u.id
