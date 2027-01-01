@@ -5,7 +5,7 @@ const csp = ["default-src 'self'", `script-src 'self' 'unsafe-inline'${process.e
 
 const config: NextConfig = {
   poweredByHeader: false,
-  serverExternalPackages: ["pg", "sharp"],
+  serverExternalPackages: ["pg", "sharp", "web-push"],
   async headers() {
     return [
       { source: "/(.*)", headers: [

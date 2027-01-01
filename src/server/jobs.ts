@@ -1,6 +1,7 @@
-import { when } from "@/shared/rules";
+import { dueWords } from "@/shared/rules";
 import { query, tx } from "./db";
 import { checkPayment, paymentsReady } from "./moolre";
+import { sendPushes } from "./push";
 import { closeDue, INCOMPLETE, notify, OB, syncObligations } from "./reports";
 import { draftNextWeek } from "./weeks";
 
@@ -13,8 +14,7 @@ export async function sendReminders() {
      WHERE x.status = 'expected' AND x.closed_at IS NULL AND x.due_at > now() AND r.at <= now() AND r.at > now() - interval '30 minutes' AND r.at > w.published_at`);
   await tx(async (q) => {
     for (const o of due)
-      await notify(q, { unitId: o.unit_id, key: `rem:${o.id}:${o.reminder.toISOString()}`, link: `report/${o.id}`, title: `${o.title} is due`,
-        body: `${o.unit_name}: send it before ${when(o.due_at)}.` });
+      await notify(q, { unitId: o.unit_id, key: `rem:${o.id}:${o.reminder.toISOString()}`, link: `report/${o.id}`, ...dueWords(o.title, o.unit_name, o.due_at) });
   });
 }
 
@@ -33,8 +33,8 @@ export async function remindDetails(hour = new Date().getUTCHours()) {
      GROUP BY u.id, u.name`);
   await tx(async (q) => {
     for (const c of cells)
-      await notify(q, { unitId: c.id, key: `details:${c.id}:${new Date().toISOString().slice(0, 10)}`, link: "people/incomplete", title: "Member details to complete",
-        body: `${c.name}: ${c.n === 1 ? `${c.one}'s details are` : `${c.n} members' details are`} incomplete. Please add them.` });
+      await notify(q, { unitId: c.id, key: `details:${c.id}:${new Date().toISOString().slice(0, 10)}`, link: "people/incomplete", title: c.n === 1 ? `Finish adding ${c.one}` : `${c.n} people to finish`,
+        body: `${c.name}: add their birthday and address.` });
   });
 }
 
@@ -43,7 +43,7 @@ async function nudgeAdmins() {
   if (!w) return;
   await tx(async (q) => {
     for (const u of await q("SELECT u.id FROM users u JOIN roles r ON r.id = u.role_id WHERE u.active AND 'weeks.manage' = ANY(r.permissions)"))
-      await notify(q, { userId: u.id, key: `publish:${w.id}:${u.id}`, link: `week/${w.id}`, title: `${w.name} isn't published`, body: "Leaders can't report until you publish it." });
+      await notify(q, { userId: u.id, key: `publish:${w.id}:${u.id}`, link: `week/${w.id}`, title: `${w.name} is not published`, body: "Leaders can't report until you publish it." });
   });
 }
 
@@ -57,6 +57,7 @@ export async function tick(healthy: () => Promise<boolean>) {
   await step("deadlines", () => tx(closeDue));
   await step("nudge", nudgeAdmins);
   await step("details", () => remindDetails());
+  await step("alerts", sendPushes);
   if (paymentsReady()) await step("payments", async () => {
     for (const p of await query("SELECT id FROM payments WHERE status = 'waiting' AND created_at > now() - interval '3 days' AND (checked_at IS NULL OR checked_at < now() - LEAST(interval '1 hour', (now() - created_at) / 10)) LIMIT 20")) await checkPayment(p.id);
   });

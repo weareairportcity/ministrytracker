@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { appendFile, mkdir } from "node:fs/promises";
 import path from "node:path";
+import { audit, query } from "./db";
 
 const SWAP: Record<string, string> = { "‘": "'", "’": "'", "“": '"', "”": '"', "–": "-", "—": "-", "…": "...", "·": "-", "₵": "GHS " };
 /** Plain GSM characters, so one curly quote doesn't double the cost. Names keep their base letters. */
@@ -27,6 +28,15 @@ export async function sendSms(phone: string, message: string) {
   if (!sender) throw new Error("SMS is not set up");
   if (viaMnotify()) return void (await mnotify("sms/quick", { recipient: [`233${phone.slice(1)}`], sender, message: text, is_schedule: "false", schedule_date: "" }));
   await moolre("send", { type: 1, senderid: sender, messages: [{ recipient: phone, message: text, ref: randomUUID() }] });
+}
+
+/** "0240000013" as "024 ••• 0013". */
+export const partOf = (p: string) => `${p.slice(0, 3)} ••• ${p.slice(-4)}`;
+/** Sends a sign-in code or a login, and keeps a note of whether it went. The note never holds the words or the whole number. */
+export async function text(phone: string, kind: "code" | "login", message: string) {
+  const note = (action: string, more = {}) => audit(query, "Docket", action, "text", null, { kind, to: partOf(phone), ...more }).catch((e) => console.error("log", e.message));
+  try { await sendSms(phone, message); } catch (e) { await note("text.failed", { why: (e as Error).message.replace(/\d{5,}/g, "•••").slice(0, 160) }); throw e; }
+  await note("text.sent");
 }
 
 /** SMS credit left. */
