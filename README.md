@@ -36,7 +36,8 @@ Both wipe their database first.
 4. `docker compose exec web npx tsx scripts/check-sms.ts 0241234567` shows the SMS credit and sends a test text.
 5. `docker compose exec web npx tsx scripts/import-structure.ts`
 6. `docker compose exec web npx tsx scripts/create-user.ts "Name" 0241234567 Admin`, then the same for `Pastor`. The first Pastor has to be made here: only someone who can waive fees can give that power in the app.
-7. Add `deploy/backup.sh` to cron, run it once, then run `deploy/restore-test.sh`.
+7. Leaders, and their cells, can come from a CSV: see the top of `scripts/import-leaders.ts`.
+8. Add `deploy/backup.sh` to cron, run it once, then run `deploy/restore-test.sh`.
 
 ### Bring back a backup
 
