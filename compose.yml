@@ -1,7 +1,8 @@
-# The whole system on one droplet: docker compose up -d --build
+# The whole system on one droplet. GitHub builds the app (.github/workflows/build.yml):
+# docker compose pull && docker compose up -d --no-build
 x-app: &app
   build: .
-  image: ministrytracker
+  image: ghcr.io/weareairportcity/ministrytracker:${APP_VERSION:-latest}
   env_file: .env
   environment: &env
     DATABASE_URL: postgres://ministry:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/ministry
