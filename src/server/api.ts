@@ -5,7 +5,7 @@ import * as auth from "./auth";
 import { need, needManage, needView, type Ctx } from "./auth";
 import { checkPayment, paymentsReady, sendPaymentCode, startPayment } from "./moolre";
 import { readPhoto, savePhoto } from "./photos";
-import { INCOMPLETE, addPerson, askToReopen, cancelService, decide, notify, OB, place, reopen, submit, syncObligations, waive } from "./reports";
+import { INCOMPLETE, addPerson, askToReopen, cancelService, decide, leaderAsMember, movePerson, notify, OB, place, reopen, submit, syncObligations, waive } from "./reports";
 import { goodEndpoint, pushKey } from "./push";
 import { everyone, logs } from "./support";
 import { createWeek, saveService, weekWarnings } from "./weeks";
@@ -48,7 +48,7 @@ add("GET", "bundle", null, async ({ q, ctx, search, req }) => {
       ...u, ...info,
       cells: reports ? await q("SELECT u.id, u.name, u.code FROM units u JOIN levels l ON l.id = u.level_id WHERE l.holds_members AND u.archived_at IS NULL AND u.id IN (SELECT unit_tree($1)) ORDER BY u.sort, u.name", [u.id]) : [],
       incomplete: (await q(`SELECT count(*)::int n FROM people p WHERE ${INCOMPLETE} AND p.unit_id IN (SELECT unit_tree($1))`, [u.id]))[0].n,
-      people: reports ? await q(`SELECT p.id, p.code, p.name, p.phone, p.unit_id "cellId", d.name designation FROM people p LEFT JOIN designations d ON d.id = p.designation_id WHERE p.archived_at IS NULL AND p.unit_id IN (SELECT unit_tree($1)) ORDER BY p.name`, [u.id]) : [],
+      people: reports ? await q(`SELECT p.id, p.code, p.name, p.phone, p.unit_id "cellId", d.name designation, ${LEADS} leads FROM people p LEFT JOIN designations d ON d.id = p.designation_id WHERE p.archived_at IS NULL AND p.unit_id IN (SELECT unit_tree($1)) ORDER BY p.name`, [u.id]) : [],
       visitors: reports ? await q("SELECT id, code, name, phone FROM visitors WHERE unit_id = $1 ORDER BY created_at DESC LIMIT 100", [u.id]) : [],
       obligations: (await q(`${OB} WHERE o.unit_id = $1 AND o.status <> 'cancelled' AND (o.due_at > now() - interval '35 days' OR o.reopened_until > now()) ORDER BY o.due_at`, [u.id])).map(slim),
     });
@@ -83,6 +83,8 @@ add("GET", "bundle", null, async ({ q, ctx, search, req }) => {
       FROM notifications WHERE ${mine[0]} ORDER BY id DESC LIMIT 30`, [mine[1]]),
   };
 });
+/** Whether this member leads the cell they are in. */
+const LEADS = "EXISTS (SELECT 1 FROM leadership_terms t WHERE t.person_id=p.id AND t.unit_id=p.unit_id AND t.role='leader' AND t.ended_at IS NULL)";
 const slim = (o: Row): Row => ({
   id: o.id, unitId: o.unit_id, unit: o.unit_name, level: o.level_name, kind: o.service_id ? "service" : "meeting", title: o.title, venue: o.venue, at: o.happens_at, dueAt: o.due_at, weekId: o.week_id,
   status: o.status, late: o.late, reopenedUntil: o.reopened_until, version: o.version, submittedBy: o.submitted_by, finishedAt: o.finished_at, receivedAt: o.received_at, leader: o.leader_name,
@@ -239,12 +241,13 @@ async function textLogin(l: { username: string; password: string; phone: string 
   return text(l.phone, "login", `Your ${l.unit} login for Docket\nUsername: ${l.username}\nPassword: ${l.password}\n${process.env.APP_URL ?? ""}`).then(() => true, (e) => { console.error("login text", e.message); return false; });
 }
 async function setLeader(q: Q, ctx: Ctx, unitId: string, l: { name: string; phone: string }) {
-  const [old] = await q("UPDATE leadership_terms SET ended_at=now() WHERE unit_id=$1 AND role='leader' AND ended_at IS NULL RETURNING id, name, phone", [unitId]);
+  const [old] = await q("UPDATE leadership_terms SET ended_at=now() WHERE unit_id=$1 AND role='leader' AND ended_at IS NULL RETURNING id, name, phone, person_id", [unitId]);
   // Sessions opened from the old leader's phone through any of their other units stay; this unit simply drops out of them.
   if (old) await q("DELETE FROM sessions WHERE term_id=$1", [old.id]);
   await q("UPDATE leadership_terms SET ended_at=now() WHERE unit_id=$1 AND phone=$2 AND ended_at IS NULL", [unitId, l.phone]);
-  await q("INSERT INTO leadership_terms (unit_id, role, name, phone) VALUES ($1,'leader',$2,$3)", [unitId, l.name, l.phone]);
-  await audit(q, ctx.actor, "leader.change", "unit", unitId, { from: old?.name ?? null, to: l.name });
+  const member = await leaderAsMember(q, ctx.actor, unitId, l, old), name = member?.name ?? l.name;
+  await q("INSERT INTO leadership_terms (unit_id, role, name, phone, person_id) VALUES ($1,'leader',$2,$3,$4)", [unitId, name, l.phone, member?.id ?? null]);
+  await audit(q, ctx.actor, "leader.change", "unit", unitId, { from: old?.name ?? null, to: name });
 }
 add("POST", "units", z.object({ parentId: id, levelId: id, name: text(80), leader: leaderIn.nullish(), text: z.boolean() }), async ({ ctx, body }) => {
   const out = await tx(async (q) => {
@@ -277,11 +280,18 @@ add("PATCH", "units/:id", z.object({ name: text(80).optional(), parentId: id.opt
     await q("UPDATE units SET parent_id=$2 WHERE id=$1", [p.id, body.parentId]);
   }
   if (body.archive) {
-    const [n] = await q("SELECT (SELECT count(*) FROM units WHERE parent_id=$1 AND archived_at IS NULL) + (SELECT count(*) FROM people WHERE unit_id=$1 AND archived_at IS NULL) n", [p.id]);
+    // The leader can't leave a cell they lead, so they go with it: to another cell they lead, or off the list.
+    const [lead] = await q("SELECT t.person_id FROM leadership_terms t JOIN people p ON p.id=t.person_id WHERE t.unit_id=$1 AND p.unit_id=$1 AND t.role='leader' AND t.ended_at IS NULL", [p.id]);
+    const [n] = await q("SELECT (SELECT count(*) FROM units WHERE parent_id=$1 AND archived_at IS NULL) + (SELECT count(*) FROM people WHERE unit_id=$1 AND archived_at IS NULL AND id IS DISTINCT FROM $2) n", [p.id, lead?.person_id ?? null]);
     if (n.n > 0) throw new Oops(409, "Move its members and the units below it first.");
     await q("UPDATE units SET archived_at=now() WHERE id=$1", [p.id]);
     await q("DELETE FROM sessions WHERE term_id IN (SELECT id FROM leadership_terms WHERE unit_id=$1)", [p.id]);
     await q("UPDATE leadership_terms SET ended_at=now() WHERE unit_id=$1 AND ended_at IS NULL", [p.id]);
+    if (lead) {
+      const [other] = await q("SELECT unit_id FROM leadership_terms WHERE person_id=$1 AND role='leader' AND ended_at IS NULL LIMIT 1", [lead.person_id]);
+      if (other) await movePerson(q, lead.person_id, other.unit_id);
+      else await removePerson(q, lead.person_id);
+    }
   }
   await syncObligations(q);
   await audit(q, ctx.actor, "unit.change", "unit", p.id, body);
@@ -317,6 +327,10 @@ add("DELETE", "units/:id/assistants/:term", null, async ({ q, ctx, p }) => {
 });
 
 // People ---------------------------------------------------------------------
+const removePerson = async (q: Q, personId: string) => {
+  await q("UPDATE people SET archived_at=now() WHERE id=$1", [personId]);
+  await q("UPDATE cell_memberships SET ended_at=now() WHERE person_id=$1 AND ended_at IS NULL", [personId]);
+};
 const personIn = z.object({
   id: id.optional(), unitId: id, ...person, designationId: id.nullish(), residence: opt(), schoolWork: opt(), email: z.union([z.literal("").transform(() => null), z.email("Check the email address")]).nullish(),
   birthDay: z.int().min(1).max(31).nullish(), birthMonth: z.int().min(1).max(12).nullish(), birthYear: z.int().min(1900).max(2100).nullish(),
@@ -338,7 +352,7 @@ add("GET", "people", null, async ({ q, ctx, search }) => {
        FROM people p WHERE p.archived_at IS NULL AND p.unit_id IN (SELECT unit_tree(r) FROM unnest($1::uuid[]) r)`, [roots]))[0],
     people: await q(
       `SELECT p.id, p.code, p.unit_id "unitId", u.name cell, p.name, p.phone, p.designation_id "designationId", d.name designation, p.residence, p.school_work "schoolWork", p.email, p.birth_day "birthDay", p.birth_month "birthMonth", p.birth_year "birthYear",
-        p.joined_day "joinedDay", p.joined_month "joinedMonth", p.joined_year "joinedYear", p.foundation, p.created_at "createdAt"
+        p.joined_day "joinedDay", p.joined_month "joinedMonth", p.joined_year "joinedYear", p.foundation, ${LEADS} leads, p.created_at "createdAt"
        FROM people p JOIN units u ON u.id=p.unit_id LEFT JOIN designations d ON d.id=p.designation_id
        WHERE p.archived_at IS NULL AND p.unit_id IN (SELECT unit_tree(r) FROM unnest($1::uuid[]) r) AND (p.name ILIKE $2 OR p.phone LIKE $2 OR p.code ILIKE $2) ORDER BY p.name LIMIT 500`, [roots, s]),
   };
@@ -354,18 +368,21 @@ add("PATCH", "people/:id", personIn.partial().extend({ archive: z.literal(true).
   const [old] = await q("SELECT * FROM people WHERE id=$1 AND archived_at IS NULL FOR UPDATE", [p.id]);
   if (!old) throw new Oops(404, "This member was removed.");
   await needManage(q, ctx, old.unit_id, true, "people.manage");
-  if (body.unitId && body.unitId !== old.unit_id) {
+  const moves = body.unitId && body.unitId !== old.unit_id;
+  if (moves || body.archive) {
+    const led = (await q("SELECT unit_id FROM leadership_terms WHERE person_id=$1 AND role='leader' AND ended_at IS NULL", [p.id])).map((t) => t.unit_id);
+    if (led.includes(old.unit_id) && !(moves && led.includes(body.unitId))) throw new Oops(409, `${old.name} leads this cell. Change its leader first.`);
+  }
+  if (moves) {
     await needManage(q, ctx, body.unitId, true, "people.manage");
     await memberCell(q, body.unitId);
-    await q("UPDATE cell_memberships SET ended_at=now() WHERE person_id=$1 AND ended_at IS NULL", [p.id]);
-    await q("INSERT INTO cell_memberships (person_id, unit_id) VALUES ($1,$2)", [p.id, body.unitId]);
+    await movePerson(q, p.id, body.unitId);
   }
   const cols: Record<string, string> = { unitId: "unit_id", name: "name", phone: "phone", designationId: "designation_id", residence: "residence", schoolWork: "school_work", email: "email", birthDay: "birth_day", birthMonth: "birth_month", birthYear: "birth_year", joinedDay: "joined_day", joinedMonth: "joined_month", joinedYear: "joined_year", foundation: "foundation" };
   const set = Object.keys(cols).filter((k) => body[k] !== undefined);
   if (set.length) await q(`UPDATE people SET ${set.map((k, i) => `${cols[k]}=$${i + 2}`).join(", ")} WHERE id=$1`, [p.id, ...set.map((k) => body[k])]);
   if (body.archive) {
-    await q("UPDATE people SET archived_at=now() WHERE id=$1", [p.id]);
-    await q("UPDATE cell_memberships SET ended_at=now() WHERE person_id=$1 AND ended_at IS NULL", [p.id]);
+    await removePerson(q, p.id);
   }
   await audit(q, ctx.actor, body.archive ? "person.remove" : "person.edit", "person", p.id, { fields: set });
   return {};
