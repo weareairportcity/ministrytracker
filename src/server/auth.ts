@@ -1,7 +1,7 @@
 import { createHash, randomBytes, randomInt, scrypt, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
 import type { Permission } from "@/shared/rules";
-import { ghanaPhone } from "@/shared/rules";
+import { CHURCH_WIDE, ghanaPhone } from "@/shared/rules";
 import { audit, Oops, query, tx, type Q } from "./db";
 import { text } from "./sms";
 
@@ -29,6 +29,7 @@ export type Ctx = {
   perms: Set<Permission>;
   roleName: string;
   units: LedUnit[]; // what a leader leads; empty for staff
+  scope: string[] | null; // the units an office account looks after; null is the whole church
   mustChange: boolean;
   tokenHash: string;
 };
@@ -127,17 +128,17 @@ export async function readSession(token: string | undefined): Promise<Ctx | null
   if (!token) return null;
   const tokenHash = sha(token);
   const [s] = await query(
-    `SELECT s.user_id, s.term_id, COALESCE(u.code, t.code) code, u.name uname, u.phone uphone, u.must_change, r.name role, r.permissions, t.name tname, t.phone tphone, a.must_change unit_must
+    `SELECT s.user_id, s.term_id, COALESCE(u.code, t.code) code, u.name uname, u.phone uphone, u.must_change, u.unit_ids, r.name role, r.permissions, t.name tname, t.phone tphone, a.must_change unit_must
      FROM sessions s LEFT JOIN users u ON u.id = s.user_id LEFT JOIN roles r ON r.id = u.role_id
      LEFT JOIN leadership_terms t ON t.id = s.term_id LEFT JOIN unit_accounts a ON a.unit_id = t.unit_id
      WHERE s.token_hash = $1 AND s.expires_at > now() AND (u.active OR (t.id IS NOT NULL AND t.ended_at IS NULL))`, [tokenHash]);
   if (!s) return null;
-  if (s.user_id) return { kind: "user", id: s.user_id, code: s.code, name: s.uname, phone: s.uphone, actor: `${s.uname} (${s.role})`, perms: new Set(s.permissions), roleName: s.role, units: [], mustChange: s.must_change, tokenHash };
+  if (s.user_id) return { kind: "user", id: s.user_id, code: s.code, name: s.uname, phone: s.uphone, actor: `${s.uname} (${s.role})`, perms: new Set((s.permissions as Permission[]).filter((p) => !s.unit_ids || !CHURCH_WIDE.includes(p))), roleName: s.role, units: [], scope: s.unit_ids, mustChange: s.must_change, tokenHash };
   // One person can lead at several levels: the code proved the phone, so every unit led from it opens.
   const units = await query<LedUnit>(
     `SELECT u.id, u.code, u.name, l.name level, t.role, t.id "termId" FROM leadership_terms t JOIN units u ON u.id = t.unit_id JOIN levels l ON l.id = u.level_id
      WHERE t.phone = $1 AND t.ended_at IS NULL AND u.archived_at IS NULL ORDER BY (t.id = $2) DESC, l.rank`, [s.tphone, s.term_id]);
-  return { kind: "leader", id: s.term_id, code: s.code, name: s.tname, phone: s.tphone, actor: `${s.tname} (${units[0]?.name ?? "leader"})`, perms: new Set(), roleName: "Leader", units, mustChange: s.unit_must ?? false, tokenHash };
+  return { kind: "leader", id: s.term_id, code: s.code, name: s.tname, phone: s.tphone, actor: `${s.tname} (${units[0]?.name ?? "leader"})`, perms: new Set(), roleName: "Leader", units, scope: null, mustChange: s.unit_must ?? false, tokenHash };
 }
 
 export async function changePassword(ctx: Ctx, password: string) {
@@ -155,8 +156,10 @@ export async function changePassword(ctx: Ctx, password: string) {
 export function need(ctx: Ctx, p: Permission) {
   if (!ctx.perms.has(p)) throw new Oops(403, "Your account can't do that.");
 }
+/** Whether the unit is in the part of the church this office account looks after. */
+const inScope = async (q: Q, ctx: Ctx, unitId: string) => !ctx.scope || Boolean((await q("SELECT unit_path($1::uuid) && $2::uuid[] hit", [unitId, ctx.scope]))[0].hit);
 /** Whether this account may see the unit. */
-export const canView = async (q: Q, ctx: Ctx, unitId: string) => ctx.perms.has("view.all") || below(q, ctx, unitId, false);
+export const canView = async (q: Q, ctx: Ctx, unitId: string) => (ctx.perms.has("view.all") && (await inScope(q, ctx, unitId))) || below(q, ctx, unitId, false);
 /** True if the unit is one this leader leads, or below one. */
 async function below(q: Q, ctx: Ctx, unitId: string, strict: boolean) {
   if (!ctx.units.length) return false;
@@ -172,6 +175,6 @@ export async function needView(q: Q, ctx: Ctx, unitId: string) {
 }
 /** Managing a unit itself needs someone above it; `own` lets its own leader through too. */
 export async function needManage(q: Q, ctx: Ctx, unitId: string, own = false, perm: Permission = "structure.manage") {
-  if (ctx.perms.has(perm) || (await below(q, ctx, unitId, !own))) return;
+  if ((ctx.perms.has(perm) && (await inScope(q, ctx, unitId))) || (await below(q, ctx, unitId, !own))) return;
   throw new Oops(403, "Only someone above this unit can do that.");
 }

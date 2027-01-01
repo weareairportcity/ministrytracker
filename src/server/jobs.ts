@@ -42,7 +42,7 @@ async function nudgeAdmins() {
   const [w] = await query("SELECT * FROM weeks WHERE published_at IS NULL AND starts_on <= current_date + 1 AND ends_on >= current_date ORDER BY starts_on LIMIT 1");
   if (!w) return;
   await tx(async (q) => {
-    for (const u of await q("SELECT u.id FROM users u JOIN roles r ON r.id = u.role_id WHERE u.active AND 'weeks.manage' = ANY(r.permissions)"))
+    for (const u of await q("SELECT u.id FROM users u JOIN roles r ON r.id = u.role_id WHERE u.active AND u.unit_ids IS NULL AND 'weeks.manage' = ANY(r.permissions)"))
       await notify(q, { userId: u.id, key: `publish:${w.id}:${u.id}`, link: `week/${w.id}`, title: `${w.name} is not published`, body: "Leaders can't report until you publish it." });
   });
 }

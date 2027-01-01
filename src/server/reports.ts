@@ -216,7 +216,7 @@ export async function askToReopen(q: Q, ctx: Ctx, id: string) {
   if (!o || !ctx.units.some((u) => u.id === o.unit_id)) throw new Oops(403, "Only this unit's leader can ask.");
   if (o.status !== "missed" || (o.reopened_until && o.reopened_until > new Date())) throw new Oops(409, "This report isn't closed.");
   const today = new Date().toISOString().slice(0, 10);
-  for (const u of await q("SELECT u.id FROM users u JOIN roles r ON r.id = u.role_id WHERE u.active AND 'reports.reopen' = ANY(r.permissions)"))
+  for (const u of await q("SELECT u.id FROM users u JOIN roles r ON r.id = u.role_id WHERE u.active AND 'reports.reopen' = ANY(r.permissions) AND (u.unit_ids IS NULL OR unit_path($1) && u.unit_ids)", [o.unit_id]))
     await notify(q, { userId: u.id, key: `ask:${id}:${today}:${u.id}`, link: `event/${o.service_id ?? o.meeting_id}`, title: `${o.unit_name} wants to send a late report`, body: `${ctx.name} asks you to open ${o.title}, ${day(o.happens_at)}.` });
   await audit(q, ctx.actor, "report.ask", "obligation", id);
 }
