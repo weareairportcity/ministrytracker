@@ -167,7 +167,7 @@ test("a missed report: fee, reopening, waiver, and the office screens", async ({
   await shot(other, "leader-online-sent");
   expect((await query("SELECT mark, count(*)::int n FROM attendance_marks WHERE obligation_id=$1 GROUP BY 1 ORDER BY 1", [open1]))).toEqual([{ mark: "absent", n: 1 }, { mark: "online", n: 2 }, { mark: "present", n: 1 }]);
   await pastor.goto(`/#/view/${open1}`);
-  await expect(pastor.getByText("Not counted as here or absent")).toBeVisible();
+  await expect(pastor.getByText("Not counted as present or absent")).toBeVisible();
   await shot(pastor, "pastor-online-report");
   await pastor.goto(`/#/overview/${fel.id}`);
   await expect(pastor.getByText("2 online").first()).toBeVisible();

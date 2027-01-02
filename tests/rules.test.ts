@@ -299,7 +299,7 @@ describe("units whose reports are optional", () => {
     expect((await cell.api("POST", `reports/${o.id}/submit`, report({ ...online, baseVersion: o.version }))).status).toBe(200);
     expect((await admin.api("GET", `reports/${o.id}`)).counts).toMatchObject({ present: 0, absent: 0, online: 1 });
     expect((await admin.api("GET", "overview")).events.find((e: { service: boolean }) => e.service)).toMatchObject({ present: 0, watched: 1, online: null });
-    expect((await admin.api("GET", `events/${o.service_id}/reports`) as unknown as { id: string }[]).find((r) => r.id === o.id)).toMatchObject({ total: 0, watched: 1 });
+    expect((await admin.api("GET", `events/${o.service_id}/reports`) as unknown as { id: string }[]).find((r) => r.id === o.id)).toMatchObject({ total: 0, absent: 0, first: 0, visitors: 0, watched: 1 });
     // A report already sent keeps its rule, and its online marks, when reports are needed again.
     await query("UPDATE obligations SET first_reminder_at = now() + interval '1 minute' WHERE id=$1", [o.id]);
     await query("UPDATE services SET reminders = ARRAY[now() + interval '1 minute']");

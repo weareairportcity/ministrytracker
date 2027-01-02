@@ -163,7 +163,7 @@ test("a church week, from setup to totals", async ({ browser }) => {
   // They come from the link in the reminder text, and land on that report once signed in.
   const due = (await db.query("SELECT o.id FROM obligations o JOIN units u ON u.id=o.unit_id JOIN services s ON s.id=o.service_id WHERE u.name='Empowered Cell 2' AND s.name='Thanksgiving service'")).rows[0].id;
   await signIn(cell, c.user, c.pass, "0240000011", "leader", { at: `/r/${due.slice(0, 8)}`, first: ["Ama Mensah", "0241110010"], leader: true });
-  await expect(cell.getByRole("heading", { name: "Who is here?" }).first()).toBeVisible();
+  await expect(cell.getByRole("heading", { name: "Who is present?" }).first()).toBeVisible();
   await cell.goto("/#/");
   await shot(cell, "leader-home");
   await cell.goto("/#/member/new");
@@ -195,7 +195,7 @@ test("a church week, from setup to totals", async ({ browser }) => {
   await cell.getByRole("button", { name: "Swipe" }).click();
   const card = cell.getByTestId("card");
   await expect(card).toContainText("Ama Mensah");
-  await expect(cell.getByRole("button", { name: "Here", exact: true })).toBeInViewport({ ratio: 1 });
+  await expect(cell.getByRole("button", { name: "Present", exact: true })).toBeInViewport({ ratio: 1 });
   await swipe(cell, 30, 0); await cell.waitForTimeout(300);
   await swipe(cell, 0, 220); await cell.waitForTimeout(300);
   await expect(cell.getByText("Person 1 of 6")).toBeVisible();
@@ -266,7 +266,7 @@ test("a church week, from setup to totals", async ({ browser }) => {
   // The fellowship meeting report: whole fellowship, offering, photo.
   await fel.goto("/"); await fel.reload();
   await fel.getByRole("link", { name: "Start meeting report" }).click();
-  await fel.getByRole("button", { name: "Everyone is here" }).click();
+  await fel.getByRole("button", { name: "Everyone is present" }).click();
   await fel.getByRole("button", { name: "Continue" }).click();
   await fel.getByRole("link", { name: "Continue" }).click();
   await fel.getByRole("button", { name: "Send report" }).click();
@@ -314,7 +314,13 @@ test("a church week, from setup to totals", async ({ browser }) => {
   await side.getByRole("link", { name: "Fellowship", exact: true }).click();
   await expect(admin.getByRole("heading", { level: 1, name: "Fellowship reports" })).toBeVisible();
   await admin.getByRole("button", { name: /^Sent/ }).click();
-  await admin.getByRole("link", { name: /offering/ }).first().click();
+  // Each report sent has its numbers in columns, and under its name on a phone.
+  const sentRow = admin.getByRole("link", { name: /offering/ }).first();
+  for (const label of ["Present", "Absent", "First timers", "Visitors"]) await expect(sentRow.getByText(label, { exact: true })).toBeAttached();
+  await shot(admin, "reports-table-desk");
+  for (const width of [390, 320]) { await admin.setViewportSize({ width, height: 844 }); await sentRow.scrollIntoViewIfNeeded(); await expect(sentRow.getByText("First timers", { exact: true })).toBeVisible(); await shot(admin, `reports-table-${width}`); }
+  await admin.setViewportSize(desk.viewport);
+  await sentRow.click();
   // The photo is small and comes after everything else. Tapping it opens it.
   const pic = admin.getByAltText("Empowered meeting"), last = admin.getByRole("heading", { level: 2 }).last();
   await expect(pic).toBeVisible();
