@@ -925,6 +925,29 @@ describe("loading leaders from a CSV", () => {
   }, 40_000);
 });
 
+describe("keeping the old leader as an assistant", () => {
+  it("happens in one step, and only when asked", async () => {
+    const u = await unit(admin.api, await root(), "Cell", "Swap Cell", { name: "Swap First", phone: "0240000701" });
+    const now = async () => (await admin.api("GET", "units")).units.find((x: { id: string }) => x.id === u.id).leaders.map((l: { name: string; role: string }) => `${l.name} ${l.role}`);
+    const change = (name: string, phone: string, keepOld?: boolean) => admin.api("POST", `units/${u.id}/leader`, { name, phone, text: false, keepOld });
+    const r = await change("Swap Second", "0240000702", true);
+    expect(await now()).toEqual(["Swap Second leader", "Swap First assistant"]);
+    // The old phone is signed out. The new password and a code to their own number let them back in.
+    expect((await u.api("GET", "bundle")).status).toBe(401);
+    const token = await signIn(r.login.username, r.login.password, "0240000701", 1);
+    expect((await client(token)("GET", "bundle")).units[0]).toMatchObject({ id: u.id, role: "assistant" });
+    // An assistant made leader is not listed twice, and a corrected name doesn't leave a copy behind.
+    await change("Swap First", "0240000701", true);
+    expect(await now()).toEqual(["Swap First leader", "Swap Second assistant"]);
+    await change("Swap First Mensah", "0240000701", true);
+    expect(await now()).toEqual(["Swap First Mensah leader", "Swap Second assistant"]);
+    await change("Swap Third", "0240000703");
+    expect(await now()).toEqual(["Swap Third leader", "Swap Second assistant"]);
+    // Nobody is counted twice as a member of the cell.
+    expect((await query("SELECT name FROM people WHERE unit_id = $1 AND archived_at IS NULL ORDER BY name", [u.id])).map((p) => p.name)).toEqual(["Swap First Mensah", "Swap Second", "Swap Third"]);
+  });
+});
+
 describe("an assistant added before their number is known", () => {
   it("can't sign in until the number is added, then gets their own church ID", async () => {
     const cell = await unit(admin.api, await root(), "Cell", "Later Cell", { name: "Later Lead", phone: "0240000601" });

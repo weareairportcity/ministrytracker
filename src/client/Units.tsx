@@ -64,7 +64,7 @@ export function UnitPage({ id }: { id?: string }) {
         <Section title="Leaders" hint={unit.username && full ? <>Username: <span className="font-medium text-ink">{unit.username}</span></> : undefined}>
           <List>
             {!head && <Row icon={UserRoundX} hue="yellow" title="No leader yet" sub="Nobody can sign in for this unit." />}
-            {unit.leaders.map((l) => <Row key={l.id} lead={<Avatar name={l.name} />} title={l.name} sub={<span className="tabular-nums">{l.noNumber ? "No number, can't sign in yet" : line(l.code, l.phone)}</span>}
+            {unit.leaders.map((l) => <Row key={l.id} lead={<Avatar name={l.name} />} title={l.name} sub={<span className="tabular-nums">{line(l.role === "assistant" && own && "Assistant", ...(l.noNumber ? ["no number, can't sign in yet"] : [l.code, l.phone]))}</span>}
               end={l.role === "assistant" && own ? <span className="flex shrink-0 flex-col gap-2 sm:flex-row">{l.noNumber && <button className="btn btn-line !min-h-11" aria-label={`Add number for ${l.name}`} onClick={() => setAsk(l)}>Add number</button>}<button className="btn btn-danger !min-h-11" disabled={a.busy} aria-label={`Remove ${l.name}`} onClick={() => a.run(async () => { await api("DELETE", `units/${unit.id}/assistants/${l.id}`); await after(`${l.name} removed`); })}>Remove</button></span> : <Badge tone={l.role === "leader" ? "info" : "soft"} sign="star">{l.role === "leader" ? "Leader" : "Assistant"}</Badge>} />)}
             {own && <div className="flex flex-wrap gap-2 px-[18px] py-3.5">
               {full && <button className="btn btn-line" onClick={() => setOpen("leader")}><UserRoundCog size={18} strokeWidth={1.75} aria-hidden />{head ? "Change leader" : "Add leader"}</button>}
@@ -74,7 +74,7 @@ export function UnitPage({ id }: { id?: string }) {
           </List>
         </Section>
       )}
-      {unit.parentId && level.get(unit.levelId)!.holdsMembers && seen && <Members key={unit.id} unit={unit.id} cells={false} />}
+      {unit.parentId && level.get(unit.levelId)!.holdsMembers && seen && <Members key={`${unit.id} ${total(unit.id)} ${head?.id}`} unit={unit.id} cells={false} />}
       {unit.parentId && (can("settings.manage") || free) && <Section title="Reports"><List>
         <Row icon={free ? CalendarCheck : CalendarClock} hue={free ? "teal" : "yellow"} title={free ? "Reports are optional" : "Reports are needed"}
           sub={free && free.id !== unit.id ? `Because ${free.name}'s are.` : free ? "No reminders, no fees." : "Reminders and fees apply."}
@@ -93,12 +93,12 @@ export function UnitPage({ id }: { id?: string }) {
         </div>
           : <Empty art icon={UsersRound} hue="teal" title={`No ${lower[lower.length === 1 ? 0 : 0].name.toLowerCase()} yet`}><p>{own ? "Add the first one, with its leader." : "They show here once added."}</p></Empty>}
       </Section>}
-      {unit.parentId && !level.get(unit.levelId)!.holdsMembers && seen && total(unit.id) > 0 && <Members key={unit.id} unit={unit.id} cells />}
+      {unit.parentId && !level.get(unit.levelId)!.holdsMembers && seen && total(unit.id) > 0 && <Members key={`${unit.id} ${total(unit.id)} ${head?.id}`} unit={unit.id} cells />}
       {full && unit.parentId && <button className="btn btn-line md:self-start" onClick={() => setOpen("edit")}><PencilLine size={18} strokeWidth={1.75} aria-hidden />Rename or move</button>}
 
       <Leaving>
       {open === "add" && <AddUnit key="add" parent={unit} levels={lower} onClose={() => setOpen(null)} onDone={got} />}
-      {open === "leader" && <PersonSheet key="leader" title={head ? "Change leader" : "Add leader"} note={head ? `${head.name} is signed out and the password changes. Reports and fees stay with ${unit.name}.` : undefined} canText onClose={() => setOpen(null)} onSave={async (b) => got(await api("POST", `units/${unit.id}/leader`, b), unit.name)} />}
+      {open === "leader" && <PersonSheet key="leader" title={head ? "Change leader" : "Add leader"} note={head ? `${head.name} is signed out and the password changes. Reports and fees stay with ${unit.name}.` : undefined} canText keep={head?.name} onClose={() => setOpen(null)} onSave={async (b) => got(await api("POST", `units/${unit.id}/leader`, b), unit.name)} />}
       {open === "assistant" && <PersonSheet key="assistant" title="Add assistant" note={`They sign in with ${unit.name}'s username and password. The code goes to their own phone.`} later onClose={() => setOpen(null)} onSave={async ({ name, phone }) => { await api("POST", `units/${unit.id}/assistants`, { name, phone: phone.trim() || null }); await after(`${name} added`); }} />}
       {ask && <NumberSheet key="number" name={ask.name} onClose={() => setAsk(null)} onSave={async (phone) => { await api("POST", `units/${unit.id}/assistants/${ask.id}/number`, { phone }); await after("Number added"); }} />}
       {open === "edit" && <EditUnit key="edit" unit={unit} units={units} levels={levels} onClose={() => setOpen(null)} onDone={after} />}
@@ -109,14 +109,15 @@ export function UnitPage({ id }: { id?: string }) {
   );
 }
 
-function PersonSheet({ title, note, canText, later, onClose, onSave }: { title: string; note?: string; canText?: boolean; later?: boolean; onClose: () => void; onSave: (b: { name: string; phone: string; text: boolean }) => Promise<void> }) {
-  const [name, setName] = useState(""), [phone, setPhone] = useState(""), [text, setText] = useState(true);
+function PersonSheet({ title, note, canText, keep, later, onClose, onSave }: { title: string; note?: string; canText?: boolean; /** The leader being replaced, who can stay as an assistant. */ keep?: string; later?: boolean; onClose: () => void; onSave: (b: { name: string; phone: string; text: boolean; keepOld: boolean }) => Promise<void> }) {
+  const [name, setName] = useState(""), [phone, setPhone] = useState(""), [text, setText] = useState(true), [keepOld, setKeepOld] = useState(false);
   const a = useAction();
-  return <Sheet title={title} icon={UserPlus} hue="teal" onClose={onClose}><form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); void a.run(() => onSave({ name, phone, text })); }}>
+  return <Sheet title={title} icon={UserPlus} hue="teal" onClose={onClose}><form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); void a.run(() => onSave({ name, phone, text, keepOld })); }}>
     {note && <p className="text-mute">{note}</p>}
     <Text label="Name" value={name} onChange={setName} autoCapitalize="words" autoComplete="off" required />
     <Text label="Phone number" type="tel" inputMode="tel" hint={later ? "Sign-in codes go to this number. You can add it later." : "Sign-in codes go to this number."} value={phone} onChange={setPhone} autoComplete="off" required={!later} />
     {canText && <Check label="Send them the login by SMS" checked={text} onChange={setText} />}
+    {keep && <Check label={`Keep ${keep} as an assistant`} hint="They need the new password to sign in." checked={keepOld} onChange={setKeepOld} />}
     <Problem error={a.error} /><Submit busy={a.busy}>Save</Submit>
   </form></Sheet>;
 }

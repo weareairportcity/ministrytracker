@@ -80,7 +80,7 @@ This keeps the shared login you asked for, while every action still records **wh
 
 - The device stays signed in for 90 days after its last use.
 - Someone who leads several units gets a switcher and does not sign in again.
-- **Changing a leader** ends the old term, starts the new one, signs out the old leader's devices and requires a new password, in one step. Reports and fees stay with the unit.
+- **Changing a leader** ends the old term, starts the new one, signs out the old leader's devices and requires a new password, in one step. Reports and fees stay with the unit. One tick keeps the old leader as an assistant; they need the new password.
 
 ### Office sign-in
 
