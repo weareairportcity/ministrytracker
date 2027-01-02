@@ -195,15 +195,33 @@ test("a missed report: fee, reopening, waiver, and the office screens", async ({
   await pastor.goto(`/#/unit/${cell.id}`);
   await pastor.getByRole("button", { name: "Change leader" }).click();
   const swap = pastor.getByRole("dialog");
+  await expect(swap.getByRole("button", { name: /Abena Owusu/ })).toBeVisible();
+  await shot(pastor, "pastor-pick-leader");
+  await swap.getByRole("button", { name: "Someone not on the list" }).click();
   await swap.getByLabel("Name").fill("Abena Newlead");
   await swap.getByLabel("Phone number").fill("0240000119");
   await swap.getByRole("checkbox", { name: /^Keep .* as an assistant/ }).check();
   await shot(pastor, "pastor-change-leader");
   await swap.getByRole("button", { name: "Save" }).click();
+  // First the new leader's login, then the old leader's own.
+  await expect(pastor.getByRole("dialog", { name: "Login for Test Cell" })).toBeVisible();
   await pastor.getByRole("button", { name: "Done" }).click();
-  await expect(pastor.getByText(/^Assistant, TACCP/)).toBeVisible();
+  await expect(pastor.getByRole("dialog", { name: "Login for Yaa Osei" })).toBeVisible();
+  await shot(pastor, "pastor-old-leader-login");
+  await pastor.getByRole("button", { name: "Done" }).click();
+  await expect(pastor.getByText(/^Assistant, /)).toBeVisible();
   await expect(pastor.getByText("Abena Newlead").first()).toBeVisible();
   await expect(members.getByText("Abena Newlead")).toBeVisible(); // the list below keeps up
   await shot(pastor, "pastor-leader-changed");
+  // An assistant picked from the members.
+  await pastor.getByRole("button", { name: "Add assistant" }).click();
+  await swap.getByRole("searchbox").fill("owusu");
+  await swap.getByRole("button", { name: /Abena Owusu/ }).click();
+  await shot(pastor, "pastor-picked-assistant");
+  await swap.getByRole("button", { name: "Save" }).click();
+  await expect(pastor.getByRole("dialog", { name: "Login for Abena Owusu" })).toBeVisible();
+  await pastor.getByRole("button", { name: "Done" }).click();
+  await expect(pastor.getByRole("button", { name: "New password for Abena Owusu" })).toBeVisible();
+  await shot(pastor, "pastor-two-assistants");
   expect(errors).toEqual([]);
 });

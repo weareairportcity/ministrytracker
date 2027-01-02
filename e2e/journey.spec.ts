@@ -142,6 +142,7 @@ test("a church week, from setup to totals", async ({ browser }) => {
   await fel.getByRole("button", { name: "Done" }).click();
   // An assistant can be added before their number is known.
   await fel.getByRole("button", { name: "Add assistant" }).click();
+  await fel.getByRole("button", { name: "Someone not on the list" }).click();
   await fel.getByLabel("Name").fill("Adwoa Mensah");
   await fel.getByRole("button", { name: "Save" }).click();
   await expect(fel.getByText("No number, can't sign in yet")).toBeVisible();
@@ -150,6 +151,7 @@ test("a church week, from setup to totals", async ({ browser }) => {
   await fel.getByLabel("Phone number").fill("0240000019");
   await shot(fel, "leader-assistant-number");
   await fel.getByRole("button", { name: "Save" }).click();
+  await fel.getByRole("button", { name: "Done" }).click();
   await expect(fel.getByText("No number, can't sign in yet")).toHaveCount(0);
   await fel.getByRole("button", { name: "Remove Adwoa Mensah" }).click();
   await expect(fel.getByRole("button", { name: "Remove Adwoa Mensah" })).toHaveCount(0);
