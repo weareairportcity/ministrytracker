@@ -71,14 +71,14 @@ export function Moment({ title, sub, icon: Icon, hue = "main", names, top, low, 
   const { bundle } = useStore();
   const Box = split || !bundle ? "main" : "div"; // the signed-in screens already stand inside a <main>
   return (
-    <Box id={split ? "main" : undefined} className={cx("flex min-h-dvh flex-1 flex-col bg-page", split ? "md:grid md:grid-cols-2 md:gap-2 md:p-2" : "md:min-h-0 md:items-center md:justify-center md:bg-card md:p-6")}>
+    <Box id={split ? "main" : undefined} className={cx("flex min-h-dvh flex-1 flex-col bg-page", split ? "md:grid md:grid-cols-2" : "md:min-h-0 md:items-center md:justify-center md:bg-card md:p-6")}>
       <div className={cx("relative flex flex-1 flex-col overflow-hidden", split ? "md:hidden" : "md:w-full md:max-w-[440px] md:flex-none md:rounded-t-[28px] md:bg-page")}>
         {back && <button type="button" onClick={back} aria-label="Back" className="press absolute top-[calc(16px+env(safe-area-inset-top))] left-4 z-10 grid size-11 place-items-center rounded-full bg-card"><ArrowLeft size={20} strokeWidth={1.75} aria-hidden /></button>}
         {names ? <div className="flex flex-1 flex-col items-center justify-center gap-4 pt-[calc(20px+env(safe-area-inset-top))] pb-14"><Logo height={26} className="logo-in" /><Gather names={names} /></div>
           : <><div className="grid min-h-28 flex-1 place-items-center pt-[calc(20px+env(safe-area-inset-top))] pb-1"><Logo height={low ? 34 : 40} className="logo-in" /></div>{top ?? <Sheets at={low ? "low" : "tall"} />}</>}
       </div>
-      <div className={cx("moment-sheet relative -mt-11 flex flex-col gap-5 rounded-t-[40px] bg-card px-6 pt-3 shadow-[0_-8px_28px_rgb(60_20_20/0.07)]", nav ? "pb-[calc(100px+env(safe-area-inset-bottom))]" : "pb-[calc(20px+env(safe-area-inset-bottom))]",
-        split ? "md:mt-0 md:items-center md:justify-center md:rounded-2xl md:shadow-none" : "md:w-full md:max-w-[440px] md:rounded-[28px] md:border md:border-line md:pb-6 md:shadow-none")}>
+      <div className={cx("moment-sheet relative z-10 -mt-11 flex flex-col gap-5 rounded-t-[40px] bg-card px-6 pt-3 shadow-[0_-8px_28px_rgb(60_20_20/0.07)]", nav ? "pb-[calc(100px+env(safe-area-inset-bottom))]" : "pb-[calc(20px+env(safe-area-inset-bottom))]",
+        split ? "md:mt-0 md:items-center md:justify-center md:rounded-none md:rounded-r-2xl md:shadow-none" : "md:w-full md:max-w-[440px] md:rounded-[28px] md:border md:border-line md:pb-6 md:shadow-none")}>
         <span aria-hidden className="mb-1 h-1 w-[42px] shrink-0 self-center rounded bg-control md:hidden" />
         <div className={cx("flex flex-col gap-5", split && "md:w-full md:max-w-[350px]")}>
           <div className="flex flex-col items-center gap-3.5 text-center md:pt-3">
@@ -89,7 +89,7 @@ export function Moment({ title, sub, icon: Icon, hue = "main", names, top, low, 
           {foot && <div className={cx("-mx-6 flex flex-col gap-1 border-t border-line px-6 pt-5", split && "md:mx-0 md:border-0 md:px-0 md:pt-0")}>{foot}</div>}
         </div>
       </div>
-      {split && <div className="hidden flex-col justify-between overflow-hidden md:flex" aria-hidden><div className="flex flex-col gap-10 px-10 pt-8"><Logo height={44} className="logo-in" /><p className="max-w-[420px] text-[44px] leading-[1.1] font-semibold tracking-[-0.03em]">See who came to church.</p></div><Sheets at="side" /></div>}
+      {split && <div className="hidden flex-col justify-between overflow-hidden md:-ml-4 md:flex" aria-hidden><div className="flex flex-col gap-10 pt-10 pr-12 pl-14"><Logo height={44} className="logo-in" /><p className="max-w-[420px] text-[44px] leading-[1.1] font-semibold tracking-[-0.03em]">See who came to church.</p></div><Sheets at="side" /></div>}
     </Box>
   );
 }
