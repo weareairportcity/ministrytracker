@@ -141,7 +141,7 @@ function Screen({ route: [a, b, c], b: bundle, items, rest, support }: { route: 
     case "overview": return <Overview key={b ?? "own"} unit={b} />;
     case "event": return <EventReports key={`${b}${c}`} id={b} unit={c} />;
     case "view": return <ReportView key={b} id={b} />;
-    case "people": return <People key={`${b ?? "all"}${c ?? ""}`} incomplete={b === "incomplete"} find={b === "q" ? c : ""} />;
+    case "people": return <People key={`${b ?? "all"}${c ?? ""}`} incomplete={b === "incomplete"} find={b === "q" ? c : ""} start={b === "q" ? undefined : c} />;
     case "member": return <MemberPage key={b} id={b} edit={c === "edit"} />;
     case "units": return <UnitPage key="top" />;
     case "unit": return <UnitPage key={b} id={b} />;

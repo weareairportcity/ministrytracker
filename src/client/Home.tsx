@@ -30,6 +30,8 @@ export function Home() {
   const must = todo.filter((r) => !r.optional || out.get(r.id)?.problem), now = must.filter((r) => !early(r)), next = now[0];
   const waiting = [...out.values()].filter((o) => !o.problem);
   const owed = units.filter((u) => u.balance > 0), owe = owed.reduce((n, u) => n + u.balance, 0);
+  // A unit inside another one they lead is already counted there.
+  const unfinished = units.filter((u) => u.incomplete > 0 && !u.within);
   const empty = units.find((u) => u.holdsMembers && u.people.every((p) => p.leads));
   // This week is the week of whatever is next, or of the latest report.
   const latest = [...all].sort((a, b) => +new Date(b.dueAt) - +new Date(a.dueAt))[0];
@@ -52,7 +54,7 @@ export function Home() {
   return (
     <Page title={done ? `All done, ${firstName(bundle!.me.name)}` : greeting(bundle!.me.name)} bar={many ? "Home" : units[0]?.name} crumb="Home" over={longDay(new Date())}
       lead={out.get(next?.id ?? "")?.problem ? "One report needs fixing." : next ? `You have ${now.length} ${now.length === 1 ? "report" : "reports"} to send${tonight}.` : waiting.length ? `${waiting.length} ${waiting.length === 1 ? "report" : "reports"} will send ${online ? "in a moment" : "when you have signal"}.` : done ? "All your reports are sent." : free ? "Your reports are optional. Send one if you want to." : coming ? `Next: ${coming.title}, ${day(coming.at)}.` : "Nothing to send yet."}>
-      {next && !empty && <a className="btn btn-main min-h-[52px] md:self-start md:px-8" href={`#/${link(next)}`}><ListChecks size={18} strokeWidth={1.75} aria-hidden />{out.get(next.id)?.problem ? "See what's wrong" : next.kind === "meeting" ? "Start meeting report" : "Take attendance"}</a>}
+      {next && !empty && <a className="btn btn-main min-h-[52px] text-center !whitespace-normal md:self-start md:px-8" href={`#/${link(next)}`}><ListChecks size={18} strokeWidth={1.75} aria-hidden />{out.get(next.id)?.problem ? "See what's wrong" : next.kind === "meeting" ? `Start ${many ? next.unit : "meeting"} report` : `Take ${many ? `${next.unit} ` : ""}attendance`}</a>}
       {empty && <div className="card"><Empty art icon={UserPlus} title="Add your first person"><p>You are already on the list.</p><a className="btn btn-main" href="#/member/new">Add a person</a></Empty></div>}
       {(week.length > 0 || owe > 0) && <Kpis>
         {next ? <Kpi icon={CalendarClock} hue="yellow" label={tonight ? `Due${tonight}` : "To send"} value={now.length} note={tonight ? `Before ${clock(new Date(until(next)))}` : `By ${day(new Date(until(next)))}`} />
@@ -62,7 +64,7 @@ export function Home() {
       {next && owe > 0 && <List>{owed.map((u) => <Row key={u.id} href={`fees/${u.id}`} icon={ReceiptText} hue="wine" title={<>You owe <span className="tabular-nums">{cedis(u.balance)}</span></>} sub={many ? u.name : "See what it is for"} />)}</List>}
       {waiting.length > 0 && <Section title="Waiting to send" count={waiting.length}><List>{waiting.map((o) => <Row key={o.submissionId} href={`report/${o.reportId}/view`} icon={CloudUpload} hue="yellow" title={o.title} sub={`Done at ${clock(o.savedAt)}`} />)}</List></Section>}
       {week.some((r) => !waiting.some((o) => o.reportId === r.id)) && <Section title="This week"><List>{week.filter((r) => !waiting.some((o) => o.reportId === r.id)).map(row)}</List></Section>}
-      {units.some((u) => u.incomplete > 0) && <List>{units.filter((u) => u.incomplete > 0).map((u: LedUnit) => <Row key={u.id} href="people/incomplete" icon={UserRoundPen} hue="violet" title={`${people(u.incomplete)} with missing details`} sub={many ? u.name : "Add them when you have time"} />)}</List>}
+      {unfinished.length > 0 && <List>{unfinished.map((u: LedUnit) => <Row key={u.id} href={`people/incomplete/${u.id}`} icon={UserRoundPen} hue="violet" title={`${people(u.incomplete)} with missing details`} sub={many ? u.name : "Add them when you have time"} />)}</List>}
       {earlier.length > 0 && <Section title="Earlier"><List>{earlier.slice(0, 12).map(row)}</List></Section>}
       {!all.length && !empty && <div className="card"><Empty art icon={CalendarClock} title="No reports yet"><p>They show here when the office publishes the week.</p></Empty></div>}
     </Page>
