@@ -11,7 +11,7 @@ export async function sendReminders() {
     `SELECT x.*, r.at reminder FROM (${OB}) x
      JOIN LATERAL (SELECT unnest(COALESCE((SELECT reminders FROM services WHERE id = x.service_id), (SELECT reminders FROM week_meetings WHERE id = x.meeting_id))) at) r ON true
      JOIN weeks w ON w.id = x.week_id
-     WHERE x.status = 'expected' AND x.closed_at IS NULL AND x.due_at > now() AND r.at <= now() AND r.at > now() - interval '30 minutes' AND r.at > w.published_at`);
+     WHERE x.status = 'expected' AND NOT x.optional AND x.closed_at IS NULL AND x.due_at > now() AND r.at <= now() AND r.at > now() - interval '30 minutes' AND r.at > w.published_at`);
   await tx(async (q) => {
     for (const o of due)
       await notify(q, { unitId: o.unit_id, key: `rem:${o.id}:${o.reminder.toISOString()}`, link: `report/${o.id}`, ...dueWords(o.title, o.unit_name, o.due_at) });
