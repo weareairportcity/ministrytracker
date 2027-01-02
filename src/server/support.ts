@@ -9,12 +9,17 @@ export const everyone = (q: Q) => q(`
     FROM leadership_terms t JOIN units u ON u.id = t.unit_id AND u.archived_at IS NULL JOIN levels l ON l.id = u.level_id LEFT JOIN unit_accounts a ON a.unit_id = u.id
     WHERE t.ended_at IS NULL AND t.phone IS NOT NULL GROUP BY t.phone
   )
-  SELECT w.kind, w.id, w.name, w.place, w.fresh, w.since, x.seen "seenAt", x.device, COALESCE(x.installed, false) installed, COALESCE(x.alerts, false) alerts,
+  SELECT w.kind, w.id, w.name, w.place, w.fresh, w.since, x.seen "seenAt", x.device, x.computer, COALESCE(x.installed, false) installed, COALESCE(x.alerts, false) alerts,
+    (SELECT g.detail->>'device' FROM audit_log g WHERE x.device ~ 'iP|Android' AND g.action = 'auth.in' AND g.entity_id = ANY(w.ids::text[]) AND g.detail->>'device' ~ 'iP|Android' AND g.detail->>'device' <> x.device ORDER BY g.id DESC LIMIT 1) before,
     GREATEST(x.began, (SELECT max(at) FROM audit_log g WHERE g.action = 'auth.in' AND g.entity_id = ANY(w.ids::text[]))) "lastIn"
   FROM who w LEFT JOIN LATERAL (
-    SELECT max(s.created_at) began, max(s.seen_at) seen, (array_agg(s.device ORDER BY COALESCE(s.seen_at, s.created_at) DESC) FILTER (WHERE s.device IS NOT NULL))[1] device, bool_or(s.installed) installed,
-      bool_or(EXISTS (SELECT 1 FROM push_subscriptions p WHERE p.session_hash = s.token_hash)) alerts
-    FROM sessions s WHERE s.expires_at > now() AND (s.user_id = ANY(w.ids) OR s.term_id = ANY(w.ids))
+    -- The phone they use now is the one they signed in on last. What an older phone had doesn't count; a computer is only mentioned.
+    WITH mine AS (SELECT s.*, COALESCE(s.device ~ 'iP|Android', false) phone, EXISTS (SELECT 1 FROM push_subscriptions p WHERE p.session_hash = s.token_hash) alerts FROM sessions s WHERE s.expires_at > now() AND (s.user_id = ANY(w.ids) OR s.term_id = ANY(w.ids))),
+    now_on AS (SELECT device, created_at, phone FROM mine ORDER BY phone DESC, created_at DESC LIMIT 1)
+    SELECT max(m.created_at) began, max(m.seen_at) seen, n.device, n.phone AND bool_or(NOT m.phone AND m.device IS NOT NULL) computer,
+      bool_or(m.installed) FILTER (WHERE m.phone = n.phone AND m.device IS NOT DISTINCT FROM n.device AND COALESCE(m.seen_at, m.created_at) >= n.created_at) installed,
+      bool_or(m.alerts) FILTER (WHERE m.phone = n.phone AND m.device IS NOT DISTINCT FROM n.device AND COALESCE(m.seen_at, m.created_at) >= n.created_at) alerts
+    FROM mine m CROSS JOIN now_on n GROUP BY n.device, n.phone, n.created_at
   ) x ON true ORDER BY "lastIn" DESC NULLS LAST, w.name`);
 
 const PROBLEMS = "('auth.wrong','auth.code','auth.passkey','auth.blocked','text.failed')";
