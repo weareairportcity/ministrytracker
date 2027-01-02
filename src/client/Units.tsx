@@ -1,27 +1,12 @@
 "use client";
-import { Archive, CalendarCheck, CalendarClock, Copy, KeyRound, Network, PencilLine, Plus, UserPlus, UserRoundCog, UserRoundX, UsersRound } from "lucide-react";
+import { Archive, CalendarCheck, CalendarClock, KeyRound, Network, PencilLine, Plus, UserPlus, UserRoundCog, UserRoundX, UsersRound } from "lucide-react";
 import { useState } from "react";
 import { api, can, go, refresh, toast, useApi, useStore } from "./store";
 import { Members, type UnitsRes } from "./People";
 import { Avatar } from "./avatars";
+import { LoginSheet, NumberSheet, PersonSheet, type Login } from "./leaders";
 import { Leaving } from "./motion";
 import { Badge, Check, Code, Empty, line, List, Loading, Page, Problem, Row, Section, Select, Sheet, Submit, Sure, Text, Tile, useAction, type Hue } from "./ui";
-
-export type Login = { username: string; password: string; phone?: string | null };
-/** Shown once: the password isn't kept anywhere we could show it again. */
-export function LoginSheet({ login, texted, name, onClose }: { login: Login; texted?: boolean; name: string; onClose: () => void }) {
-  const text = `Docket login for ${name}\n${location.origin}\nUsername: ${login.username}\nPassword: ${login.password}`;
-  return (
-    <Sheet title={`Login for ${name}`} icon={KeyRound} hue="main" onClose={onClose}>
-      <div className="flex flex-col gap-5">
-        <p>{texted ? "We sent this by SMS." : "Give this to them now."} You see the password only once.</p>
-        <dl className="rounded-2xl bg-soft p-[18px]"><dt className="text-mute">Username</dt><dd className="mb-4 text-[22px] font-semibold break-all">{login.username}</dd><dt className="text-mute">Password</dt><dd className="text-[22px] font-semibold tracking-[0.04em] break-all">{login.password}</dd></dl>
-        <button className="btn btn-line" onClick={() => navigator.clipboard.writeText(text).then(() => toast("Copied"), () => toast("Couldn't copy it. Write it down.", true))}><Copy size={18} strokeWidth={1.75} aria-hidden />Copy</button>
-        <button className="btn btn-main" onClick={onClose}>Done</button>
-      </div>
-    </Sheet>
-  );
-}
 
 const COLS = "lg:grid lg:grid-cols-[minmax(0,1.6fr)_110px_160px_minmax(0,1.2fr)_80px]";
 const HUES: Hue[] = ["wine", "main", "violet", "yellow", "teal", "green"];
@@ -30,7 +15,7 @@ export function UnitPage({ id }: { id?: string }) {
   const r = useApi<UnitsRes>("units");
   const [open, setOpen] = useState<"add" | "leader" | "assistant" | "edit" | "optional" | null>(null);
   const [ask, setAsk] = useState<{ id: string; name: string } | null>(null);
-  const [shown, setShown] = useState<{ login: Login; texted: boolean; name: string } | null>(null);
+  const [shown, setShown] = useState<{ login: Login; texted: boolean; name: string }[]>([]); // one sheet after another
   const a = useAction();
   if (!r.data) return <Page title="Units" back={id ? "units" : undefined}><Loading error={r.error} retry={r.reload} /></Page>;
   const { levels, units } = r.data;
@@ -56,7 +41,8 @@ export function UnitPage({ id }: { id?: string }) {
   const under = (u: { parentId: string | null }): boolean => u.parentId === unit.id || Boolean(u.parentId && under(units.find((x) => x.id === u.parentId) ?? { parentId: null }));
   const tree = (of: string, depth: number): { u: (typeof units)[number]; depth: number }[] => units.filter((u) => u.parentId === of).flatMap((u) => [{ u, depth }, ...tree(u.id, depth + 1)]);
   const after = async (msg?: string) => { setOpen(null); setAsk(null); await r.reload(); void refresh().catch(() => {}); if (msg) toast(msg); };
-  const got = async (res: { login: Login | null; texted: boolean }, name: string) => { await after(); if (res.login) setShown({ login: res.login, texted: res.texted, name }); };
+  type Sent = { login: Login | null; texted: boolean };
+  const got = async (res: Sent & { old?: (Sent & { name: string }) | null }, name: string) => { await after(); setShown([{ ...res, name }, ...(res.old ? [res.old] : [])].flatMap((s) => (s.login ? [{ login: s.login, texted: s.texted, name: s.name }] : []))); };
   return (
     <Page title={unit.name} bar="Units" back={id ? (parent ? `unit/${parent.id}` : "units") : undefined} lead={<span className="flex flex-wrap items-center gap-x-2 gap-y-1">{level.get(unit.levelId)!.name}, {people(total(unit.id))} <Code>{unit.code}</Code></span>}
       action={own && lower.length > 0 && <button className="btn btn-main" onClick={() => setOpen("add")}><Plus size={18} strokeWidth={1.75} aria-hidden />Add {lower.length === 1 ? lower[0].name.toLowerCase() : "unit"}</button>}>
@@ -64,8 +50,8 @@ export function UnitPage({ id }: { id?: string }) {
         <Section title="Leaders" hint={unit.username && full ? <>Username: <span className="font-medium text-ink">{unit.username}</span></> : undefined}>
           <List>
             {!head && <Row icon={UserRoundX} hue="yellow" title="No leader yet" sub="Nobody can sign in for this unit." />}
-            {unit.leaders.map((l) => <Row key={l.id} lead={<Avatar name={l.name} />} title={l.name} sub={<span className="tabular-nums">{line(l.role === "assistant" && own && "Assistant", ...(l.noNumber ? ["no number, can't sign in yet"] : [l.code, l.phone]))}</span>}
-              end={l.role === "assistant" && own ? <span className="flex shrink-0 flex-col gap-2 sm:flex-row">{l.noNumber && <button className="btn btn-line !min-h-11" aria-label={`Add number for ${l.name}`} onClick={() => setAsk(l)}>Add number</button>}<button className="btn btn-danger !min-h-11" disabled={a.busy} aria-label={`Remove ${l.name}`} onClick={() => a.run(async () => { await api("DELETE", `units/${unit.id}/assistants/${l.id}`); await after(`${l.name} removed`); })}>Remove</button></span> : <Badge tone={l.role === "leader" ? "info" : "soft"} sign="star">{l.role === "leader" ? "Leader" : "Assistant"}</Badge>} />)}
+            {unit.leaders.map((l) => <Row key={l.id} lead={<Avatar name={l.name} />} title={l.name} sub={<span className="tabular-nums">{l.role === "assistant" && own ? <>Assistant, {l.noNumber ? "no number, can't sign in yet" : <><span className="max-sm:hidden">{l.code}, </span>{l.phone}</>}</> : line(l.code, l.phone)}</span>}
+              end={l.role === "assistant" && own ? <span className="flex shrink-0 flex-col gap-2 sm:flex-row">{l.noNumber && <button className="btn btn-line !min-h-11" aria-label={`Add number for ${l.name}`} onClick={() => setAsk(l)}>Add number</button>}{!l.noNumber && <button className="btn btn-line !min-h-11" disabled={a.busy} aria-label={`${l.ownPassword ? "New password" : "Send password"} for ${l.name}`} onClick={() => a.run(async () => got(await api("POST", `units/${unit.id}/assistants/${l.id}/login`, { text: true }), l.name))}>{l.ownPassword ? "New password" : "Send password"}</button>}<button className="btn btn-danger !min-h-11" disabled={a.busy} aria-label={`Remove ${l.name}`} onClick={() => a.run(async () => { await api("DELETE", `units/${unit.id}/assistants/${l.id}`); await after(`${l.name} removed`); })}>Remove</button></span> : <Badge tone={l.role === "leader" ? "info" : "soft"} sign="star">{l.role === "leader" ? "Leader" : "Assistant"}</Badge>} />)}
             {own && <div className="flex flex-wrap gap-2 px-[18px] py-3.5">
               {full && <button className="btn btn-line" onClick={() => setOpen("leader")}><UserRoundCog size={18} strokeWidth={1.75} aria-hidden />{head ? "Change leader" : "Add leader"}</button>}
               {head && <button className="btn btn-line" onClick={() => setOpen("assistant")}><UserPlus size={18} strokeWidth={1.75} aria-hidden />Add assistant</button>}
@@ -98,37 +84,15 @@ export function UnitPage({ id }: { id?: string }) {
 
       <Leaving>
       {open === "add" && <AddUnit key="add" parent={unit} levels={lower} onClose={() => setOpen(null)} onDone={got} />}
-      {open === "leader" && <PersonSheet key="leader" title={head ? "Change leader" : "Add leader"} note={head ? `${head.name} is signed out and the password changes. Reports and fees stay with ${unit.name}.` : undefined} canText keep={head?.name} onClose={() => setOpen(null)} onSave={async (b) => got(await api("POST", `units/${unit.id}/leader`, b), unit.name)} />}
-      {open === "assistant" && <PersonSheet key="assistant" title="Add assistant" note={`They sign in with ${unit.name}'s username and password. The code goes to their own phone.`} later onClose={() => setOpen(null)} onSave={async ({ name, phone }) => { await api("POST", `units/${unit.id}/assistants`, { name, phone: phone.trim() || null }); await after(`${name} added`); }} />}
-      {ask && <NumberSheet key="number" name={ask.name} onClose={() => setAsk(null)} onSave={async (phone) => { await api("POST", `units/${unit.id}/assistants/${ask.id}/number`, { phone }); await after("Number added"); }} />}
+      {open === "leader" && <PersonSheet key="leader" unit={unit.id} skip={[head?.phone ?? null]} title={head ? "Change leader" : "Add leader"} note={head ? `${head.name} is signed out and the password changes. Reports and fees stay with ${unit.name}.` : undefined} keep={head?.name} onClose={() => setOpen(null)} onSave={async (b) => got(await api("POST", `units/${unit.id}/leader`, b), unit.name)} />}
+      {open === "assistant" && <PersonSheet key="assistant" unit={unit.id} skip={unit.leaders.map((l) => l.phone)} title="Add assistant" note={`They sign in with ${unit.name}'s username and a password of their own.`} later onClose={() => setOpen(null)} onSave={async ({ name, phone, text }) => { const res = await api<{ login: Login | null; texted: boolean }>("POST", `units/${unit.id}/assistants`, { name, phone: phone.trim() || null, text }); await got(res, name); if (!res.login) toast(`${name} added`); }} />}
+      {ask && <NumberSheet key="number" name={ask.name} onClose={() => setAsk(null)} onSave={async (phone) => got(await api("POST", `units/${unit.id}/assistants/${ask.id}/number`, { phone }), ask.name)} />}
       {open === "edit" && <EditUnit key="edit" unit={unit} units={units} levels={levels} onClose={() => setOpen(null)} onDone={after} />}
       {open === "optional" && <Optional key="optional" unit={unit} below={kids.length > 0} onClose={() => setOpen(null)} onDone={after} />}
-      {shown && <LoginSheet key="login" {...shown} onClose={() => setShown(null)} />}
+      {shown[0] && <LoginSheet key={shown[0].login.password} {...shown[0]} onClose={() => setShown((s) => s.slice(1))} />}
       </Leaving>
     </Page>
   );
-}
-
-function PersonSheet({ title, note, canText, keep, later, onClose, onSave }: { title: string; note?: string; canText?: boolean; /** The leader being replaced, who can stay as an assistant. */ keep?: string; later?: boolean; onClose: () => void; onSave: (b: { name: string; phone: string; text: boolean; keepOld: boolean }) => Promise<void> }) {
-  const [name, setName] = useState(""), [phone, setPhone] = useState(""), [text, setText] = useState(true), [keepOld, setKeepOld] = useState(false);
-  const a = useAction();
-  return <Sheet title={title} icon={UserPlus} hue="teal" onClose={onClose}><form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); void a.run(() => onSave({ name, phone, text, keepOld })); }}>
-    {note && <p className="text-mute">{note}</p>}
-    <Text label="Name" value={name} onChange={setName} autoCapitalize="words" autoComplete="off" required />
-    <Text label="Phone number" type="tel" inputMode="tel" hint={later ? "Sign-in codes go to this number. You can add it later." : "Sign-in codes go to this number."} value={phone} onChange={setPhone} autoComplete="off" required={!later} />
-    {canText && <Check label="Send them the login by SMS" checked={text} onChange={setText} />}
-    {keep && <Check label={`Keep ${keep} as an assistant`} hint="They need the new password to sign in." checked={keepOld} onChange={setKeepOld} />}
-    <Problem error={a.error} /><Submit busy={a.busy}>Save</Submit>
-  </form></Sheet>;
-}
-
-function NumberSheet({ name, onClose, onSave }: { name: string; onClose: () => void; onSave: (phone: string) => Promise<void> }) {
-  const [phone, setPhone] = useState("");
-  const a = useAction();
-  return <Sheet title={`Number for ${name}`} icon={UserPlus} hue="teal" onClose={onClose}><form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); void a.run(() => onSave(phone)); }}>
-    <Text label="Phone number" type="tel" inputMode="tel" hint="Sign-in codes go to this number." value={phone} onChange={setPhone} autoComplete="off" required />
-    <Problem error={a.error} /><Submit busy={a.busy}>Save</Submit>
-  </form></Sheet>;
 }
 
 function AddUnit({ parent, levels, onClose, onDone }: { parent: { id: string; name: string }; levels: UnitsRes["levels"]; onClose: () => void; onDone: (r: { login: Login | null; texted: boolean }, name: string) => Promise<void> }) {
