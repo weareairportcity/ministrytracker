@@ -96,7 +96,8 @@ This keeps the shared login you asked for, while every action still records **wh
 **On a phone or tablet, Docket is used from the Home Screen.** Straight after the code, a page shows how to add it, with the steps for that phone, and nothing else opens until Docket is opened from there. Where the browser allows it, one button does it. Inside another app's browser (Facebook, for example) it shows how to open Safari or Chrome first. Computers are not asked.
 
 - It comes before the new password because an iPhone may ask for a second sign-in inside the Home Screen app.
-- After 20 seconds there is a way past for a phone that can't do it. It lasts a day, so nobody misses a report and is charged because of their phone. Without signal the page doesn't show.
+- There is no way past. A computer always works for somebody whose phone can't do it.
+- **Notifications are needed too.** Once Docket is opened from the Home Screen, it asks for them and nothing else opens until they are on. If they are blocked, it shows how to turn them on in the phone's settings. A phone that can't show notifications at all is let in.
 
 A leader's first sign-in goes: welcome, **new password (required)**, list or swipe for attendance, add the first few people, all set. The last two choices can be skipped. The new password is already enforced by the server: nothing else opens until it is chosen. After a login is reset, steps already done are skipped. The last screen shows the person's ID and their unit's ID. If they came from a reminder link, the button opens that report.
 
@@ -123,7 +124,7 @@ Because admins and staff can edit roles, one safeguard is fixed: **only someone 
 
 **Every office account looks after the whole church or only some units.** The Admin chooses when adding the person, and has to choose: leaving it out is refused. Someone limited to some units sees and changes only those units and what is under them, and is told only about those. Whatever their role says, they never get the powers that reach everyone: weeks, online totals, settings, accounts and support.
 
-**Support** helps people use the app. It has its own pages: who can sign in and when they last did, who has Docket on their phone, whose alerts are on, and a log of sign-ins, reports, changes and texts. The log never holds a password or a code, and shows only part of a phone number. Support can send a first login again, but cannot reset one that is in use. The server removes amounts from everything it sends to an account without the money permission.
+**Support** helps people use the app. It has its own pages: who can sign in and when they last did, who has Docket on their phone, whose alerts are on, and a log of sign-ins, reports, changes and texts. The log never holds a password or a code, and shows only part of a phone number. Support can send a first login again, but cannot reset one that is in use. The server removes amounts from everything it sends to an account without the money permission. The Users page shows the phone each person signed in on last, what they used before, and whether *that* phone has Docket and alerts.
 
 External accounts are read-only. By default they see totals, not members' phone numbers or birthdays **[Assumed]**.
 
@@ -289,7 +290,7 @@ sequenceDiagram
 ```
 
 - **Three clear states:** Saved on this phone, Sending, Received. "Received" appears only after the server replies.
-- **Photos** are shrunk on the phone. A slow photo does not make the report late, but the report shows "photo missing" until it arrives.
+- **Photos** become WebP on the phone, at most 1600 pixels and about 300 KB, before they are sent. The server takes at most 5 MB and keeps WebP. A slow photo does not make the report late, but the report shows "photo missing" until it arrives.
 - **Two people editing:** if the leader and assistant both change a report, the second is shown the difference and chooses. Nothing is silently overwritten.
 - **Late sync:** the phone's clock can be wrong or altered, so a report "finished on time" but received late goes to review instead of being trusted.
 - **iPhone limit:** iPhones do not send in the background. The app sends when it is opened, so the unsent message must tell the leader to reopen it.
@@ -309,7 +310,7 @@ Sunday's 9pm reminder and the exact times of the extra meeting reminders are sug
 
 - Reminders go only to units that have not submitted.
 - **Channels:** in the app, and as a phone alert. SMS through Moolre (mNotify until Moolre approves the sender ID) is only for sign-in codes and login details.
-- The app asks once before the phone does, on Home after the first steps; the choice stays in My profile. On an iPhone, alerts only work once Docket is on the Home Screen.
+- On a phone, alerts must be on before Docket opens (see First sign-in). On a computer it asks once, on Home; the choice stays in My profile.
 - A reminder for something due today offers one more, at the last full hour at least an hour before the deadline (10pm for the usual deadlines). It is not sent if the report has gone in.
 - Each notice rings a phone once, within a minute of being made. Nothing older than an hour is sent after an outage.
 - Reminders say what is due and by when. They do not mention the fee: the aim is keeping to time.
@@ -439,7 +440,9 @@ The look approved on 1 January 2027. The tokens are in `src/app/globals.css`. In
 - On the attendance list, only people who are here need a tap. Everyone else is listed by name as absent before anything is sent.
 
 **Leader app:** Home, People, Fees, and Units and Overview for those with units below them.
-**Admin:** Overview, Weeks, People, Units, Offerings, Fees, Reviews, Accounts, History, Settings.
+**Admin:** Overview, Weeks, Reports (one page for each kind of unit that meets), Attendance (Overview, Services), People, Units, Offerings, Fees, Reviews, Accounts, History, Settings.
+
+Attendance averages services and never adds them up, because the same people come to more than one. The church's own online total is shown apart.
 
 ## 14. Assumptions to confirm
 

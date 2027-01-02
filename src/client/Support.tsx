@@ -7,7 +7,7 @@ import { Avatar } from "./avatars";
 import { api, toast, useApi } from "./store";
 import { Badge, cx, Empty, Find, Kpi, Kpis, line, List, Loading, Page, Problem, Row, Section, Tile, useAction, type Hue } from "./ui";
 
-type Person = { kind: "user" | "leader"; id: string; name: string; place: string; fresh: boolean; since: string | null; seenAt: string | null; device: string | null; installed: boolean; alerts: boolean; lastIn: string | null };
+type Person = { kind: "user" | "leader"; id: string; name: string; place: string; fresh: boolean; since: string | null; seenAt: string | null; device: string | null; /** Also signed in on a computer. */ computer: boolean | null; /** The kind of phone they used before. */ before: string | null; installed: boolean; alerts: boolean; lastIn: string | null };
 type Data = { users: Person[]; failedTexts: number };
 const DAY = 864e5;
 const at = (d: string) => `${day(d) === day(new Date()) ? "Today" : day(d) === day(new Date(Date.now() - DAY)) ? "Yesterday" : day(d)}, ${clock(d)}`;
@@ -56,6 +56,9 @@ export function SupportUsers({ want = "all" }: { want?: string }) {
   const r = useApi<Data>("support");
   const [show, setShow] = useState<Want>((["phone", "alerts", "never"] as const).find((w) => w === want) ?? "all"), [q, setQ] = useState(""), [max, setMax] = useState(50);
   const a = useAction();
+  // Somebody who just changed phone shows up without opening the page again.
+  const { reload } = r;
+  useEffect(() => { const t = setInterval(() => { if (!document.hidden) void reload(); }, 30_000); return () => clearInterval(t); }, [reload]);
   if (!r.data) return <Page title="Users" crumb="Support" back="support"><Loading error={r.error} retry={r.reload} rows={8} /></Page>;
   const all = r.data.users, is: Record<Want, (u: Person) => boolean> = { all: () => true, phone: (u) => u.installed, alerts: (u) => u.alerts, never: (u) => !u.lastIn };
   const found = all.filter((u) => is[show](u) && `${u.name} ${u.place}`.toLowerCase().includes(q.trim().toLowerCase()));
@@ -70,7 +73,7 @@ export function SupportUsers({ want = "all" }: { want?: string }) {
           <li key={u.kind + u.id} className={cx("grid gap-x-3 gap-y-2.5 px-[18px] py-3 text-[15px] leading-[1.35] lg:items-center", UCOLS)}>
             <span className="flex min-w-0 items-center gap-3"><Avatar name={u.name} size={36} /><span className="min-w-0"><span className="block font-medium break-words">{u.name}</span><span className="sub block break-words">{u.place}</span></span></span>
             <span><span className="text-mute lg:hidden">Last sign-in: </span>{u.lastIn ? at(u.lastIn) : "Never"}<span className="sub block">{opened(u)}</span></span>
-            <span className={cx(!u.device && "text-mute", !u.device && "max-lg:hidden")}>{u.device ?? "Not known"}</span>
+            <span className={cx(!u.device && "text-mute", !u.device && "max-lg:hidden")}>{u.device ?? "Not known"}{(u.before || u.computer) && <span className="sub block">{line(u.before && `Was ${u.before}`, u.computer && "Also a computer")}</span>}</span>
             <span className="contents max-lg:flex max-lg:flex-wrap max-lg:gap-2"><span><Badge tone={u.installed ? "good" : "soft"}>{u.installed ? "Installed" : "Not installed"}</Badge></span><span><Badge tone={u.alerts ? "good" : "soft"}>{u.alerts ? "Alerts on" : "Alerts off"}</Badge></span></span>
             {!u.lastIn && u.fresh ? <button type="button" className="btn btn-line !min-h-11 justify-self-start" disabled={a.busy} onClick={() => sendLogin(u)}>Send login</button> : <span className="max-lg:hidden" />}
           </li>))}</ul>}

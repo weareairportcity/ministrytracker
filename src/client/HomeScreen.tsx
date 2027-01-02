@@ -10,7 +10,7 @@ type Ask = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome:
 let ask: Ask | null = null;
 const heard = new Set<() => void>();
 const tell = () => heard.forEach((f) => f());
-const ADDED = "docket-home", LATER = "docket-home-later";
+const ADDED = "docket-home";
 const get = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };
 const put = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* private mode: asked again next time */ } };
 if (typeof window !== "undefined") {
@@ -22,25 +22,26 @@ export const apple = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Mac
 /** The small browser inside another app, such as Facebook. It can't add anything to the Home Screen. */
 const inside = () => (apple() ? !/Safari\//.test(navigator.userAgent) : /; wv\)/.test(navigator.userAgent)) || /FBAN|FBAV|Instagram/.test(navigator.userAgent);
 
-/** On a phone, Docket is used from the Home Screen. Not asked without signal, when nothing can be added and attendance can't wait. */
+export const onPhone = () => apple() || /Android/.test(navigator.userAgent);
+/** On a phone, Docket is only used from the Home Screen. */
 export const needsHome = () => {
   if (installed()) { put(ADDED, "1"); return false; }
-  return (apple() || /Android/.test(navigator.userAgent)) && navigator.onLine && Number(get(LATER) ?? 0) < Date.now();
+  return onPhone();
 };
 
 const Look = ({ children }: { children: ReactNode }) => <span aria-hidden className="grid size-12 shrink-0 place-items-center rounded-2xl border border-control bg-card">{children}</span>;
 const Docket = ({ size = 48 }: { size?: number }) => <span aria-hidden className="grid shrink-0 place-items-center rounded-[24%] border border-line bg-tint" style={{ width: size, height: size }}><Mark size={size * 0.64} /></span>;
 const I = { size: 24, strokeWidth: 1.75 };
 
-export function HomeScreen({ onEnd }: { onEnd: () => void }) {
+export function HomeScreen() {
   const [, again] = useState(0);
   const [stuck, setStuck] = useState(false);
   const [back, setBack] = useState(() => get(ADDED) === "1" && !apple());
   useEffect(() => { const f = () => { setBack(get(ADDED) === "1" && !apple()); again((n) => n + 1); }; heard.add(f); return () => { heard.delete(f); }; }, []);
-  // A phone that really can't do it must not keep a leader from a report that is due.
+  // Somebody still here after a while may have a phone that can't do it. A computer always works.
   useEffect(() => { const t = setTimeout(() => setStuck(true), 20_000); return () => clearTimeout(t); }, []);
   const ios = apple(), other = inside(), chrome = /CriOS|FxiOS|EdgiOS/.test(navigator.userAgent);
-  const out = stuck && <button type="button" className="quiet" onClick={() => { put(LATER, String(Date.now() + 864e5)); onEnd(); }}>It won&rsquo;t work on my phone</button>;
+  const out = stuck && <p role="status" className="text-center text-[15px] text-note">{ios || other ? "Still stuck? " : "Still stuck? Try it in Chrome. "}You can also sign in on a computer, or ask the church office.</p>;
   const top = <div aria-hidden className="mx-auto mb-16 grid grid-cols-4 gap-4">{[0, 1, 2, 3, 4, 5, 6, 7].map((i) => (i === 5 ? <span key={i} className="pop"><Docket size={54} /></span> : <span key={i} className="size-[54px] rounded-[24%] bg-control opacity-60" />))}</div>;
 
   if (back) return (

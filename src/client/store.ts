@@ -1,4 +1,5 @@
 "use client";
+import { typeOf } from "./photo";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { Permission } from "@/shared/rules";
 
@@ -21,6 +22,7 @@ export type LedUnit = {
 export type Notice = { id: number; title: string; body: string; link: string | null; created_at: string; read_at: string | null; kind: string; about: string; todo: boolean };
 export type Bundle = {
   now: string; me: { kind: "user" | "leader"; id: string; /** Office accounts only. */ username?: string; code: string; name: string; role: string; perms: Permission[]; mustChange: boolean; /** Should add a passkey, and has none. */ askPasskey?: boolean; /** The only units an office account looks after. None: the whole church. */ scope?: { id: string; name: string }[] | null };
+  /** Kinds of unit that hold meetings, for the office. */ meetings?: { id: string; name: string }[];
   units: LedUnit[]; recipients: { id: string; name: string }[]; paymentsReady: boolean;
   counts: { people: number; units: number; reviews: number; offerings: number } | null;
   notifications: Notice[];
@@ -91,7 +93,7 @@ export const closeBanner = () => set({ banner: null });
 export const installed = () => matchMedia("(display-mode: standalone)").matches || (navigator as { standalone?: boolean }).standalone === true;
 
 export async function refresh() {
-  const bundle = await api<Bundle>("GET", `bundle${installed() ? "?installed=1" : ""}`);
+  const bundle = await api<Bundle>("GET", `bundle?installed=${installed() ? 1 : 0}${"Notification" in window && Notification.permission !== "granted" ? "&alerts=0" : ""}`);
   await put("kv", "bundle", bundle);
   const old = state.bundle, last = old?.me.id === bundle.me.id ? Math.max(0, ...old.notifications.map((n) => n.id)) : Infinity;
   const news = bundle.notifications.find((n) => n.id > last && !n.read_at && !(n.link && where() === `#/${n.link}`) && where() !== "#/notices");
@@ -145,7 +147,7 @@ function sendPhoto(reportId: string, photo: ArrayBuffer) {
   return new Promise<void>((ok, no) => {
     const x = new XMLHttpRequest();
     x.open("PUT", `/api/v1/reports/${reportId}/photo`);
-    x.setRequestHeader("Content-Type", "image/jpeg");
+    x.setRequestHeader("Content-Type", typeOf(photo));
     x.timeout = 90_000;
     x.upload.onprogress = (e) => { if (e.lengthComputable) set({ photo: e.loaded / e.total }); };
     x.onload = () => { if (x.status < 300) return ok(); let d: { error?: string; code?: string } = {}; try { d = JSON.parse(x.responseText); } catch { /* not our server */ } no(new ApiError(d.error ? x.status : 0, d.error ?? "The photo didn't send.", d.code)); };

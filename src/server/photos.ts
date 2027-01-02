@@ -11,18 +11,20 @@ const file = (key: string) => path.join(/*turbopackIgnore: true*/ process.env.PH
 
 /** Re-encodes the picture, which also drops its location and other hidden data. */
 export async function savePhoto(obligationId: string, bytes: Buffer) {
-  const jpeg = await sharp(bytes, { limitInputPixels: 60_000_000 }).rotate().resize(1600, 1600, { fit: "inside", withoutEnlargement: true }).jpeg({ quality: 78 }).toBuffer()
+  const webp = await sharp(bytes, { limitInputPixels: 60_000_000 }).rotate().resize(1600, 1600, { fit: "inside", withoutEnlargement: true }).webp({ quality: 80 }).toBuffer()
     .catch(() => { throw new Oops(400, "That file isn't a photo we can read. Try another."); });
-  const key = `photos/${obligationId}-${Date.now()}.jpg`;
+  const key = `photos/${obligationId}-${Date.now()}.webp`;
   if (aws) {
-    const res = await aws.fetch(url(key), { method: "PUT", body: new Uint8Array(jpeg), headers: { "Content-Type": "image/jpeg" } });
+    const res = await aws.fetch(url(key), { method: "PUT", body: new Uint8Array(webp), headers: { "Content-Type": "image/webp" } });
     if (!res.ok) throw new Error(`photo storage answered ${res.status}`);
   } else {
     await mkdir(path.dirname(file(key)), { recursive: true });
-    await writeFile(file(key), jpeg);
+    await writeFile(file(key), webp);
   }
   return key;
 }
+/** Photos kept before WebP are JPEG. */
+export const photoType = (key: string) => (key.endsWith(".webp") ? "image/webp" : "image/jpeg");
 export async function readPhoto(key: string): Promise<Uint8Array<ArrayBuffer>> {
   if (!aws) return new Uint8Array(await readFile(file(key)));
   const res = await aws.fetch(url(key));

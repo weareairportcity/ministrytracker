@@ -6,24 +6,11 @@ import { Avatar } from "./avatars";
 import { Deck } from "./Deck";
 import { keepWay, wayKept } from "./First";
 import { Leaving } from "./motion";
+import { readyPhotos, shrink, typeOf } from "./photo";
 import { early, isOpen, StatusBadge } from "./status";
 import { api, discard, dropDraft, flush, go, loadDraft, saveDraft, send, toast, useStore, type Draft, type LedUnit, type Mark, type Report } from "./store";
 import { Badge, Bar, cx, Empty, Fact, Find, Hole, Kpi, Kpis, line, List, Loading, Moment, Page, Problem, Row, Section, Segments, Select, Sheet, Submit, Text, Tick, Tile, Tip, useAction } from "./ui";
 import { MarkWait } from "./art";
-
-/** Shrinks a photo on the phone, so it sends on a weak signal. */
-async function shrink(file: File): Promise<ArrayBuffer> {
-  try {
-    const img = await createImageBitmap(file, { imageOrientation: "from-image" });
-    const k = Math.min(1, 1600 / Math.max(img.width, img.height));
-    const c = document.createElement("canvas");
-    c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
-    c.getContext("2d")!.drawImage(img, 0, 0, c.width, c.height);
-    const blob = await new Promise<Blob | null>((r) => c.toBlob(r, "image/jpeg", 0.8));
-    if (blob) return await blob.arrayBuffer();
-  } catch { /* a format this phone can't draw; the server converts it */ }
-  return file.arrayBuffer();
-}
 
 export function ReportFlow({ id, step }: { id: string; step?: string }) {
   const { bundle, outbox } = useStore();
@@ -261,7 +248,7 @@ function Review(p: Step) {
 
 function PhotoPreview({ photo, reportId }: { photo: ArrayBuffer | null; reportId: string }) {
   const [url, setUrl] = useState<string | null>(null);
-  useEffect(() => { if (!photo) return setUrl(null); const u = URL.createObjectURL(new Blob([photo], { type: "image/jpeg" })); setUrl(u); return () => URL.revokeObjectURL(u); }, [photo]);
+  useEffect(() => { if (!photo) return setUrl(null); const u = URL.createObjectURL(new Blob([photo], { type: typeOf(photo) })); setUrl(u); return () => URL.revokeObjectURL(u); }, [photo]);
   // eslint-disable-next-line @next/next/no-img-element
   return <img src={url ?? `/api/v1/reports/${reportId}/photo`} alt="Meeting photo" className="pop block aspect-[4/3] w-full rounded-[20px] bg-soft object-cover" />;
 }
@@ -271,8 +258,9 @@ function Details(p: Step) {
   const { bundle } = useStore();
   const roll = useRoll(unit, draft);
   const [err, setErr] = useState<Record<string, string>>({});
-  const input = useRef<HTMLInputElement>(null);
+  const input = useRef<HTMLInputElement>(null), [busy, setBusy] = useState(false);
   const a = useAction();
+  useEffect(readyPhotos, []);
   const money = draft.offering.trim() === "" ? null : toPesewas(draft.offering);
   const has = Boolean(draft.photo) || report.hasPhoto;
   const unmarked = count(roll, draft).unmarked > 0;
@@ -293,9 +281,9 @@ function Details(p: Step) {
           {money !== 0 && <Select label="Given to" value={draft.recipientId} onChange={(v) => { change(() => ({ recipientId: v })); setErr((x) => ({ ...x, recipient: "" })); }} error={err.recipient} hint="They will confirm it."><option value="">Choose a person</option>{bundle!.recipients.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</Select>}
         </div>
         <div className="flex flex-col gap-2">
-          <input ref={input} type="file" accept="image/*" className="sr-only" tabIndex={-1} aria-label="Meeting photo" onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) { const photo = await shrink(f); change(() => ({ photo })); setErr((x) => ({ ...x, photo: "" })); } }} />
-          {has ? <div className="relative"><PhotoPreview photo={draft.photo} reportId={report.id} /><button type="button" className="btn press absolute right-3 bottom-3 !min-h-11 bg-card text-[15px]" onClick={() => input.current?.click()}><Camera size={18} strokeWidth={1.75} aria-hidden />Change photo</button></div>
-            : <button type="button" className={cx("press flex min-h-44 flex-col items-center justify-center gap-2 rounded-[20px] border bg-soft p-4", err.photo ? "border-2 border-danger" : "border-control")} onClick={() => input.current?.click()}><Tile icon={Camera} hue="teal" size={40} /><span className="font-medium">Add photo</span><span className="sub">One picture of the meeting</span></button>}
+          <input ref={input} type="file" accept="image/*" className="sr-only" tabIndex={-1} aria-label="Meeting photo" onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) try { setBusy(true); const photo = await shrink(f); change(() => ({ photo })); setErr((x) => ({ ...x, photo: "" })); } catch (x) { setErr((o) => ({ ...o, photo: (x as Error).message })); } finally { setBusy(false); } }} />
+          {has ? <div className="relative"><PhotoPreview photo={draft.photo} reportId={report.id} /><button type="button" disabled={busy} className="btn press absolute right-3 bottom-3 !min-h-11 bg-card text-[15px]" onClick={() => input.current?.click()}><Camera size={18} strokeWidth={1.75} aria-hidden />{busy ? "Getting it ready" : "Change photo"}</button></div>
+            : <button type="button" disabled={busy} className={cx("press flex min-h-44 flex-col items-center justify-center gap-2 rounded-[20px] border bg-soft p-4", err.photo ? "border-2 border-danger" : "border-control")} onClick={() => input.current?.click()}><Tile icon={Camera} hue="teal" size={40} /><span className="font-medium">{busy ? "Getting it ready" : "Add photo"}</span><span className="sub">One picture of the meeting</span></button>}
           {err.photo && <Problem error={new Error(err.photo)} />}
         </div>
       </div>

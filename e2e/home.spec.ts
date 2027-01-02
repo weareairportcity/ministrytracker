@@ -13,6 +13,15 @@ async function open(b: Browser, o: object, token: string, standalone = false) {
   const c = await b.newContext(o);
   await c.addCookies([{ name: "docket_session", value: token, url: process.env.APP_URL! }]);
   if (standalone) await c.addInitScript(() => Object.defineProperty(navigator, "standalone", { get: () => true }));
+  // What the phone answers when Docket asks for notifications.
+  await c.addInitScript(() => {
+    let now = "default", next = "granted";
+    Object.assign(window, { say: (v: string, set?: boolean) => { next = v; if (set) now = v; } });
+    Object.defineProperty(Notification, "permission", { get: () => now });
+    Notification.requestPermission = async () => (now = next) as NotificationPermission;
+    PushManager.prototype.getSubscription = async () => null;
+    PushManager.prototype.subscribe = async () => ({ toJSON: () => ({ endpoint: "https://fcm.googleapis.com/fcm/send/x", keys: { p256dh: "B".repeat(87), auth: "B".repeat(22) } }) }) as unknown as PushSubscription;
+  });
   const p = await c.newPage();
   p.on("pageerror", (e) => errors.push(e.message));
   await p.goto("/");
@@ -34,18 +43,22 @@ test("phones have to add Docket to the Home Screen, and are shown how", async ({
   await shot(iphone, "iphone");
   await iphone.goto("/#/people"); await iphone.reload();
   await expect(iphone.getByRole("heading", { name: title })).toBeVisible();
-  // A phone that can't do it gets past after a while, for a day.
-  await expect(iphone.getByRole("button", { name: "It won\u2019t work on my phone" })).toBeVisible({ timeout: 25_000 });
+  // There is no way past, only help.
+  await expect(iphone.getByText("You can also sign in on a computer", { exact: false })).toBeVisible({ timeout: 25_000 });
+  await expect(iphone.getByRole("button")).toHaveCount(0);
   await shot(iphone, "iphone-stuck");
-  await iphone.getByRole("button", { name: "It won\u2019t work on my phone" }).click();
-  await expect(iphone.locator("nav:visible").first()).toBeVisible();
-  await iphone.reload();
-  await expect(iphone.locator("nav:visible").first()).toBeVisible();
-  await iphone.evaluate(() => localStorage.setItem("docket-home-later", "1")); await iphone.reload();
-  await expect(iphone.getByRole("heading", { name: title })).toBeVisible();
 
   // Opened from the Home Screen: straight in, and the office can see that it is installed.
   const added = await open(browser, { ...phone, userAgent: UA.iphone }, token, true);
+  await expect(added.getByRole("heading", { name: "Turn on notifications" })).toBeVisible();
+  await expect(added.getByRole("button", { name: "Not now" })).toHaveCount(0);
+  await shot(added, "alerts-ask");
+  // The phone says no: how to turn them on, and no way in until they are.
+  await added.evaluate(() => (window as never as { say: (v: string) => void }).say("denied"));
+  await added.getByRole("button", { name: "Turn on" }).click();
+  await expect(added.getByText("Turn on Allow Notifications")).toBeVisible();
+  await shot(added, "alerts-blocked");
+  await added.evaluate(() => { (window as never as { say: (v: string, now?: boolean) => void }).say("granted", true); dispatchEvent(new Event("focus")); });
   await expect(added.locator("nav:visible").first()).toBeVisible();
   expect((await query("SELECT bool_or(installed) i FROM sessions"))[0].i).toBe(true);
 
