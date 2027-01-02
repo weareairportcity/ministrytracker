@@ -73,14 +73,17 @@ Every unit and every person has one short ID, given by the database. It is never
 ### Unit sign-in
 
 1. Enter the unit's username and password.
-2. Choose who you are: the leader or an assistant. Only part of each phone number is shown.
+2. Choose who you are. Only part of each phone number is shown. The unit's password shows its leader; an assistant's shows only them.
 3. Enter the code sent to that person's phone.
 
 This keeps the shared login you asked for, while every action still records **which person** did it.
 
 - The device stays signed in for 90 days after its last use.
 - Someone who leads several units gets a switcher and does not sign in again.
-- **Changing a leader** ends the old term, starts the new one, signs out the old leader's devices and requires a new password, in one step. Reports and fees stay with the unit. One tick keeps the old leader as an assistant; they need the new password.
+- **Changing a leader** ends the old term, starts the new one, signs out the old leader's devices and requires a new password, in one step. Reports and fees stay with the unit. One tick keeps the old leader as an assistant, with a password of their own.
+- **Each assistant has a password of their own**, used with the unit's username and sent to them by SMS. It is for the first sign-in only: Docket then asks them to choose one. Changing the leader or resetting the unit's password doesn't touch it. Assistants from before this still use the unit's password until they are sent one.
+- **Leaders and assistants are picked from the members list**, so nobody is added twice. Somebody who isn't a member yet can still be typed in.
+- **Starting a new cell** can begin from a member's page. They move to the new cell and lead it. If they already lead their cell, they stay a member there and lead both.
 
 ### Office sign-in
 

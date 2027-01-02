@@ -136,7 +136,7 @@ function Shell() {
   );
 }
 
-function Screen({ route: [a, b, c], b: bundle, items, rest, support }: { route: string[]; b: Bundle; items: Item[]; rest: Item[]; support: Item[] }) {
+function Screen({ route: [a, b, c, d], b: bundle, items, rest, support }: { route: string[]; b: Bundle; items: Item[]; rest: Item[]; support: Item[] }) {
   const leader = bundle.me.kind === "leader";
   switch (a ?? "") {
     case "": return leader ? <Home /> : <Overview key="root" />;
@@ -150,7 +150,7 @@ function Screen({ route: [a, b, c], b: bundle, items, rest, support }: { route: 
     case "people": return <People key={`${b ?? "all"}${c ?? ""}`} incomplete={b === "incomplete"} find={b === "q" ? c : ""} start={b === "q" ? undefined : c} />;
     case "member": return <MemberPage key={b} id={b} edit={c === "edit"} />;
     case "units": return <UnitPage key="top" />;
-    case "unit": return <UnitPage key={b} id={b} />;
+    case "unit": return <UnitPage key={b} id={b} start={c === "new" ? d : undefined} />;
     case "weeks": return <Weeks />;
     case "week": return <WeekPage key={b} id={b} />;
     case "service": return <ServicePage key={`${b}${c}`} weekId={b} id={c} />;

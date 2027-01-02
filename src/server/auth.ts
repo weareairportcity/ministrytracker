@@ -67,7 +67,11 @@ export async function startLogin(username: string, password: string, ip: string)
   const undo = [await limit(`ip:${ip}`, 60, 15), await limit(`login:${name}:${ip}`, 10, 15), await limit(`login:${name}`, 100, 15)];
   const [user] = await query("SELECT u.id, u.name, u.phone, u.password_hash, r.name role FROM users u JOIN roles r ON r.id = u.role_id WHERE u.username = $1 AND u.active", [name]);
   const [unit] = user ? [] : await query("SELECT a.unit_id, a.password_hash, u.name FROM unit_accounts a JOIN units u ON u.id = a.unit_id WHERE a.username = $1 AND u.archived_at IS NULL", [name]);
-  const ok = await checkPassword(password, (user ?? unit)?.password_hash ?? (await (dummy ??= hashPassword("no such account"))));
+  const main = await checkPassword(password, (user ?? unit)?.password_hash ?? (await (dummy ??= hashPassword("no such account"))));
+  // An assistant's own password opens only their name. The unit's opens its leader, and any assistant who has none of their own yet.
+  const terms = unit ? await query("SELECT id, name, role, phone, password_hash FROM leadership_terms WHERE unit_id = $1 AND phone IS NOT NULL AND ended_at IS NULL ORDER BY role DESC, started_at", [unit.unit_id]) : [];
+  const fits = await Promise.all(terms.map((t) => (t.password_hash ? checkPassword(password, t.password_hash) : main)));
+  const mine = terms.filter((_, i) => fits[i]), ok = main || mine.length > 0;
   if (!ok || !(user ?? unit)) {
     // Noted only for real accounts: what was typed for any other name may be a password in the wrong box.
     if (user ?? unit) {
@@ -77,10 +81,10 @@ export async function startLogin(username: string, password: string, ip: string)
     throw new Oops(401, "Wrong username or password.");
   }
   for (const u of undo) await u();
-  const [c] = await query("INSERT INTO login_challenges (user_id, unit_id) VALUES ($1,$2) RETURNING id", [user?.id ?? null, unit?.unit_id ?? null]);
+  const [c] = await query("INSERT INTO login_challenges (user_id, unit_id, people) VALUES ($1,$2,$3) RETURNING id", [user?.id ?? null, unit?.unit_id ?? null, unit ? mine.map((t) => t.id) : null]);
   const people = user
     ? [{ id: user.id, name: user.name, role: "", phone: mask(user.phone) }]
-    : (await query("SELECT id, name, role, phone FROM leadership_terms WHERE unit_id = $1 AND phone IS NOT NULL AND ended_at IS NULL ORDER BY role DESC, started_at", [unit.unit_id])).map((t) => ({ id: t.id, name: t.name, role: t.role, phone: mask(t.phone) }));
+    : mine.map((t) => ({ id: t.id, name: t.name, role: t.role, phone: mask(t.phone) }));
   if (!people.length) throw new Oops(409, "This login has no leader yet. Ask the leader above you to add one.");
   return { challenge: c.id as string, people, passkey: Boolean(user) && (await hasPasskey(user.id)) };
 }
@@ -92,7 +96,7 @@ export async function sendCode(challenge: string, personId: string) {
   if (c.user_id && (await hasPasskey(c.user_id))) throw new Oops(409, "This account signs in with a passkey.");
   const [p] = c.user_id
     ? await query("SELECT phone FROM users WHERE id = $1 AND id = $2 AND active", [c.user_id, personId])
-    : await query("SELECT phone FROM leadership_terms WHERE id = $1 AND unit_id = $2 AND phone IS NOT NULL AND ended_at IS NULL", [personId, c.unit_id]);
+    : await query("SELECT phone FROM leadership_terms WHERE id = $1 AND unit_id = $2 AND phone IS NOT NULL AND ended_at IS NULL AND ($3::uuid[] IS NULL OR id = ANY($3))", [personId, c.unit_id, c.people]);
   if (!p) throw new Oops(404, "Choose who you are from the list.");
   if (c.sends >= 3) throw new Oops(429, "Three codes were already sent. Start again in a few minutes.");
   await limit(`code:${p.phone}`, 6, 60);
@@ -146,7 +150,7 @@ export async function readSession(token: string | undefined): Promise<Ctx | null
   if (!token) return null;
   const tokenHash = sha(token);
   const [s] = await query(
-    `SELECT s.user_id, s.term_id, COALESCE(u.code, t.code) code, u.name uname, u.phone uphone, u.must_change, u.unit_ids, r.name role, r.permissions, t.name tname, t.phone tphone, a.must_change unit_must
+    `SELECT s.user_id, s.term_id, COALESCE(u.code, t.code) code, u.name uname, u.phone uphone, u.must_change, u.unit_ids, r.name role, r.permissions, t.name tname, t.phone tphone, CASE WHEN t.password_hash IS NULL THEN a.must_change ELSE t.must_change END unit_must
      FROM sessions s LEFT JOIN users u ON u.id = s.user_id LEFT JOIN roles r ON r.id = u.role_id
      LEFT JOIN leadership_terms t ON t.id = s.term_id LEFT JOIN unit_accounts a ON a.unit_id = t.unit_id
      WHERE s.token_hash = $1 AND s.expires_at > now() AND (u.active OR (t.id IS NOT NULL AND t.ended_at IS NULL))`, [tokenHash]);
@@ -165,7 +169,8 @@ export async function changePassword(ctx: Ctx, password: string) {
   if (ctx.kind === "user") {
     await query("UPDATE users SET password_hash = $2, must_change = false WHERE id = $1", [ctx.id, hash]);
     await query("DELETE FROM sessions WHERE user_id = $1 AND token_hash <> $2", [ctx.id, ctx.tokenHash]);
-  } else // Leader and assistants share this password, so the others stay signed in. Resetting the login signs everyone out.
+  } else if (!(await query("UPDATE leadership_terms SET password_hash = $2, must_change = false WHERE id = $1 AND password_hash IS NOT NULL RETURNING id", [ctx.id, hash])).length)
+    // The unit's own password. Assistants with none of their own use it too, so the others stay signed in.
     await query("UPDATE unit_accounts SET password_hash = $2, must_change = false WHERE unit_id = (SELECT unit_id FROM leadership_terms WHERE id = $1)", [ctx.id, hash]);
 }
 
