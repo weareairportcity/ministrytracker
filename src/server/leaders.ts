@@ -8,7 +8,7 @@ export async function issueLogin(q: Q, unitId: string, sms: boolean) {
   let username = u.username as string | null;
   if (!username) {
     const base = u.name.toLowerCase().normalize("NFD").replace(/[^a-z0-9]+/g, "").slice(0, 24) || "unit";
-    for (let n = 1; !username; n++) { const t = n === 1 ? base : `${base}-${n}`; if (!(await q("SELECT 1 FROM unit_accounts WHERE username=$1", [t])).length) username = t; }
+    for (let n = 1; !username; n++) { const t = n === 1 ? base : `${base}-${n}`; if (!(await q("SELECT 1 FROM unit_accounts WHERE username=$1 UNION ALL SELECT 1 FROM users WHERE username=$1", [t])).length) username = t; }
   }
   const password = tempPassword();
   await q("INSERT INTO unit_accounts (unit_id, username, password_hash) VALUES ($1,$2,$3) ON CONFLICT (unit_id) DO UPDATE SET password_hash=$3, must_change=true", [unitId, username, await hashPassword(password)]);

@@ -6,7 +6,7 @@ import { need, needManage, needView, type Ctx } from "./auth";
 import { issueLogin, setLeader } from "./leaders";
 import { checkPayment, paymentsReady, sendPaymentCode, startPayment } from "./moolre";
 import { readPhoto, savePhoto } from "./photos";
-import { INCOMPLETE, addPerson, askToReopen, cancelService, decide, movePerson, notify, OB, place, reopen, submit, syncObligations, waive } from "./reports";
+import { INCOMPLETE, addPerson, askToReopen, cancelService, decide, movePerson, notify, OB, place, reopen, setOptional, submit, syncObligations, waive } from "./reports";
 import * as passkeys from "./passkeys";
 import { goodEndpoint, pushKey } from "./push";
 import { everyone, logs } from "./support";
@@ -72,7 +72,7 @@ add("GET", "bundle", null, async ({ q, ctx, search, req }) => {
   }
   const mine = ctx.kind === "user" ? ["user_id = $1", ctx.id] : ["unit_id = ANY($1::uuid[])", ctx.units.map((u) => u.id)];
   return {
-    now: new Date(), me: { kind: ctx.kind, id: ctx.id, code: ctx.code, name: ctx.name, role: ctx.roleName, perms: [...ctx.perms], mustChange: ctx.mustChange,
+    now: new Date(), me: { kind: ctx.kind, id: ctx.id, username: ctx.kind === "user" ? (await q("SELECT username FROM users WHERE id = $1", [ctx.id]))[0].username as string : undefined, code: ctx.code, name: ctx.name, role: ctx.roleName, perms: [...ctx.perms], mustChange: ctx.mustChange,
       // Those who can change accounts or waive fees are asked to add one.
       askPasskey: (ctx.perms.has("accounts.manage") || ctx.perms.has("fees.waive")) && !(await q("SELECT 1 FROM passkeys WHERE user_id = $1 LIMIT 1", [ctx.id])).length,
       scope: ctx.scope && (await q("SELECT id, name FROM units WHERE id = ANY($1) AND archived_at IS NULL ORDER BY sort, name COLLATE by_number", [ctx.scope])) },
@@ -85,7 +85,7 @@ add("GET", "bundle", null, async ({ q, ctx, search, req }) => {
     // `todo`: whether it still waits for somebody, so it can leave the top of the list by itself.
     notifications: await q(`SELECT id, title, body, link, created_at, read_at, split_part(dedupe_key, ':', 1) kind, split_part(dedupe_key, ':', 2) about,
       CASE split_part(dedupe_key, ':', 1)
-        WHEN 'rem' THEN EXISTS (SELECT 1 FROM obligations o WHERE o.id::text = split_part(dedupe_key, ':', 2) AND o.status = 'expected' AND o.due_at > now())
+        WHEN 'rem' THEN EXISTS (SELECT 1 FROM obligations o WHERE o.id::text = split_part(dedupe_key, ':', 2) AND o.status = 'expected' AND NOT o.optional AND o.due_at > now())
         WHEN 'reopen' THEN EXISTS (SELECT 1 FROM obligations o WHERE o.id::text = split_part(dedupe_key, ':', 2) AND o.status = 'missed' AND o.reopened_until > now())
         WHEN 'details' THEN EXISTS (SELECT 1 FROM people p WHERE ${INCOMPLETE} AND p.unit_id::text = split_part(dedupe_key, ':', 2))
         WHEN 'offering' THEN EXISTS (SELECT 1 FROM obligations o WHERE o.id::text = split_part(dedupe_key, ':', 2) AND o.offering_status = 'pending' AND o.recipient_id = user_id)
@@ -99,7 +99,7 @@ add("GET", "bundle", null, async ({ q, ctx, search, req }) => {
 const LEADS = "EXISTS (SELECT 1 FROM leadership_terms t WHERE t.person_id=p.id AND t.unit_id=p.unit_id AND t.role='leader' AND t.ended_at IS NULL)";
 const slim = (o: Row): Row => ({
   id: o.id, unitId: o.unit_id, unit: o.unit_name, level: o.level_name, kind: o.service_id ? "service" : "meeting", title: o.title, venue: o.venue, at: o.happens_at, dueAt: o.due_at, weekId: o.week_id,
-  status: o.status, late: o.late, reopenedUntil: o.reopened_until, version: o.version, submittedBy: o.submitted_by, finishedAt: o.finished_at, receivedAt: o.received_at, leader: o.leader_name,
+  status: o.status, optional: o.optional, late: o.late, reopenedUntil: o.reopened_until, version: o.version, submittedBy: o.submitted_by, finishedAt: o.finished_at, receivedAt: o.received_at, leader: o.leader_name,
   noMeetingReason: o.no_meeting_reason, offering: o.offering_pesewas, recipientId: o.recipient_id, recipient: o.recipient_name, offeringStatus: o.offering_status, offeringNote: o.offering_note,
   photoExpected: o.photo_expected, hasPhoto: Boolean(o.photo_key), reviewNote: o.review_note, owed: o.owed,
 });
@@ -128,7 +128,7 @@ add("POST", "notifications/later", z.object({ id: z.int() }), async ({ q, ctx, b
 const person = { name: text(), phone };
 add("POST", "reports/:id/submit", z.object({
   submissionId: id, replaces: z.array(id).max(50).optional(), baseVersion: z.int().min(0), finishedAt: z.iso.datetime(), noMeetingReason: z.string().max(500).optional(),
-  marks: z.array(z.object({ personId: id, mark: z.enum(["present", "absent", "first_timer"]) })).max(3000),
+  marks: z.array(z.object({ personId: id, mark: z.enum(["present", "absent", "first_timer", "online"]) })).max(3000),
   newPeople: z.array(z.object({ id, cellId: id, ...person })).max(300), visitors: z.array(z.object({ id, ...person })).max(500),
   offeringPesewas: z.int().min(0).max(1_000_000_000).nullish(), recipientId: id.nullish(), hasPhoto: z.boolean().optional(),
 }), ({ q, ctx, p, body }) => submit(q, ctx, p.id, body as never));
@@ -157,7 +157,7 @@ add("GET", "reports/:id", null, async ({ q, ctx, p }) => {
   return {
     ...slim(o), reviewedBy: o.reviewed_by,
     marks: contacts ? await q("SELECT p.name, m.mark, c.name cell FROM attendance_marks m JOIN people p ON p.id = m.person_id JOIN units c ON c.id = m.cell_id WHERE m.obligation_id = $1 ORDER BY c.name, p.name", [p.id]) : [],
-    counts: (await q("SELECT count(*) FILTER (WHERE mark='present')::int present, count(*) FILTER (WHERE mark='absent')::int absent, count(*) FILTER (WHERE mark='first_timer')::int \"firstTimers\", (SELECT count(*)::int FROM visitor_marks WHERE obligation_id=$1) visitors FROM attendance_marks WHERE obligation_id=$1", [p.id]))[0],
+    counts: (await q("SELECT count(*) FILTER (WHERE mark='present')::int present, count(*) FILTER (WHERE mark='absent')::int absent, count(*) FILTER (WHERE mark='online')::int online, count(*) FILTER (WHERE mark='first_timer')::int \"firstTimers\", (SELECT count(*)::int FROM visitor_marks WHERE obligation_id=$1) visitors FROM attendance_marks WHERE obligation_id=$1", [p.id]))[0],
     visitorNames: contacts ? await q("SELECT v.name, v.phone FROM visitor_marks m JOIN visitors v ON v.id=m.visitor_id WHERE m.obligation_id=$1 ORDER BY v.name", [p.id]) : [],
   };
 });
@@ -186,19 +186,19 @@ add("GET", "overview", null, async ({ q, ctx, search }) => {
   const rows = await q(
     `SELECT COALESCE(o.service_id, o.meeting_id) event, min(COALESCE(s.name, l.name || ' meetings')) title, min(s.starts_at) starts_at, min(s.venue) venue, max(s.online_total) online, bool_or(o.service_id IS NOT NULL) service, min(o.due_at) due_at,
        o.path[array_position(o.path, $1) + 1] child, count(*)::int expected, count(*) FILTER (WHERE o.status IN ('submitted','review_late'))::int submitted,
-       COALESCE(sum(a.present),0)::int present, COALESCE(sum(a.first),0)::int first, COALESCE(sum(a.visitors),0)::int visitors, COALESCE(sum(o.offering_pesewas) FILTER (WHERE o.status IN ('submitted','review_late')),0)::int offering
+       COALESCE(sum(a.present),0)::int present, COALESCE(sum(a.first),0)::int first, COALESCE(sum(a.watched),0)::int watched, COALESCE(sum(a.visitors),0)::int visitors, COALESCE(sum(o.offering_pesewas) FILTER (WHERE o.status IN ('submitted','review_late')),0)::int offering
      FROM obligations o LEFT JOIN services s ON s.id=o.service_id LEFT JOIN week_meetings m ON m.id=o.meeting_id LEFT JOIN levels l ON l.id=m.level_id
-     LEFT JOIN LATERAL (SELECT count(*) FILTER (WHERE mark='present') present, count(*) FILTER (WHERE mark='first_timer') first, (SELECT count(*) FROM visitor_marks v WHERE v.obligation_id=o.id) visitors
+     LEFT JOIN LATERAL (SELECT count(*) FILTER (WHERE mark='present') present, count(*) FILTER (WHERE mark='first_timer') first, count(*) FILTER (WHERE mark='online') watched, (SELECT count(*) FROM visitor_marks v WHERE v.obligation_id=o.id) visitors
        FROM attendance_marks k WHERE k.obligation_id=o.id) a ON o.status IN ('submitted','review_late')
-     WHERE o.path @> ARRAY[$1::uuid] AND COALESCE(s.week_id, m.week_id)=$2 AND o.status <> 'cancelled' GROUP BY 1, child`, [unit, week.id]);
+     WHERE o.path @> ARRAY[$1::uuid] AND COALESCE(s.week_id, m.week_id)=$2 AND o.status <> 'cancelled' AND NOT (o.optional AND o.status NOT IN ('submitted','review_late')) GROUP BY 1, child`, [unit, week.id]);
   const names = new Map((await q("SELECT id, name FROM units WHERE parent_id=$1", [unit])).map((u) => [u.id, u.name]));
   const events = new Map<string, Row>();
   // Online-only services have no cell reports, but still count.
   if (!head.parent_id) for (const s of await q("SELECT * FROM services WHERE week_id=$1 AND cancelled_at IS NULL", [week.id]))
-    events.set(s.id, { id: s.id, title: s.name, startsAt: s.starts_at, venue: s.venue, service: true, mode: s.mode, online: s.online_total, dueAt: s.due_at, expected: 0, submitted: 0, present: 0, first: 0, visitors: 0, offering: 0, below: [] });
+    events.set(s.id, { id: s.id, title: s.name, startsAt: s.starts_at, venue: s.venue, service: true, mode: s.mode, online: s.online_total, dueAt: s.due_at, expected: 0, submitted: 0, present: 0, watched: 0, first: 0, visitors: 0, offering: 0, below: [] });
   for (const r of rows) {
-    const e = events.get(r.event) ?? { id: r.event, title: r.title, startsAt: r.starts_at, venue: r.venue, service: r.service, online: r.online ?? null, dueAt: r.due_at, expected: 0, submitted: 0, present: 0, first: 0, visitors: 0, offering: 0, below: [] };
-    for (const k of ["expected", "submitted", "present", "first", "visitors", "offering"]) e[k] += r[k];
+    const e = events.get(r.event) ?? { id: r.event, title: r.title, startsAt: r.starts_at, venue: r.venue, service: r.service, online: r.online ?? null, dueAt: r.due_at, expected: 0, submitted: 0, present: 0, watched: 0, first: 0, visitors: 0, offering: 0, below: [] };
+    for (const k of ["expected", "submitted", "present", "watched", "first", "visitors", "offering"]) e[k] += r[k];
     if (r.child) e.below.push({ id: r.child, name: names.get(r.child) ?? "Moved unit", expected: r.expected, submitted: r.submitted, total: r.present + r.first + r.visitors });
     events.set(r.event, e);
   }
@@ -213,9 +213,10 @@ add("GET", "events/:id/reports", null, async ({ q, ctx, p, search }) => {
   return (await q(`SELECT x.*, (SELECT array_agg(n.name ORDER BY i) FROM unnest(x.path[2:cardinality(x.path)-1]) WITH ORDINALITY t(uid,i) JOIN units n ON n.id=t.uid) trail,
       (SELECT phone FROM leadership_terms t WHERE t.unit_id=x.unit_id AND t.role='leader' AND t.ended_at IS NULL) phone,
       (SELECT name FROM leadership_terms t WHERE t.unit_id=x.unit_id AND t.role='leader' AND t.ended_at IS NULL) head,
-      (SELECT count(*)::int FROM attendance_marks m WHERE m.obligation_id=x.id AND mark<>'absent') + (SELECT count(*)::int FROM visitor_marks v WHERE v.obligation_id=x.id) total
+      (SELECT count(*)::int FROM attendance_marks m WHERE m.obligation_id=x.id AND mark IN ('present','first_timer')) + (SELECT count(*)::int FROM visitor_marks v WHERE v.obligation_id=x.id) total,
+      (SELECT count(*)::int FROM attendance_marks m WHERE m.obligation_id=x.id AND mark='online') watched
     FROM (${OB}) x WHERE (x.service_id=$1 OR x.meeting_id=$1) AND x.path @> ARRAY[$2::uuid] AND x.status<>'cancelled' ORDER BY x.path, x.unit_name`, [p.id, unit]))
-    .map((o) => ({ ...slim(o), leader: o.leader_name ?? o.head, phone: ctx.kind === "leader" || ctx.perms.has("view.contacts") ? o.phone : null, trail: o.trail ?? [], total: o.total }));
+    .map((o) => ({ ...slim(o), leader: o.leader_name ?? o.head, phone: ctx.kind === "leader" || ctx.perms.has("view.contacts") ? o.phone : null, trail: o.trail ?? [], total: o.total, watched: o.watched }));
 });
 
 // Structure ------------------------------------------------------------------
@@ -225,7 +226,7 @@ add("GET", "units", null, async ({ q, ctx }) => {
   return {
     levels: await q('SELECT id, name, rank, holds_members "holdsMembers", has_meetings "hasMeetings" FROM levels ORDER BY rank'),
     units: await q(
-      `SELECT u.id, u.code, u.name, u.parent_id "parentId", u.level_id "levelId", a.username,
+      `SELECT u.id, u.code, u.name, u.parent_id "parentId", u.level_id "levelId", u.reports_optional optional, a.username,
         (SELECT count(*)::int FROM people p WHERE p.unit_id=u.id AND p.archived_at IS NULL) members,
         COALESCE((SELECT json_agg(json_build_object('id',t.id,'code',t.code,'name',t.name,'role',t.role,'phone',CASE WHEN $2 THEN t.phone END,'noNumber',t.phone IS NULL) ORDER BY t.role DESC, t.started_at) FROM leadership_terms t WHERE t.unit_id=u.id AND t.ended_at IS NULL),'[]') leaders
        FROM units u LEFT JOIN unit_accounts a ON a.unit_id=u.id WHERE u.archived_at IS NULL AND u.id IN (SELECT unit_tree(r) FROM unnest($1::uuid[]) r) ORDER BY u.sort, u.name COLLATE by_number`, [roots, contacts]),
@@ -258,6 +259,8 @@ add("POST", "units", z.object({ parentId: id, levelId: id, name: text(80), leade
   });
   return { ...out, texted: out.login && body.text ? await textLogin(out.login) : false };
 }, { noTx: true });
+/** Nobody can free themselves from reports and fees: this belongs with the fee rates and deadlines. */
+add("POST", "units/:id/optional", z.object({ optional: z.boolean() }), async ({ q, ctx, p, body }) => { need(ctx, "settings.manage"); await setOptional(q, ctx, p.id, body.optional); return {}; });
 add("PATCH", "units/:id", z.object({ name: text(80).optional(), parentId: id.optional(), archive: z.literal(true).optional() }), async ({ q, ctx, p, body }) => {
   await needManage(q, ctx, p.id);
   const [u] = await q("SELECT * FROM units WHERE id=$1 AND archived_at IS NULL FOR UPDATE", [p.id]);
@@ -501,6 +504,7 @@ add("GET", "settings", null, async ({ q, ctx }) => {
     levels: await q('SELECT l.id, l.name, l.rank, l.holds_members "holdsMembers", l.has_meetings "hasMeetings", (SELECT count(*)::int FROM units u WHERE u.level_id=l.id) units FROM levels l ORDER BY rank'),
     designations: await q("SELECT id, name, is_default \"isDefault\" FROM designations ORDER BY sort, name"),
     serviceTypes: await q("SELECT * FROM service_types ORDER BY weekday, name"), meetings: (await q("SELECT value FROM settings WHERE key='meetings'"))[0].value, church: (await q("SELECT value FROM settings WHERE key='church'"))[0].value,
+    optional: await q("SELECT u.id, u.name, l.name level FROM units u JOIN levels l ON l.id=u.level_id WHERE u.reports_optional AND u.archived_at IS NULL ORDER BY l.rank, u.name COLLATE by_number"),
     rates: await q(`SELECT DISTINCT ON (r.service_type_id, r.level_id) r.service_type_id "serviceTypeId", r.level_id "levelId", r.pesewas, r.effective_from "from", r.set_by "setBy" FROM fee_rates r ORDER BY r.service_type_id, r.level_id, r.effective_from DESC, r.id DESC`),
   };
 });
@@ -558,7 +562,7 @@ async function guardWaive(q: Q, ctx: Ctx, o: { perms?: string[]; roleId?: string
 }
 add("GET", "accounts", null, async ({ q, ctx }) => {
   need(ctx, "accounts.manage");
-  return { users: await q('SELECT u.id, u.code, u.name, u.phone, u.active, u.role_id "roleId", r.name role, u.unit_ids "unitIds", (SELECT count(*)::int FROM passkeys k WHERE k.user_id = u.id) passkeys, ARRAY(SELECT x.name FROM units x WHERE x.id = ANY(u.unit_ids) ORDER BY x.sort, x.name COLLATE by_number) "unitNames" FROM users u JOIN roles r ON r.id=u.role_id ORDER BY u.active DESC, u.name'), roles: await q("SELECT r.*, (SELECT count(*)::int FROM users u WHERE u.role_id=r.id AND active) users FROM roles r ORDER BY name") };
+  return { users: await q('SELECT u.id, u.code, u.name, u.username, u.phone, u.active, u.role_id "roleId", r.name role, u.unit_ids "unitIds", (SELECT count(*)::int FROM passkeys k WHERE k.user_id = u.id) passkeys, ARRAY(SELECT x.name FROM units x WHERE x.id = ANY(u.unit_ids) ORDER BY x.sort, x.name COLLATE by_number) "unitNames" FROM users u JOIN roles r ON r.id=u.role_id ORDER BY u.active DESC, u.name'), roles: await q("SELECT r.*, (SELECT count(*)::int FROM users u WHERE u.role_id=r.id AND active) users FROM roles r ORDER BY name") };
 });
 /** null is the whole church, and has to be said: leaving it out must not give somebody everything. */
 const scopeIn = z.array(id).min(1, "Choose at least one unit").max(200).nullable();
@@ -569,24 +573,27 @@ add("POST", "accounts/users", z.object({ ...person, roleId: id, unitIds: scopeIn
   await realUnits(q, body.unitIds);
   if ((await q("SELECT 1 FROM users WHERE phone=$1", [body.phone])).length) throw new Oops(409, "Someone already has an account with that number.");
   const password = auth.tempPassword();
-  const [u] = await q("INSERT INTO users (name, phone, role_id, password_hash, unit_ids) VALUES ($1,$2,$3,$4,$5) RETURNING id", [body.name, body.phone, body.roleId, await auth.hashPassword(password), body.unitIds]);
+  const [u] = await q("INSERT INTO users (name, phone, role_id, password_hash, unit_ids) VALUES ($1,$2,$3,$4,$5) RETURNING id, username", [body.name, body.phone, body.roleId, await auth.hashPassword(password), body.unitIds]);
   await audit(q, ctx.actor, "user.create", "user", u.id, { name: body.name, roleId: body.roleId, unitIds: body.unitIds });
-  return { login: { username: body.phone, password } };
+  return { login: { username: u.username as string, password } };
 });
-add("PATCH", "accounts/users/:id", z.object({ name: text().optional(), phone: phone.optional(), roleId: id.optional(), unitIds: scopeIn.optional(), active: z.boolean().optional(), resetPassword: z.literal(true).optional(), removePasskeys: z.literal(true).optional() }), async ({ q, ctx, p, body }) => {
+const username = z.string().trim().toLowerCase().regex(/^[a-z][a-z0-9._-]{2,29}$/, "Use 3 to 30 letters or numbers, starting with a letter. No spaces.");
+add("PATCH", "accounts/users/:id", z.object({ name: text().optional(), username: username.optional(), phone: phone.optional(), roleId: id.optional(), unitIds: scopeIn.optional(), active: z.boolean().optional(), resetPassword: z.literal(true).optional(), removePasskeys: z.literal(true).optional() }), async ({ q, ctx, p, body }) => {
   need(ctx, "accounts.manage");
   await guardWaive(q, ctx, { userId: p.id, roleId: body.roleId });
   if (p.id === ctx.id && (body.active === false || body.roleId || body.unitIds !== undefined)) throw new Oops(400, "You can't change your own role or units, or switch yourself off.");
   if (p.id === ctx.id && body.removePasskeys) throw new Oops(400, "Remove your own passkeys in your profile.");
+  // One box takes both kinds of login, so a name can't belong to an office account and a unit.
+  if (body.username && (await q("SELECT 1 FROM users WHERE username=$1 AND id<>$2 UNION ALL SELECT 1 FROM unit_accounts WHERE username=$1", [body.username, p.id])).length) throw new Oops(409, "That username is taken. Try another.");
   const password = body.resetPassword ? auth.tempPassword() : null;
-  const [u] = await q("UPDATE users SET name=COALESCE($2,name), phone=COALESCE($3,phone), role_id=COALESCE($4,role_id), active=COALESCE($5,active), password_hash=COALESCE($6,password_hash), must_change=must_change OR $6::text IS NOT NULL WHERE id=$1 RETURNING phone, name",
-    [p.id, body.name ?? null, body.phone ?? null, body.roleId ?? null, body.active ?? null, password && (await auth.hashPassword(password))]);
+  const [u] = await q("UPDATE users SET name=COALESCE($2,name), phone=COALESCE($3,phone), role_id=COALESCE($4,role_id), active=COALESCE($5,active), password_hash=COALESCE($6,password_hash), must_change=must_change OR $6::text IS NOT NULL, username=COALESCE($7,username) WHERE id=$1 RETURNING username, name",
+    [p.id, body.name ?? null, body.phone ?? null, body.roleId ?? null, body.active ?? null, password && (await auth.hashPassword(password)), body.username ?? null]);
   if (!u) throw new Oops(404, "This account no longer exists.");
   if (body.unitIds !== undefined) { await realUnits(q, body.unitIds); await q("UPDATE users SET unit_ids = $2 WHERE id = $1", [p.id, body.unitIds]); }
   if (body.removePasskeys) await q("DELETE FROM passkeys WHERE user_id = $1", [p.id]);
   if (body.active === false || body.phone || password || body.removePasskeys) await q("DELETE FROM sessions WHERE user_id=$1 AND token_hash<>$2", [p.id, ctx.tokenHash]);
   await audit(q, ctx.actor, body.removePasskeys ? "passkey.reset" : "user.change", "user", p.id, body.removePasskeys ? { name: u.name } : { ...body });
-  return { login: password ? { username: u.phone, password } : null };
+  return { login: password ? { username: u.username, password } : null };
 });
 const roleIn = z.object({ name: text(40), permissions: z.array(z.enum(Object.keys(PERMISSIONS) as [Permission, ...Permission[]])) });
 add("POST", "accounts/roles", roleIn, async ({ q, ctx, body }) => { need(ctx, "accounts.manage"); await guardWaive(q, ctx, { perms: body.permissions }); const [r] = await q("INSERT INTO roles (name, permissions) VALUES ($1,$2) RETURNING id", [body.name, body.permissions]); await audit(q, ctx.actor, "role.create", "role", r.id, body); return {}; });
@@ -614,10 +621,10 @@ add("POST", "support/login", z.object({ kind: z.enum(["user", "leader"]), id }),
     const used = new Oops(409, "This login is already in use. Ask an admin to reset it.");
     if (body.kind === "user") {
       const password = auth.tempPassword();
-      const [u] = await q("UPDATE users SET password_hash = $2 WHERE id = $1 AND active AND must_change RETURNING phone", [body.id, await auth.hashPassword(password)]);
+      const [u] = await q("UPDATE users SET password_hash = $2 WHERE id = $1 AND active AND must_change RETURNING phone, username", [body.id, await auth.hashPassword(password)]);
       if (!u) throw used;
       await audit(q, ctx.actor, "login.reset", "user", body.id);
-      return { username: u.phone as string, password, phone: u.phone as string, unit: "church office" };
+      return { username: u.username as string, password, phone: u.phone as string, unit: "church office" };
     }
     const [t] = await q("SELECT t.unit_id FROM leadership_terms t LEFT JOIN unit_accounts a ON a.unit_id = t.unit_id WHERE t.id = $1 AND t.ended_at IS NULL AND COALESCE(a.must_change, true)", [body.id]);
     if (!t) throw used;

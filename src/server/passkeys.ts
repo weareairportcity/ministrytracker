@@ -57,7 +57,7 @@ export async function newPasskey(ctx: Ctx, password?: string) {
   const mine = await keysOf(ctx.id);
   if (mine.length >= 10) throw new Oops(409, "You have 10 passkeys. Remove one first.");
   const options = await generateRegistrationOptions({
-    rpName: "Docket", rpID: site().rpID, userName: ctx.phone, userDisplayName: ctx.name, userID: new TextEncoder().encode(ctx.id), timeout: 120_000,
+    rpName: "Docket", rpID: site().rpID, userName: (await query("SELECT username FROM users WHERE id = $1", [ctx.id]))[0].username, userDisplayName: ctx.name, userID: new TextEncoder().encode(ctx.id), timeout: 120_000,
     excludeCredentials: mine, authenticatorSelection: { residentKey: "preferred", userVerification: "required" },
   });
   await query("UPDATE sessions SET passkey_challenge = $2, passkey_asked_at = now() WHERE token_hash = $1", [ctx.tokenHash, options.challenge]);

@@ -1,5 +1,5 @@
 "use client";
-import { Archive, Copy, KeyRound, Network, PencilLine, Plus, UserPlus, UserRoundCog, UserRoundX, UsersRound } from "lucide-react";
+import { Archive, CalendarCheck, CalendarClock, Copy, KeyRound, Network, PencilLine, Plus, UserPlus, UserRoundCog, UserRoundX, UsersRound } from "lucide-react";
 import { useState } from "react";
 import { api, can, go, refresh, toast, useApi, useStore } from "./store";
 import type { UnitsRes } from "./People";
@@ -28,7 +28,7 @@ const HUES: Hue[] = ["wine", "main", "violet", "yellow", "teal", "green"];
 export function UnitPage({ id }: { id?: string }) {
   const { bundle } = useStore();
   const r = useApi<UnitsRes>("units");
-  const [open, setOpen] = useState<"add" | "leader" | "assistant" | "edit" | null>(null);
+  const [open, setOpen] = useState<"add" | "leader" | "assistant" | "edit" | "optional" | null>(null);
   const [ask, setAsk] = useState<{ id: string; name: string } | null>(null);
   const [shown, setShown] = useState<{ login: Login; texted: boolean; name: string } | null>(null);
   const a = useAction();
@@ -46,6 +46,9 @@ export function UnitPage({ id }: { id?: string }) {
   const lower = levels.filter((l) => l.rank > level.get(unit.levelId)!.rank);
   const full = can("structure.manage") || above(unit), own = full || led.has(unit.id);
   const parent = units.find((u) => u.id === unit.parentId);
+  // Set here, or on a unit above, which covers everything under it.
+  const from = (u?: (typeof units)[number]): (typeof units)[number] | undefined => (!u || u.optional ? u : from(units.find((x) => x.id === u.parentId)));
+  const free = from(unit);
   const head = unit.leaders.find((l) => l.role === "leader");
   const total = (uid: string): number => (units.find((u) => u.id === uid)?.members ?? 0) + units.filter((u) => u.parentId === uid).reduce((n, u) => n + total(u.id), 0);
   const people = (n: number) => `${n} ${n === 1 ? "member" : "members"}`;
@@ -70,13 +73,18 @@ export function UnitPage({ id }: { id?: string }) {
           </List>
         </Section>
       )}
+      {unit.parentId && (can("settings.manage") || free) && <Section title="Reports"><List>
+        <Row icon={free ? CalendarCheck : CalendarClock} hue={free ? "teal" : "yellow"} title={free ? "Reports are optional" : "Reports are needed"}
+          sub={free && free.id !== unit.id ? `Because ${free.name}'s are.` : free ? "No reminders, no fees." : "Reminders and fees apply."}
+          end={can("settings.manage") && (!free || free.id === unit.id) ? <button className="btn btn-line !min-h-11 shrink-0" onClick={() => setOpen("optional")}>{free ? "Make needed" : "Make optional"}</button> : <span />} />
+      </List></Section>}
       <Problem error={a.error} />
       {lower.length > 0 && <Section title={`Under ${unit.name}`} count={units.filter((u) => under(u)).length}>
         {kids.length ? <div className="rows">
           <div aria-hidden className={`hidden items-center gap-3 px-[18px] py-2.5 text-[14px] text-mute ${COLS}`}><span>Name</span><span>Kind</span><span>ID</span><span>Leader</span><span className="text-right">Members</span></div>
           {tree(unit.id, 0).map(({ u, depth }) => { const l = u.leaders.find((x) => x.role === "leader"), kind = level.get(u.levelId)!; return (
             <a key={u.id} href={`#/unit/${u.id}`} className={`row !min-h-[60px] ${COLS}`}>
-              <span className="flex min-w-0 flex-1 items-center gap-2.5" style={{ paddingLeft: Math.min(depth, 4) * 18 }}><i aria-hidden className="size-2.5 shrink-0 rounded-[3px]" style={{ background: `var(--color-${HUES[levels.indexOf(kind) % HUES.length]})` }} /><span className="min-w-0"><span className="block leading-[1.4] font-medium break-words">{u.name}</span><span className="sub block lg:hidden">{kind.name}, {l?.name ?? "no leader yet"}</span></span></span>
+              <span className="flex min-w-0 flex-1 items-center gap-2.5" style={{ paddingLeft: Math.min(depth, 4) * 18 }}><i aria-hidden className="size-2.5 shrink-0 rounded-[3px]" style={{ background: `var(--color-${HUES[levels.indexOf(kind) % HUES.length]})` }} /><span className="min-w-0"><span className="block leading-[1.4] font-medium break-words">{u.name}</span><span className="sub block lg:hidden">{kind.name}, {l?.name ?? "no leader yet"}</span>{u.optional && <span className="sub block">Reports are optional</span>}</span></span>
               <span className="hidden text-[15px] text-mute lg:block">{kind.name}</span><span className="hidden lg:block"><Code>{u.code}</Code></span>
               <span className="hidden min-w-0 items-center gap-2 text-[15px] lg:flex">{l ? <><Avatar name={l.name} size={28} /><span className="truncate">{l.name}</span></> : <Badge tone="warn" sign="bang">No leader</Badge>}</span><span className="text-right text-[15px] tabular-nums">{total(u.id)}<span className="sr-only"> members</span></span>
             </a>); })}
@@ -91,6 +99,7 @@ export function UnitPage({ id }: { id?: string }) {
       {open === "assistant" && <PersonSheet key="assistant" title="Add assistant" note={`They sign in with ${unit.name}'s username and password. The code goes to their own phone.`} later onClose={() => setOpen(null)} onSave={async ({ name, phone }) => { await api("POST", `units/${unit.id}/assistants`, { name, phone: phone.trim() || null }); await after(`${name} added`); }} />}
       {ask && <NumberSheet key="number" name={ask.name} onClose={() => setAsk(null)} onSave={async (phone) => { await api("POST", `units/${unit.id}/assistants/${ask.id}/number`, { phone }); await after("Number added"); }} />}
       {open === "edit" && <EditUnit key="edit" unit={unit} units={units} levels={levels} onClose={() => setOpen(null)} onDone={after} />}
+      {open === "optional" && <Optional key="optional" unit={unit} below={kids.length > 0} onClose={() => setOpen(null)} onDone={after} />}
       {shown && <LoginSheet key="login" {...shown} onClose={() => setShown(null)} />}
       </Leaving>
     </Page>
@@ -135,6 +144,18 @@ function AddUnit({ parent, levels, onClose, onDone }: { parent: { id: string; na
         {leader.trim() && <Check label="Send them the login by SMS" checked={text} onChange={setText} />}
         <Problem error={a.error} /><Submit busy={a.busy}>Create {kind.toLowerCase()}</Submit>
       </form>
+    </Sheet>
+  );
+}
+
+/** Turns needed reports into optional ones, or back. Says what changes before it does. */
+export function Optional({ unit, below, onClose, onDone }: { unit: { id: string; name: string; optional: boolean }; below: boolean; onClose: () => void; onDone: (m: string) => Promise<void> }) {
+  const a = useAction(), on = !unit.optional;
+  return (
+    <Sheet title={on ? "Make reports optional?" : "Make reports needed?"} icon={on ? CalendarCheck : CalendarClock} hue={on ? "teal" : "yellow"} onClose={onClose}>
+      <p className="lead">{on ? `${unit.name}${below ? " and everything under it" : ""} can still send reports, but they don't have to. They can mark people who watched online. They get no reminders and no new fees. Fees they already owe stay.` : `${unit.name}${below ? " and everything under it" : ""} must send reports again, with reminders and fees. This starts with their next report.`}</p>
+      <Problem error={a.error} />
+      <div className="mt-5 grid grid-cols-2 gap-2.5"><button type="button" className="btn btn-line" onClick={onClose}>Cancel</button><Submit type="button" busy={a.busy} onClick={() => a.run(async () => { await api("POST", `units/${unit.id}/optional`, { optional: on }); await onDone(on ? "Reports are optional" : "Reports are needed"); })}>{on ? "Make optional" : "Make needed"}</Submit></div>
     </Sheet>
   );
 }

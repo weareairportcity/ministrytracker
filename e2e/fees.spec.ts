@@ -95,6 +95,83 @@ test("a missed report: fee, reopening, waiver, and the office screens", async ({
   await shot(leader, "leader-reopened");
   expect((await query("SELECT count(*)::int n FROM ledger_entries WHERE kind='charge'"))[0].n).toBe(1);
 
+  // The office makes a fellowship's reports optional: its leader is offered them, not asked.
+  await pastor.goto("/#/settings");
+  await expect(pastor.getByText("Nobody yet")).toBeVisible();
+  await pastor.locator("section", { has: pastor.getByRole("heading", { name: "Optional reports" }) }).getByRole("button", { name: "Add" }).click();
+  await pastor.getByLabel("Unit").selectOption({ value: fel.id });
+  await shot(pastor, "pastor-optional-add");
+  await pastor.getByRole("button", { name: "Make optional" }).click();
+  await expect(pastor.getByText("Fellowship and all under it")).toBeVisible();
+  await pastor.evaluate(() => window.scrollTo(0, 0)); // or the floating button half covers a pencil
+  await shot(pastor, "pastor-settings-optional");
+  await pastor.goto(`/#/unit/${cell.id}`);
+  await expect(pastor.getByText("Because Test Fellowship's are.")).toBeVisible();
+  const other = await open(browser, phone, fel.token);
+  await other.goto("/");
+  await expect(other.getByText("Your reports are optional. Send one if you want to.")).toBeVisible();
+  await expect(other.getByText("Optional", { exact: true }).first()).toBeVisible();
+  await shot(other, "leader-optional-home");
+  await other.goto("/#/notices");
+  await expect(other.getByText("Your reports are now optional")).toBeVisible();
+  await shot(other, "leader-optional-notice");
+  // Its leader can say who watched online: they are neither here nor absent.
+  const names = ["Abena Owusu", "Daniel Tetteh", "Efua Sarpong"];
+  for (const [i, name] of names.entries()) await admin.api("POST", "people", { unitId: cell.id, name, phone: `024000020${i}` });
+  const [{ id: open1 }] = await query("SELECT id FROM obligations WHERE unit_id=$1 AND meeting_id IS NOT NULL", [fel.id]);
+  await other.goto(`/#/report/${open1}`); await other.reload();
+  await other.getByRole("button", { name: names[0], exact: true }).click();
+  for (const n of names.slice(1)) await other.getByRole("button", { name: `${n} watched online` }).click();
+  await expect(other.getByText("2 online, 1 will be absent")).toBeVisible();
+  await shot(other, "leader-online-list");
+  await other.getByRole("button", { name: "Continue" }).click();
+  await expect(other.getByText("1 person at the meeting, 2 online, 1 absent.")).toBeVisible();
+  await shot(other, "leader-online-check");
+  await other.goto(`/#/report/${open1}`);
+  await other.getByRole("button", { name: "Swipe" }).click();
+  await other.getByRole("button", { name: "Go through again" }).click();
+  await shot(other, "leader-online-swipe");
+  const first = await other.getByTestId("card").locator("p").first().textContent();
+  await other.getByRole("button", { name: "Online", exact: true }).click();
+  await expect(other.getByText("3 left")).toBeVisible();
+  await expect(other.getByTestId("card")).not.toContainText(first!);
+  await other.getByRole("button", { name: "Undo" }).click();
+  await expect(other.getByTestId("card")).toContainText(first!);
+  await other.getByRole("button", { name: "List" }).click();
+  await other.getByRole("button", { name: "Continue" }).click();
+  await other.getByRole("link", { name: "Continue" }).click();
+  await other.getByLabel("Offering (GHS)").fill("0");
+  await other.getByLabel("Meeting photo").setInputFiles({ name: "m.png", mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64") });
+  await other.getByRole("button", { name: "Send report" }).click();
+  await expect(other.getByRole("heading", { name: "Report sent" })).toBeVisible();
+  await shot(other, "leader-online-sent");
+  expect((await query("SELECT mark, count(*)::int n FROM attendance_marks WHERE obligation_id=$1 GROUP BY 1 ORDER BY 1", [open1]))).toEqual([{ mark: "absent", n: 1 }, { mark: "online", n: 2 }, { mark: "present", n: 1 }]);
+  await pastor.goto(`/#/view/${open1}`);
+  await expect(pastor.getByText("Not counted as here or absent")).toBeVisible();
+  await shot(pastor, "pastor-online-report");
+  await pastor.goto(`/#/overview/${fel.id}`);
+  await expect(pastor.getByText("2 online").first()).toBeVisible();
+  await shot(pastor, "pastor-online-overview");
+  // Back to a report nobody sent, for what follows.
+  for (const t of ["attendance_marks", "receipts"]) await query(`DELETE FROM ${t} WHERE obligation_id=$1`, [open1]);
+  await query("UPDATE obligations SET version=0, status='expected', submitted_by=NULL, received_at=NULL, photo_expected=false, photo_key=NULL WHERE id=$1", [open1]);
+  await query("UPDATE week_meetings SET due_at = now() - interval '1 minute' WHERE level_id = (SELECT id FROM levels WHERE name='Fellowship')");
+  const [{ id: free }] = await query("UPDATE obligations SET due_at = now() - interval '1 minute' WHERE unit_id=$1 AND meeting_id IS NOT NULL RETURNING id", [fel.id]);
+  await tick(async () => true);
+  await other.goto(`/#/report/${free}/view`); await other.reload();
+  await expect(other.getByText("This report was optional, so there is no fee.", { exact: false })).toBeVisible();
+  await shot(other, "leader-optional-closed");
+  await leader.reload();
+  await expect(leader.getByText("Reopened", { exact: true })).toBeVisible();
+  await shot(leader, "leader-optional-owes");
+  await pastor.goto(`/#/unit/${fel.id}`);
+  await shot(pastor, "pastor-unit-optional");
+  await pastor.getByRole("button", { name: "Make needed" }).click();
+  await shot(pastor, "pastor-make-needed");
+  await pastor.getByRole("dialog").getByRole("button", { name: "Make needed" }).click();
+  await expect(pastor.getByText("Reminders and fees apply.")).toBeVisible();
+  expect((await query("SELECT count(*)::int n FROM ledger_entries WHERE kind='charge'"))[0].n).toBe(1);
+
   // A lost phone: resetting the login signs it out and takes the church's names and numbers off it.
   const kept = () => leader.evaluate(() => new Promise<boolean>((ok) => { const r = indexedDB.open("docket", 1); r.onsuccess = () => { const g = r.result.transaction("kv").objectStore("kv").get("bundle"); g.onsuccess = () => { r.result.close(); ok(g.result !== undefined); }; }; }));
   expect(await kept()).toBe(true);

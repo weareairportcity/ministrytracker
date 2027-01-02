@@ -1,5 +1,5 @@
 "use client";
-import { CalendarOff, CalendarX, Camera, Check, CircleAlert, Clock, FileQuestion, GalleryHorizontalEnd, ListChecks, MessageCircle, MessageSquareText, PencilLine, SearchX, Send, Share2, Trash2, TriangleAlert, UserCheck, UserPlus, UsersRound, WifiOff } from "lucide-react";
+import { CalendarOff, CalendarX, Camera, Check, CircleAlert, Clock, FileQuestion, GalleryHorizontalEnd, ListChecks, MessageCircle, MessageSquareText, MonitorPlay, PencilLine, SearchX, Send, Share2, Trash2, TriangleAlert, UserCheck, UserPlus, UsersRound, WifiOff } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { cedis, clock, day, ghanaPhone, opensAt, reportText, toPesewas, when, firstName } from "@/shared/rules";
 import { Avatar } from "./avatars";
@@ -63,7 +63,9 @@ export function ReportFlow({ id, step }: { id: string; step?: string }) {
   if (!isOpen(report) || step === "view") return <Standing report={report} unit={unit} />;
   if (step === "sent") return <Sent report={report} unit={unit} />;
   if (!draft) return <Page title={report.title} back="" quiet><Loading rows={6} /></Page>;
-  const props = { report, unit, draft, change };
+  // Made needed again while this was being filled in: watching online is absent once more.
+  const marks = report.optional ? draft.marks : Object.fromEntries(Object.entries(draft.marks).map(([k, m]) => [k, m === "online" ? "absent" : m] as [string, Mark]));
+  const props = { report, unit, draft: { ...draft, marks }, change };
   if (step === "review") return <Review {...props} />;
   if (step === "details" && report.kind === "meeting") return <Details {...props} />;
   return <Marking {...props} />;
@@ -99,10 +101,12 @@ function useRoll(unit: LedUnit, draft: Draft) {
 }
 const count = (roll: { id: string }[], d: Draft) => ({
   members: roll.filter((p) => d.marks[p.id] === "present").length, absent: roll.filter((p) => d.marks[p.id] === "absent").length,
-  firstTimers: roll.filter((p) => d.marks[p.id] === "first_timer").length, visitors: d.visitors.length, unmarked: roll.filter((p) => !d.marks[p.id]).length,
+  firstTimers: roll.filter((p) => d.marks[p.id] === "first_timer").length, online: roll.filter((p) => d.marks[p.id] === "online").length, visitors: d.visitors.length, unmarked: roll.filter((p) => !d.marks[p.id]).length,
 });
 
 const people = (n: number) => `${n} ${n === 1 ? "person" : "people"}`;
+/** Those who watched: on optional reports only, on its own row under the four. */
+export const Watched = ({ n }: { n: number }) => <div className="col-span-full grid"><Kpi icon={MonitorPlay} hue="violet" label="Online" value={n} note="Not counted as here or absent" /></div>;
 const place = (r: Report) => (r.kind === "meeting" ? "at the meeting" : "at church");
 
 function Marking({ report, unit, draft, change }: Step) {
@@ -120,20 +124,20 @@ function Marking({ report, unit, draft, change }: Step) {
   const groups = unit.cells.length > 1 ? unit.cells.map((x) => ({ name: x.name, people: shown.filter((p) => p.cellId === x.id) })).filter((g) => g.people.length) : [{ name: "", people: shown }];
   const here = c.members + c.firstTimers + c.visitors, away = c.absent + c.unmarked, full = roll.length > 0 && !away;
   const list = mode === "list" || !roll.length;
-  const all = () => { navigator.vibrate?.(12); change((d) => ({ marks: Object.fromEntries(roll.map((p) => [p.id, d.marks[p.id] === "first_timer" ? "first_timer" : full ? "absent" : "present"] as [string, Mark])) })); };
+  const all = () => { navigator.vibrate?.(12); change((d) => ({ marks: Object.fromEntries(roll.map((p) => [p.id, d.marks[p.id] === "first_timer" ? "first_timer" : full ? "absent" : d.marks[p.id] === "online" ? "online" : "present"] as [string, Mark])) })); };
   return (
     <Page title="Who is here?" bar={report.title} crumb={unit.name} back="" quiet tight
       right={<><span ref={setUndo} className="contents" /><button type="button" className="btn btn-icon" aria-label="Add person" onClick={() => setAdding(true)}><UserPlus size={20} strokeWidth={1.75} aria-hidden /></button></>}
-      foot={list ? <div className="flex items-center gap-4"><p className="flex-1 pl-1 tabular-nums" aria-live="polite"><span className="block text-[22px] leading-tight font-semibold tracking-[-0.015em]"><span key={here} className="pop inline-block">{here}</span> here</span><span className="sub">{full ? "Everyone is here" : `${away} will be absent`}</span></p><button type="button" className="btn btn-main min-h-[52px] min-w-40" disabled={!roll.length && !draft.visitors.length} onClick={next}>Continue</button></div> : <div ref={setKeys} />}>
+      foot={list ? <div className="flex items-center gap-4"><p className="flex-1 pl-1 tabular-nums" aria-live="polite"><span className="block text-[22px] leading-tight font-semibold tracking-[-0.015em]"><span key={here} className="pop inline-block">{here}</span> here</span><span className="sub">{full && !c.online ? "Everyone is here" : line(c.online > 0 && `${c.online} online`, `${away} will be absent`)}</span></p><button type="button" className="btn btn-main min-h-[52px] min-w-40" disabled={!roll.length && !draft.visitors.length} onClick={next}>Continue</button></div> : <div ref={setKeys} />}>
       <Segments label="How to mark" value={mode} onChange={(m) => { setMode(m); keepWay(m); }} options={[["list", "List", ListChecks], ["swipe", "Swipe", GalleryHorizontalEnd]]} />
       {report.kind === "meeting" && <button type="button" className="btn btn-line md:self-start" onClick={() => setNoMeeting(true)}><CalendarOff size={18} strokeWidth={1.75} aria-hidden />No meeting this week</button>}
 
       {!roll.length && <div className="card"><Empty art icon={UserPlus} title="Add your first person"><p>People you add stay in {unit.level === "Cell" ? "your cell" : "their cell"}.</p><button type="button" className="btn btn-main" onClick={() => setAdding(true)}>Add a person</button></Empty></div>}
 
-      {!list && <Deck people={roll.map((p) => ({ id: p.id, name: p.name, sub: line(p.role, unit.cells.length > 1 && p.cell) || (p.isNew ? "New today" : "Member") }))} marks={draft.marks} onMark={mark} onDone={next} undoAt={undo} keysAt={keys} />}
+      {!list && <Deck watching={report.optional} people={roll.map((p) => ({ id: p.id, name: p.name, sub: line(p.role, unit.cells.length > 1 && p.cell) || (p.isNew ? "New today" : "Member") }))} marks={draft.marks} onMark={mark} onDone={next} undoAt={undo} keysAt={keys} />}
 
       {list && roll.length > 0 && <div className="card">
-        <div className="flex min-h-[62px] items-center justify-between gap-3 border-b border-line pr-2 pl-[18px]"><h2 className="!text-[20px] !tracking-[-0.015em]">Who is here?</h2><button type="button" className="link px-2.5" onClick={all}>{full ? "Clear all" : "Everyone is here"}</button></div>
+        <div className="flex min-h-[62px] items-center justify-between gap-3 border-b border-line pr-2 pl-[18px]"><h2 className="!text-[20px] !tracking-[-0.015em]">Who is here?</h2><button type="button" className="link px-2.5" onClick={all}>{full ? "Clear all" : c.online ? "The rest are here" : "Everyone is here"}</button></div>
         {roll.length > 12 && <div className="border-b border-line p-3"><Find label="Find a person" placeholder="Find a name" value={q} onChange={setQ} /></div>}
         {groups.map((g) => (
           <div key={g.name} role="group" aria-label={g.name || "People"} className="border-line [&+&]:border-t">
@@ -145,6 +149,7 @@ function Marking({ report, unit, draft, change }: Step) {
                   <button type="button" aria-pressed={on} disabled={m === "first_timer"} onClick={() => { mark(p.id, on ? "absent" : "present"); if (!on) navigator.vibrate?.(8); }} className="flex min-h-[60px] min-w-0 flex-1 items-center gap-3.5 py-2 pl-[18px] text-left text-[17px] font-medium">
                     {on ? <Tick size={30} /> : <Hole size={30} />}<Avatar name={p.name} size={36} /><span className="min-w-0 flex-1 pr-3 leading-[1.35] break-words">{p.name}{(m === "first_timer" || p.role) && <span className="sub block font-normal">{m === "first_timer" ? "First timer" : p.role}</span>}</span>
                   </button>
+                  {report.optional && m !== "first_timer" && <button type="button" aria-pressed={m === "online"} aria-label={`${p.name} watched online`} onClick={() => { mark(p.id, m === "online" ? "absent" : "online"); if (m !== "online") navigator.vibrate?.(8); }} className={cx("press mr-3 inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full border px-3 text-[14px] font-medium", m === "online" ? "border-violet bg-[#f0edfe] text-ink" : "border-control text-mute")}><MonitorPlay size={16} strokeWidth={1.75} aria-hidden />Online</button>}
                   {p.isNew && <button type="button" className="btn btn-icon mr-2" aria-label={`Remove ${p.name}`} onClick={() => change((d) => { const marks = { ...d.marks }; delete marks[p.id]; return { marks, newPeople: d.newPeople.filter((x) => x.id !== p.id) }; })}><Trash2 size={20} strokeWidth={1.75} aria-hidden /></button>}
                 </div>
               );
@@ -209,7 +214,7 @@ function NoMeeting({ report, draft, onClose }: { report: Report; draft: Draft; o
         await send({ reportId: report.id, title: report.title, photo: null, body: { baseVersion: draft.baseVersion, finishedAt: new Date().toISOString(), noMeetingReason: reason.trim(), marks: [], newPeople: [], visitors: [] } });
         go(`report/${report.id}/sent`);
       }); }}>
-        <p className="lead">The office will read your reason. If they say no, you pay the fee.</p>
+        <p className="lead">{report.optional ? "The office will see your reason. There is no fee." : "The office will read your reason. If they say no, you pay the fee."}</p>
         <Text label="Reason" value={reason} onChange={setReason} maxLength={500} error={a.error?.message} />
         <Submit busy={a.busy} icon={Send} className="min-h-[52px]">Send reason</Submit>
       </form>
@@ -234,19 +239,21 @@ function Review(p: Step) {
   const c = count(roll, draft);
   const a = useAction();
   const meeting = report.kind === "meeting", here = c.members + c.firstTimers + c.visitors;
-  const absent = roll.filter((x) => draft.marks[x.id] === "absent");
+  const marked = (m: Mark) => roll.filter((x) => draft.marks[x.id] === m);
+  const names = (title: string, list: typeof roll) => list.length > 0 && <Section title={title} count={list.length} action={<a className="link" href={`#/report/${report.id}`}>Change</a>}><List>{list.map((x) => <Row key={x.id} lead={<Avatar name={x.name} size={34} />} title={x.name} sub={unit.cells.length > 1 ? x.cell : undefined} />)}</List></Section>;
   return (
-    <Page title="Check and send" bar={report.title} crumb={unit.name} back={`report/${report.id}`} right={meeting && <span className="sub pr-2.5">Step 2 of 3</span>} lead={`${people(here)} ${place(report)}, ${c.absent} absent.`}
+    <Page title="Check and send" bar={report.title} crumb={unit.name} back={`report/${report.id}`} right={meeting && <span className="sub pr-2.5">Step 2 of 3</span>} lead={`${people(here)} ${place(report)}, ${c.online ? `${c.online} online, ` : ""}${c.absent} absent.`}
       foot={c.unmarked ? <a className="btn btn-main min-h-[52px] w-full" href={`#/report/${report.id}`}>Finish marking</a> : meeting ? <a className="btn btn-main min-h-[52px] w-full md:w-auto md:min-w-60" href={`#/report/${report.id}/details`}>Continue</a>
         : <><Submit busy={a.busy} icon={Send} className="min-h-[52px] w-full md:w-auto md:min-w-60" type="button" onClick={() => a.run(() => sendReport(p, roll, null))}>{a.busy ? "Sending" : "Send report"}</Submit></>}>
       <Kpis four>
         <Kpi icon={UsersRound} hue="main" label="Members" value={c.members} note={unit.level === "Cell" ? "In the cell" : "In your cells"} />
-        <Kpi icon={CalendarX} hue="wine" label="Absent" value={c.absent} note={c.absent ? "Listed below" : "Everyone came"} />
+        <Kpi icon={CalendarX} hue="wine" label="Absent" value={c.absent} note={c.absent ? "Listed below" : c.online ? "Nobody" : "Everyone came"} />
         <Kpi icon={UserPlus} hue="teal" label="First timers" value={c.firstTimers} note="New today" />
         <Kpi icon={UserCheck} hue="yellow" label="Visitors" value={c.visitors} note="For the day" />
+        {report.optional && <Watched n={c.online} />}
       </Kpis>
       {new Date(report.dueAt) < new Date() && <Tip icon={Clock} hue="yellow">This report is late. You still pay the fee.</Tip>}
-      {absent.length > 0 && <Section title="Absent" count={absent.length} action={<a className="link" href={`#/report/${report.id}`}>Change</a>}><List>{absent.map((x) => <Row key={x.id} lead={<Avatar name={x.name} size={34} />} title={x.name} sub={unit.cells.length > 1 ? x.cell : undefined} />)}</List></Section>}
+      {names("Online", marked("online"))}{names("Absent", marked("absent"))}
       <Problem error={a.error} />
     </Page>
   );
@@ -298,7 +305,7 @@ function Details(p: Step) {
 }
 
 const textFor = (r: Report, u: LedUnit, c: ReturnType<typeof count>, offering: number | null, recipient?: string | null) =>
-  reportText({ title: r.title, date: r.at, level: u.level, unit: u.name, leader: u.leader ?? "", members: c.members, visitors: c.visitors, firstTimers: c.firstTimers, offering, recipient });
+  reportText({ title: r.title, date: r.at, level: u.level, unit: u.name, leader: u.leader ?? "", members: c.members, visitors: c.visitors, firstTimers: c.firstTimers, online: r.optional ? c.online : undefined, offering, recipient });
 
 async function share(text: string) {
   try { if (navigator.share) return await navigator.share({ text }); await navigator.clipboard.writeText(text); toast("Copied. Paste it in WhatsApp."); }
@@ -310,9 +317,9 @@ function inside(report: Report, unit: LedUnit, out?: { body: Record<string, unkn
   const b = out?.body as { marks?: { personId: string; mark: Mark }[]; newPeople?: Draft["newPeople"]; visitors?: unknown[]; offeringPesewas?: number | null; noMeetingReason?: string } | undefined;
   const marks: [string, Mark][] = b?.marks ? b.marks.map((m) => [m.personId, m.mark]) : Object.entries(report.marks);
   const n = (k: Mark) => marks.filter(([, m]) => m === k).length;
-  const c = { members: n("present"), firstTimers: n("first_timer"), absent: n("absent"), visitors: (b?.visitors ?? report.visitors).length, unmarked: 0 };
+  const c = { members: n("present"), firstTimers: n("first_timer"), absent: n("absent"), online: n("online"), visitors: (b?.visitors ?? report.visitors).length, unmarked: 0 };
   const known = new Map([...unit.people, ...(b?.newPeople ?? [])].map((p) => [p.id, p.name]));
-  return { b, c, here: c.members + c.firstTimers + c.visitors, names: marks.filter(([, m]) => m !== "absent").flatMap(([id]) => known.get(id) ?? []), reason: b ? b.noMeetingReason : report.noMeetingReason, money: report.kind === "meeting" ? (b ? b.offeringPesewas ?? 0 : report.offering) : null };
+  return { b, c, here: c.members + c.firstTimers + c.visitors, names: marks.filter(([, m]) => m === "present" || m === "first_timer").flatMap(([id]) => known.get(id) ?? []), reason: b ? b.noMeetingReason : report.noMeetingReason, money: report.kind === "meeting" ? (b ? b.offeringPesewas ?? 0 : report.offering) : null };
 }
 
 /** Straight after sending: it has arrived, or it is safe on the phone. */
@@ -332,7 +339,7 @@ function Sent({ report, unit }: { report: Report; unit: LedUnit }) {
     <Moment key="landed" title="Report sent" sub={`Well done, ${firstName(bundle!.me.name)}.${at}`} {...(i.names.length ? { names: i.names } : { icon: Check })}
       foot={<>{done}{!i.reason && <button type="button" className="quiet gap-2" onClick={() => share(textFor(report, unit, i.c, i.money, report.recipient))}><Share2 size={18} strokeWidth={1.75} aria-hidden />Share to WhatsApp</button>}</>}>
       <div role="status" className="flex justify-center">{report.status.startsWith("review") ? <Badge tone="info">The office will check it</Badge> : <Badge tone={report.late ? "warn" : "good"}>{report.late ? "Late" : "On time"}</Badge>}</div>
-      {!i.reason && <dl className="grid grid-cols-3 gap-2">{([[report.kind === "meeting" ? "Here" : "At church", i.here, "#fff0e8"], ["Absent", i.c.absent, "#fbecf1"], ["First timers", i.c.firstTimers, "#def5f2"]] as const).map(([label, n, bg]) => <div key={label} className="flex flex-col-reverse items-center rounded-[18px] px-1 py-3 text-center" style={{ background: bg }}><dt className="text-[14px] text-note">{label}</dt><dd className="digit text-[26px] leading-[1.2] font-bold tracking-[-0.02em] tabular-nums">{n}</dd></div>)}</dl>}
+      {!i.reason && <dl className={cx("grid gap-2", report.optional ? "grid-cols-2" : "grid-cols-3")}>{([[report.kind === "meeting" ? "Here" : "At church", i.here, "#fff0e8"], ...(report.optional ? [["Online", i.c.online, "#f0edfe"] as const] : []), ["Absent", i.c.absent, "#fbecf1"], ["First timers", i.c.firstTimers, "#def5f2"]] as const).map(([label, n, bg]) => <div key={label} className="flex flex-col-reverse items-center rounded-[18px] px-1 py-3 text-center" style={{ background: bg }}><dt className="text-[14px] text-note">{label}</dt><dd className="digit text-[26px] leading-[1.2] font-bold tracking-[-0.02em] tabular-nums">{n}</dd></div>)}</dl>}
       <PhotoGoing reportId={report.id} />
     </Moment>
   );
@@ -356,6 +363,11 @@ function Standing({ report, unit }: { report: Report; unit: LedUnit }) {
   const a = useAction();
   const [asked, setAsked] = useState(false);
   const has = Boolean(out) || report.version > 0, open = isOpen(report);
+  if (!has && !open && report.optional) return (
+    <Page title={report.title} bar="Report" crumb={unit.name} back="" lead={`${unit.name}, ${day(report.at)}`} action={<StatusBadge report={report} />}>
+      <Tip icon={Check} hue="green">This report was optional, so there is no fee. It closed {when(report.dueAt)}.</Tip>
+    </Page>
+  );
   if (!has && !open && report.status !== "excused") return (
     <Page title="This report is late" bar={report.title} crumb={unit.name} back="" lead={`It was due ${when(report.dueAt)}.`}
       foot={<div className="flex flex-col gap-3 md:flex-row">{!asked && <Submit busy={a.busy} icon={MessageSquareText} type="button" className="min-h-[52px]" onClick={() => a.run(async () => { await api("POST", `reports/${report.id}/ask`, {}); setAsked(true); })}>Ask to reopen</Submit>}<a className="btn btn-line min-h-[52px]" href={`#/fees/${unit.id}`}>See my fees</a></div>}>
@@ -379,8 +391,9 @@ function Standing({ report, unit }: { report: Report; unit: LedUnit }) {
       <PhotoGoing reportId={report.id} />
       {has && !i.reason && <Kpis four>
         <Kpi icon={UsersRound} hue="main" label={report.kind === "meeting" ? "Here" : "At church"} value={i.here} note={`${people(i.c.members)} from the ${unit.level === "Cell" ? "cell" : "cells"}`} />
-        <Kpi icon={CalendarX} hue="wine" label="Absent" value={i.c.absent} note={i.c.absent ? "Call to check on them" : "Everyone came"} />
+        <Kpi icon={CalendarX} hue="wine" label="Absent" value={i.c.absent} note={i.c.absent ? "Call to check on them" : i.c.online ? "Nobody" : "Everyone came"} />
         <Kpi icon={UserPlus} hue="teal" label="First timers" value={i.c.firstTimers} note="New that day" /><Kpi icon={UserCheck} hue="yellow" label="Visitors" value={i.c.visitors} note="For the day" />
+        {report.optional && <Watched n={i.c.online} />}
       </Kpis>}
       <List>
         {i.reason && <Fact label="No meeting">{i.reason}</Fact>}

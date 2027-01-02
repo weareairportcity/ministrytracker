@@ -107,6 +107,12 @@ test("alerts, notices and the support pages", async ({ browser }) => {
   await office.getByRole("button", { name: "Done" }).click();
   await expect(office.getByText("Only Test Fellowship")).toBeVisible();
   await shot(office, "accounts");
+  await expect(office.getByText("joypart, 0240000220", { exact: false })).toBeVisible();
+  await office.getByText("Joy Part").first().click();
+  await sheet.getByLabel("Username").fill("joy.office");
+  await shot(office, "edit-staff");
+  await sheet.getByRole("button", { name: "Save" }).click();
+  await expect(office.getByText("joy.office, 0240000220", { exact: false })).toBeVisible();
   await query("UPDATE users SET must_change = false, password_hash = (SELECT password_hash FROM users WHERE phone = '0240000201') WHERE phone = '0240000220'");
   const joyToken = await signIn("0240000220", "password1", "0240000220");
   const joy = await open(browser, desk, joyToken, "denied"), joyPhone = await open(browser, phone, joyToken, "denied");

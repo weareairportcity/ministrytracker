@@ -1,5 +1,5 @@
 "use client";
-import { Check, Undo2, X } from "lucide-react";
+import { Check, MonitorPlay, Undo2, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Avatar } from "./avatars";
@@ -7,7 +7,7 @@ import type { Mark } from "./store";
 import { Bar, Tick } from "./ui";
 
 type Person = { id: string; name: string; sub: string };
-type Way = "present" | "absent";
+type Way = "present" | "absent" | "online";
 
 /** One axis of a spring. Keeps its velocity when the target changes, so a card can be caught and thrown again. */
 class Spring {
@@ -48,7 +48,7 @@ function Card({ person, depth, thrown, hint, onGo, onGone }: { hint: boolean; pe
       c.last = now;
       for (; dt > 0; dt -= 0.004) { c.sx.step(Math.min(dt, 0.004)); c.sy.step(Math.min(dt, 0.004)); }
       paint();
-      const far = Math.abs(c.sx.x) > innerWidth * 0.75 + 200 || c.sy.x > innerHeight * 0.8;
+      const far = Math.abs(c.sx.x) > innerWidth * 0.75 + 200 || Math.abs(c.sy.x) > innerHeight * 0.8;
       if (c.leaving && (far || (c.sx.still && c.sy.still))) return done.current();
       if (c.sx.still && c.sy.still) { c.sx.x = c.sx.to; c.sy.x = c.sy.to; c.sx.v = c.sy.v = 0; paint(); return; }
       c.raf = requestAnimationFrame(frame);
@@ -66,8 +66,9 @@ function Card({ person, depth, thrown, hint, onGo, onGone }: { hint: boolean; pe
     c.leaving = true;
     if (calm()) { el.current!.style.transition = "opacity 150ms"; el.current!.style.opacity = "0"; const t = setTimeout(() => done.current(), 150); return () => clearTimeout(t); }
     c.sx.response = c.sy.response = 0.5;
-    c.sx.to = thrown.way === "present" ? innerWidth + 300 : -innerWidth - 300;
-    c.sy.to = c.sy.x + project(c.sy.v) * 0.5;
+    // Here goes right, absent goes left, online goes up.
+    c.sx.to = thrown.way === "online" ? 0 : thrown.way === "present" ? innerWidth + 300 : -innerWidth - 300;
+    c.sy.to = thrown.way === "online" ? -innerHeight - 300 : c.sy.x + project(c.sy.v) * 0.5;
     animate();
   }, [thrown, animate]);
 
@@ -121,8 +122,8 @@ function Card({ person, depth, thrown, hint, onGo, onGone }: { hint: boolean; pe
   );
 }
 
-/** `undoAt` and `keysAt` are the places in the top and bottom bars where its buttons go. */
-export function Deck({ people, marks, onMark, onDone, undoAt, keysAt }: { undoAt: HTMLElement | null; keysAt: HTMLElement | null; people: Person[]; marks: Record<string, Mark>; onMark: (id: string, m: Mark | null) => void; onDone: () => void }) {
+/** `undoAt` and `keysAt` are the places in the top and bottom bars where its buttons go. `watching` adds Online as a third answer. */
+export function Deck({ watching, people, marks, onMark, onDone, undoAt, keysAt }: { watching: boolean; undoAt: HTMLElement | null; keysAt: HTMLElement | null; people: Person[]; marks: Record<string, Mark>; onMark: (id: string, m: Mark | null) => void; onDone: () => void }) {
   const [queue, setQueue] = useState(() => people.filter((p) => !marks[p.id]).map((p) => p.id));
   const [leaving, setLeaving] = useState<{ id: string; way: Way; n: number; key: string }[]>([]);
   const [past, setPast] = useState<{ id: string; way: Way; was: Mark | null }[]>([]);
@@ -155,12 +156,12 @@ export function Deck({ people, marks, onMark, onDone, undoAt, keysAt }: { undoAt
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement).closest("input, textarea, select, dialog") || e.metaKey || e.ctrlKey || e.altKey) return;
-      const way = ({ ArrowRight: "present", ArrowLeft: "absent" } as Record<string, Way>)[e.key];
+      const way = ({ ArrowRight: "present", ArrowLeft: "absent", ...(watching && { ArrowUp: "online" }) } as Record<string, Way>)[e.key];
       if (way) { e.preventDefault(); act(way); } else if (e.key === "Backspace" || e.key === "z") { e.preventDefault(); undo(); }
     };
     addEventListener("keydown", key);
     return () => removeEventListener("keydown", key);
-  }, [act, undo]);
+  }, [act, undo, watching]);
 
   const marked = people.length - live.length;
   return (
@@ -181,8 +182,9 @@ export function Deck({ people, marks, onMark, onDone, undoAt, keysAt }: { undoAt
       </div>
       <p className="sr-only" aria-live="polite">{top ? `Now: ${byId.get(top)!.name}` : ""}</p>
       {undoAt && createPortal(<button type="button" className="btn btn-text !min-h-11 !px-3 text-[15px] !text-ink" onClick={undo} disabled={!past.length}><Undo2 size={18} strokeWidth={1.75} aria-hidden />Undo</button>, undoAt)}
-      {keysAt && createPortal(top ? <div className="grid grid-cols-2 gap-3">
+      {keysAt && createPortal(top ? <div className={watching ? "grid grid-cols-3 gap-2 [&>.btn]:flex-col [&>.btn]:!gap-0.5 [&>.btn]:!px-1 [&>.btn]:!text-[19px]" : "grid grid-cols-2 gap-3"}>
         <button type="button" className="btn btn-line min-h-16 !rounded-[14px] !border-ring text-[20px] !font-bold" onClick={() => act("absent")}><X size={22} strokeWidth={2.25} aria-hidden />Absent</button>
+        {watching && <button type="button" className="btn btn-line min-h-16 !rounded-[14px] !border-ring !font-bold" onClick={() => act("online")}><MonitorPlay size={22} strokeWidth={2.25} aria-hidden />Online</button>}
         <button type="button" className="btn btn-main min-h-16 !rounded-[14px] text-[20px] !font-bold" onClick={() => act("present")}><Check size={22} strokeWidth={2.25} aria-hidden />Here</button>
       </div> : <button type="button" className="btn btn-main min-h-16 w-full !rounded-[14px] text-[20px]" onClick={onDone}>Continue</button>, keysAt)}
     </div>

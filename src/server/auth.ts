@@ -2,7 +2,7 @@ import { createHash, randomBytes, randomInt, scrypt, timingSafeEqual } from "nod
 import { promisify } from "node:util";
 import { z } from "zod";
 import type { Permission } from "@/shared/rules";
-import { CHURCH_WIDE, ghanaPhone } from "@/shared/rules";
+import { CHURCH_WIDE } from "@/shared/rules";
 import { audit, Oops, query, tx, type Q, type Row } from "./db";
 import { text } from "./sms";
 
@@ -59,14 +59,13 @@ const hasPasskey = async (userId: string) => (await query("SELECT 1 FROM passkey
 const mask = (p: string) => `${p.slice(0, 3)} ••• ••${p.slice(-2)}`;
 let dummy: Promise<string> | undefined;
 
-/** Step 1: username (or phone, for staff) and password. Returns who a code can go to. */
+/** Step 1: username and password. Returns who a code can go to. */
 export async function startLogin(username: string, password: string, ip: string) {
   const name = username.trim().toLowerCase();
   // Only wrong passwords count: a whole congregation may share one connection. The tight limit is per
   // connection, so a stranger guessing at a cell's login can't keep its leader out.
   const undo = [await limit(`ip:${ip}`, 60, 15), await limit(`login:${name}:${ip}`, 10, 15), await limit(`login:${name}`, 100, 15)];
-  const phone = ghanaPhone(name);
-  const [user] = phone ? await query("SELECT u.id, u.name, u.phone, u.password_hash, r.name role FROM users u JOIN roles r ON r.id = u.role_id WHERE u.phone = $1 AND u.active", [phone]) : [];
+  const [user] = await query("SELECT u.id, u.name, u.phone, u.password_hash, r.name role FROM users u JOIN roles r ON r.id = u.role_id WHERE u.username = $1 AND u.active", [name]);
   const [unit] = user ? [] : await query("SELECT a.unit_id, a.password_hash, u.name FROM unit_accounts a JOIN units u ON u.id = a.unit_id WHERE a.username = $1 AND u.archived_at IS NULL", [name]);
   const ok = await checkPassword(password, (user ?? unit)?.password_hash ?? (await (dummy ??= hashPassword("no such account"))));
   if (!ok || !(user ?? unit)) {

@@ -62,7 +62,7 @@ export async function weekWarnings(q: Q, weekId: string) {
      CROSS JOIN units u JOIN levels l ON l.id = u.level_id AND l.holds_members
      LEFT JOIN services e ON e.week_id = $1 AND e.cancelled_at IS NULL AND e.mode <> 'online' AND e.type_id = s.type_id AND e.starts_at::date = s.d
        AND EXISTS (SELECT 1 FROM service_units su WHERE su.service_id = e.id AND su.unit_id = ANY(unit_path(u.id)))
-     WHERE u.archived_at IS NULL GROUP BY 1, s.d, u.id, u.name HAVING count(e.id) <> 1 ORDER BY s.d, u.name`, [weekId]);
+     WHERE u.archived_at IS NULL AND NOT is_optional(u.id) GROUP BY 1, s.d, u.id, u.name HAVING count(e.id) <> 1 ORDER BY s.d, u.name`, [weekId]);
 }
 
 /** Three days before the last week ends, drafts the next one so nobody starts from nothing. */

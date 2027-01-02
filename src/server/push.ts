@@ -49,7 +49,7 @@ export async function sendPushes() {
   }
   // "Remind me at 10pm", unless the report has gone in since.
   for (const l of await query("DELETE FROM push_later WHERE at <= now() RETURNING *")) {
-    const [n] = await query(`SELECT n.* FROM notifications n WHERE n.id = $1 AND EXISTS (SELECT 1 FROM obligations o WHERE o.id::text = split_part(n.dedupe_key, ':', 2) AND o.status = 'expected' AND o.due_at > now())`, [l.notification_id]);
+    const [n] = await query(`SELECT n.* FROM notifications n WHERE n.id = $1 AND EXISTS (SELECT 1 FROM obligations o WHERE o.id::text = split_part(n.dedupe_key, ':', 2) AND o.status = 'expected' AND NOT o.optional AND o.due_at > now())`, [l.notification_id]);
     const subs = n ? await query<Sub>("SELECT endpoint, p256dh, auth FROM push_subscriptions WHERE session_hash = $1", [l.session_hash]) : [];
     if (subs.length) { const body = { ...(await payload(n)), later: null }; for (const s of subs) jobs.push([s, body]); }
   }

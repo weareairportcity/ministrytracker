@@ -36,8 +36,8 @@ export async function syncObligations(q: Q) {
       WHERE w.published_at IS NOT NULL AND m.due_at > now()
     )`;
   await q(`${wanted}
-    INSERT INTO obligations (unit_id, service_id, meeting_id, due_at, first_reminder_at, path)
-    SELECT unit_id, service_id, meeting_id, due_at, COALESCE((SELECT min(r) FROM unnest(reminders) r WHERE r > published_at), published_at), unit_path(unit_id) FROM wanted
+    INSERT INTO obligations (unit_id, service_id, meeting_id, due_at, first_reminder_at, path, optional)
+    SELECT unit_id, service_id, meeting_id, due_at, COALESCE((SELECT min(r) FROM unnest(reminders) r WHERE r > published_at), published_at), unit_path(unit_id), is_optional(unit_id) FROM wanted
     ON CONFLICT DO NOTHING`);
   await q(`${wanted}
     UPDATE obligations o SET due_at = w.due_at, path = unit_path(o.unit_id),
@@ -48,6 +48,24 @@ export async function syncObligations(q: Q) {
   await q(`${wanted}
     UPDATE obligations o SET status = 'cancelled' WHERE o.closed_at IS NULL AND o.status IN ('expected','review_no_meeting') AND o.due_at > now()
       AND NOT EXISTS (SELECT 1 FROM wanted w WHERE w.unit_id = o.unit_id AND (w.service_id = o.service_id OR w.meeting_id = o.meeting_id))`);
+  // Becoming optional covers every open report. Becoming required waits for one not sent yet whose reminders are still to come, so nobody is charged by surprise.
+  await q(`UPDATE obligations SET optional = true, status = CASE WHEN status = 'review_no_meeting' THEN 'excused' ELSE status END WHERE closed_at IS NULL AND NOT optional AND is_optional(unit_id)`);
+  await q("UPDATE obligations SET optional = false WHERE closed_at IS NULL AND optional AND version = 0 AND first_reminder_at > now() AND NOT is_optional(unit_id)");
+}
+
+/** Says whether a unit, and everything under it, has to report. */
+export async function setOptional(q: Q, ctx: Ctx, unitId: string, optional: boolean) {
+  const [u] = await q("SELECT name, parent_id, reports_optional FROM units WHERE id = $1 AND archived_at IS NULL FOR UPDATE", [unitId]);
+  if (!u) throw new Oops(404, "This unit no longer exists.");
+  if (!u.parent_id) throw new Oops(400, "Choose a unit inside the church.");
+  if (u.reports_optional === optional) return;
+  await q("UPDATE units SET reports_optional = $2 WHERE id = $1", [unitId, optional]);
+  await syncObligations(q);
+  const now = Date.now();
+  // Only those it changes something for: not one still covered by a unit above it, or by its own setting.
+  for (const t of await q("SELECT u.id FROM unit_tree($1) t(id) JOIN units u ON u.id = t.id JOIN levels l ON l.id = u.level_id WHERE u.archived_at IS NULL AND (l.holds_members OR l.has_meetings) AND is_optional(u.id) = $2", [unitId, optional]))
+    await notify(q, { unitId: t.id, key: `optional:${t.id}:${now}`, title: optional ? "Your reports are now optional" : "Your reports are needed again", body: optional ? "Send one if you want to. There is no fee if you don't." : "This starts with your next report." });
+  await audit(q, ctx.actor, optional ? "unit.optional" : "unit.required", "unit", unitId, { name: u.name });
 }
 
 /** "Empowered Cell 2, cell meeting" */
@@ -56,6 +74,7 @@ export async function place(q: Q, obligationId: string) { const [o] = await q(`$
 /** Charges the unit once for a missed submission, at the rate in force when it was due. */
 async function charge(q: Q, id: string, actor: string) {
   const [o] = await q(`${OB} WHERE o.id = $1`, [id]);
+  if (o.optional) return false;
   const [login] = await q("SELECT first_issued_at FROM unit_accounts WHERE unit_id = $1", [o.unit_id]);
   // Nobody could have submitted before the login existed.
   if (!login || login.first_issued_at > o.first_reminder_at) return false;
@@ -80,11 +99,12 @@ async function reverse(q: Q, id: string, reason: string, actor: string) {
 
 /** Closes every deadline that has passed. Safe to run at any time, any number of times. */
 export async function closeDue(q: Q) {
-  const due = await q("SELECT id, status, due_at, unit_id FROM obligations WHERE closed_at IS NULL AND due_at <= now() ORDER BY due_at LIMIT 500 FOR UPDATE SKIP LOCKED");
+  const due = await q("SELECT id, status, due_at, unit_id, optional FROM obligations WHERE closed_at IS NULL AND due_at <= now() ORDER BY due_at LIMIT 500 FOR UPDATE SKIP LOCKED");
   let missed = 0;
   for (const o of due) {
     await q(`UPDATE obligations SET closed_at = now(), (leader_name, leader_phone) = (SELECT name, phone FROM leadership_terms WHERE unit_id = $2 AND role = 'leader' AND ended_at IS NULL) WHERE id = $1`, [o.id, o.unit_id]);
     if (o.status !== "expected") continue;
+    if (o.optional) { await q("UPDATE obligations SET status = 'skipped' WHERE id = $1", [o.id]); continue; }
     // If the app was down for over 10 minutes in the last two hours, a person decides, not the clock.
     const [{ gap }] = await q(
       `SELECT max(next - at) > interval '10 minutes' gap FROM (
@@ -101,7 +121,7 @@ export async function closeDue(q: Q) {
 
 export type Submission = {
   submissionId: string; replaces?: string[]; baseVersion: number; finishedAt: string; noMeetingReason?: string;
-  marks: { personId: string; mark: "present" | "absent" | "first_timer" }[];
+  marks: { personId: string; mark: "present" | "absent" | "first_timer" | "online" }[];
   newPeople: { id: string; name: string; phone: string; cellId: string }[];
   visitors: { id: string; name: string; phone: string }[];
   offeringPesewas?: number | null; recipientId?: string | null; hasPhoto?: boolean;
@@ -121,8 +141,8 @@ export async function submit(q: Q, ctx: Ctx, id: string, s: Submission) {
   const inTime = o.now <= o.due_at && !o.closed_at;
   const reopened = o.reopened_until && o.now <= o.reopened_until;
   // Finished before the deadline but only arriving now. The phone's clock can be wrong, so a person decides.
-  const lateSync = !inTime && !reopened && finished <= o.due_at && o.version === 0 && ["expected", "missed", "review_outage"].includes(o.status);
-  if (!inTime && !reopened && !lateSync) throw new Oops(409, o.version ? "The deadline has passed, so this change wasn't saved. The report sent earlier still stands." : "The deadline has passed. Ask an admin to reopen this report.", { code: "closed" });
+  const lateSync = !inTime && !reopened && finished <= o.due_at && o.version === 0 && ["expected", "missed", "review_outage", "skipped"].includes(o.status);
+  if (!inTime && !reopened && !lateSync) throw new Oops(409, o.version ? "The deadline has passed, so this change wasn't saved. The report sent earlier still stands." : o.optional ? "The deadline has passed. It was optional, so there is no fee." : "The deadline has passed. Ask an admin to reopen this report.", { code: "closed" });
   // Our own earlier copy may have arrived without the phone hearing back. Building on it is not a conflict.
   const [own] = s.replaces?.length ? await q("SELECT 1 FROM receipts WHERE obligation_id = $1 AND version = $2 AND submission_id = ANY($3::uuid[])", [id, o.version, s.replaces]) : [];
   if (o.version !== s.baseVersion && !own) throw new Oops(409, `${o.submitted_by} already sent a newer version of this report.`, { code: "conflict", version: o.version });
@@ -151,7 +171,8 @@ export async function submit(q: Q, ctx: Ctx, id: string, s: Submission) {
     }
     for (const p of s.newPeople) await addPerson(q, ctx.actor, { id: p.id, unitId: p.cellId, name: p.name, phone: p.phone });
     // Only people who belong (or belonged) below this unit can be marked by it.
-    const marks = new Map(s.marks.map((m) => [m.personId, m.mark]));
+    // Online is only for optional reports. Anywhere else watching online is absent, even if the rule changed while the report waited on a phone.
+    const marks = new Map(s.marks.map((m) => [m.personId, m.mark === "online" && !o.optional ? "absent" : m.mark]));
     const rows = await q(
       `SELECT p.id, COALESCE(CASE WHEN p.unit_id IN (SELECT unit_tree($1)) THEN p.unit_id END, (SELECT unit_id FROM cell_memberships c WHERE c.person_id = p.id AND c.unit_id IN (SELECT unit_tree($1)) ORDER BY started_at DESC LIMIT 1)) cell
        FROM people p WHERE p.id = ANY($2::uuid[])`, [o.unit_id, [...marks.keys()]]);
@@ -165,7 +186,8 @@ export async function submit(q: Q, ctx: Ctx, id: string, s: Submission) {
   }
 
   const none = s.noMeetingReason !== undefined;
-  const status = lateSync ? "review_late" : none ? "review_no_meeting" : "submitted";
+  // With no fee at stake there is nothing for the office to decide.
+  const status = o.optional ? (none ? "excused" : "submitted") : lateSync ? "review_late" : none ? "review_no_meeting" : "submitted";
   const cash = !none && meeting && s.offeringPesewas! > 0;
   // A confirmed offering stays confirmed unless the money or the person changed.
   const same = o.offering_pesewas === s.offeringPesewas && o.recipient_id === (s.recipientId ?? null);
