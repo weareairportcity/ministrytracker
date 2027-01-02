@@ -107,6 +107,14 @@ test("a missed report: fee, reopening, waiver, and the office screens", async ({
   await shot(pastor, "pastor-settings-optional");
   await pastor.goto(`/#/unit/${cell.id}`);
   await expect(pastor.getByText("Because Test Fellowship's are.")).toBeVisible();
+  const members = pastor.locator("section", { has: pastor.getByRole("heading", { name: /^Members/ }) });
+  await expect(members.getByRole("link").first()).toBeVisible();
+  await shot(pastor, "pastor-cell-members");
+  await members.getByRole("link").first().click();
+  await expect(pastor.getByText("Foundation school")).toBeVisible();
+  await pastor.goto(`/#/unit/${fel.id}`);
+  await expect(members.getByText("Test Cell", { exact: false }).first()).toBeVisible();
+  await shot(pastor, "pastor-fellowship-members");
   const other = await open(browser, phone, fel.token);
   await other.goto("/");
   await expect(other.getByText("Your reports are optional. Send one if you want to.")).toBeVisible();
