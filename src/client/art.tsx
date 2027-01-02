@@ -65,15 +65,17 @@ function A4({ fill, ink, n, tick }: { fill: string; ink: string; n: number; tick
 }
 // Each place the sheets are shown: its size, the sheet's height, where the front one starts, how many on each side, how far apart, the lean, and the drop.
 const FANS = { low: [390, 232, 196, 12, 2, 106, 6, 7], tall: [390, 290, 244, 14, 2, 124, 6, 8], open: [390, 380, 352, 46, 1, 150, 6, 10], card: [320, 140, 150, 14, 2, 82, 6, 5], side: [620, 480, 424, 78, 2, 204, 6, 8], wide: [1440, 430, 404, 36, 3, 262, 4, 6] } as const;
-/** Report sheets, dealt one at a time from the back to the front. The last one is then ticked. */
+/** Report sheets, dealt one at a time from the back to the front. The last one is then ticked. Their size follows the height only, so a wide screen shows more of the fan and never crops the tops. */
 export function Sheets({ at = "tall", className = "" }: { at?: keyof typeof FANS; className?: string }) {
   const [w, h, tall, top, side, gap, lean, drop] = FANS[at], k = tall / 297;
   const all = Array.from({ length: side + 1 }, (_, i) => side - i).flatMap((r) => (r ? [-r, r] : [0]));
   return (
-    <svg aria-hidden viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="xMidYMax slice" className={`block w-full shrink-0 ${className}`} style={{ height: h, "--k": k } as React.CSSProperties}>
+    <div aria-hidden className={`flex w-full shrink-0 justify-center [clip-path:inset(-100vh_-100vw_0)] ${className}`} style={{ height: h }}>
+    <svg viewBox={`0 0 ${w} ${h}`} className="block h-full shrink-0 overflow-visible" style={{ aspectRatio: `${w} / ${h}`, "--k": k } as React.CSSProperties}>
       {all.map((i, n) => { const r = Math.abs(i), [fill, ink] = !r ? ["#ff5406", "#fff"] : r % 2 ? ["#ffb48d", "#5c2000"] : ["#ffe3d5", "#a84a1a"];
         return <g key={i} className="deal" style={{ animationDelay: `${n * 150}ms` }}><g transform={`translate(${w / 2 + i * gap} ${top + tall + drop * r * r}) rotate(${i * lean}) scale(${k.toFixed(4)}) translate(-105 -297)`}><A4 fill={fill} ink={ink} n={n} tick={r ? undefined : (all.length - 1) * 150 + 380} /></g></g>; })}
     </svg>
+    </div>
   );
 }
 
