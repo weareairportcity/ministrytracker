@@ -12,6 +12,7 @@ cp .env.example .env            # set DATABASE_URL
 npm run db:migrate
 npm run db:structure            # PFCCs, groups and fellowships from TACC web
 npm run user:create -- "Your Name" 0241234567 Admin
+npm run passkey:remove -- 0241234567   # only if somebody lost every device with their passkey
 npm run dev                     # http://localhost:3000
 npm run worker                  # second terminal: reminders, deadlines, fees
 ```

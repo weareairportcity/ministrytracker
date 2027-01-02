@@ -68,7 +68,7 @@ Every unit and every person has one short ID, given by the database. It is never
 |---|---|---|
 | For | Any unit with a leader | Admin, Pastor, Staff, External |
 | Belongs to | The unit, so it survives a change of leader | The person |
-| Sign in | Unit username + password, then SMS code | Phone + password, then SMS code |
+| Sign in | Unit username + password, then SMS code | Phone + password, then a passkey, or an SMS code if they have none |
 
 ### Unit sign-in
 
@@ -81,6 +81,14 @@ This keeps the shared login you asked for, while every action still records **wh
 - The device stays signed in for 90 days after its last use.
 - Someone who leads several units gets a switcher and does not sign in again.
 - **Changing a leader** ends the old term, starts the new one, signs out the old leader's devices and requires a new password, in one step. Reports and fees stay with the unit.
+
+### Office sign-in
+
+- **An office sign-in ends after 7 days**, however often it is used. These accounts reach the whole church.
+- **A passkey (fingerprint, face or screen lock) takes the place of the SMS code.** Anyone in the office can add one in their profile. Those who can change accounts or waive fees are asked to, and asked again a week after "Not now".
+- **Once an account has a passkey, SMS codes no longer open it.** Otherwise a stolen SIM would get round the passkey.
+- Adding or removing one needs a sign-in from the last 15 minutes, or the password.
+- **Lost device:** someone who manages accounts can remove the passkeys of another account, which signs it out. Only somebody who can waive fees can do that for the Pastor. If nobody can, `npm run passkey:remove` on the server does it. Two devices each is the best protection.
 
 ### First sign-in
 
@@ -370,7 +378,7 @@ Two decisions protect the store apps: leader screens run on the device rather th
 ### Security and privacy
 
 - Every request is checked on the server against the person's unit and permissions.
-- Passwords are hashed; SMS codes expire, work once and are rate-limited.
+- Passwords are hashed; SMS codes expire, work once and are rate-limited. Passkeys work only on the church's own address, so a copied page can't use them.
 - Photos are private, and location data is removed from them.
 - Changes to people, roles, reports and money go to an append-only audit log.
 - The database is not reachable from the internet. SSH uses keys only.
@@ -417,7 +425,7 @@ The look approved on 1 January 2027. The tokens are in `src/app/globals.css`. In
 4. Only name and contact are required to save a member.
 5. Consistency is calculated automatically, with the thresholds in section 4.
 6. External accounts see totals but not personal details.
-7. Devices stay signed in for 90 days.
+7. Leaders' devices stay signed in for 90 days, office ones for 7.
 8. Extra reminder times are as listed in section 9.
 
 ### Decided on 31 December
