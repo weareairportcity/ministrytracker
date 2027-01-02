@@ -48,7 +48,7 @@ export function Home() {
     const plain = !o && (r.status === "submitted" && !(r.photoExpected && !r.hasPhoto));
     return <Row key={r.id} href={link(r)} lead={o?.problem ? <Tile icon={TriangleAlert} hue="wine" size={28} /> : r.version || o ? <Tick /> : isOpen(r) ? <Hole /> : r.optional ? <Hole /> : <Tile icon={X} hue="wine" size={28} />} title={r.title}
       sub={due && !o ? early(r) ? line(many && r.unit, `Opens ${when(opensAt(r.at))}`) : <>{many && `${r.unit}, `}{left && <span className={!r.optional && until(r) - Date.now() < 864e5 ? "text-danger" : undefined}>{left}</span>}{left && size(r) ? ", " : ""}{size(r) ? `${people(size(r))} to mark` : ""}</>
-        : line(many && r.unit, r.version > 0 && r.receivedAt ? `Sent ${day(r.receivedAt)}, ${r.late ? "late" : "on time"}` : day(r.at), r.version > 0 && !r.noMeetingReason && `${here(r)} here`, r.version > 0 && watched(r) > 0 && `${watched(r)} online`)}
+        : line(many && r.unit, r.version > 0 && r.receivedAt ? `Sent ${day(r.receivedAt)}, ${r.late ? "late" : "on time"}` : day(r.at), r.version > 0 && !r.noMeetingReason && `${here(r)} present`, r.version > 0 && watched(r) > 0 && `${watched(r)} online`)}
       end={plain || (due && r.status === "expected" && !r.optional && !o) ? undefined : <StatusBadge report={r} />} />;
   };
   return (

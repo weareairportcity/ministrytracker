@@ -114,7 +114,7 @@ function Card({ person, depth, thrown, hint, onGo, onGone }: { hint: boolean; pe
         <div className={`relative flex h-full cursor-grab flex-col items-center justify-center gap-6 rounded-[22px] border bg-card p-5 active:cursor-grabbing ${depth ? "border-line" : "border-control shadow-[0_10px_30px_rgb(27_18_18/0.08)]"} ${hint ? "peek" : ""}`}>
           <Avatar name={person.name} size={156} className="max-h-[42%] w-auto object-contain" />
           <div className="text-center"><p className="text-[32px] leading-[1.2] font-semibold tracking-[-0.025em] break-words">{person.name}</p><p className="mt-1.5 text-mute">{person.sub}</p></div>
-          <span className={`${tag} left-5 bg-primary text-white`} style={{ opacity: "var(--p, 0)" }}><Check size={22} strokeWidth={2.5} aria-hidden />Here</span>
+          <span className={`${tag} left-5 bg-primary text-white`} style={{ opacity: "var(--p, 0)" }}><Check size={22} strokeWidth={2.5} aria-hidden />Present</span>
           <span className={`${tag} right-5 bg-ink text-white`} style={{ opacity: "var(--a, 0)" }}><X size={22} strokeWidth={2.5} aria-hidden />Absent</span>
         </div>
       </div>
@@ -185,7 +185,7 @@ export function Deck({ watching, people, marks, onMark, onDone, undoAt, keysAt }
       {keysAt && createPortal(top ? <div className={watching ? "grid grid-cols-3 gap-2 [&>.btn]:flex-col [&>.btn]:!gap-0.5 [&>.btn]:!px-1 [&>.btn]:!text-[19px]" : "grid grid-cols-2 gap-3"}>
         <button type="button" className="btn btn-line min-h-16 !rounded-[14px] !border-ring text-[20px] !font-bold" onClick={() => act("absent")}><X size={22} strokeWidth={2.25} aria-hidden />Absent</button>
         {watching && <button type="button" className="btn btn-line min-h-16 !rounded-[14px] !border-ring !font-bold" onClick={() => act("online")}><MonitorPlay size={22} strokeWidth={2.25} aria-hidden />Online</button>}
-        <button type="button" className="btn btn-main min-h-16 !rounded-[14px] text-[20px] !font-bold" onClick={() => act("present")}><Check size={22} strokeWidth={2.25} aria-hidden />Here</button>
+        <button type="button" className="btn btn-main min-h-16 !rounded-[14px] text-[20px] !font-bold" onClick={() => act("present")}><Check size={22} strokeWidth={2.25} aria-hidden />Present</button>
       </div> : <button type="button" className="btn btn-main min-h-16 w-full !rounded-[14px] text-[20px]" onClick={onDone}>Continue</button>, keysAt)}
     </div>
   );

@@ -18,14 +18,14 @@ export function LiveSlip() {
       {sent ? (
         <div key="sent" className={s.sent}>
           <MarkPrint size={132} />
-          <p role="status"><b>Report sent</b><span>{n} here, {PEOPLE.length - n} absent</span></p>
+          <p role="status"><b>Report sent</b><span>{n} present, {PEOPLE.length - n} absent</span></p>
           <button ref={focus} type="button" className={s.again} onClick={() => turn(false)}>Try it again</button>
         </div>
       ) : (
         <div key="mark" className={s.mark}>
-          <p className={s.ask}><b>Who is here?</b><span>Tap a name to try it</span></p>
+          <p className={s.ask}><b>Who is present?</b><span>Tap a name to try it</span></p>
           <ul>{PEOPLE.map((p) => { const on = here.includes(p); return <li key={p}><button type="button" aria-pressed={on} onClick={() => setHere(on ? here.filter((x) => x !== p) : [...here, p])}><i aria-hidden className={on ? s.tick : s.hole} /><Avatar name={p} size={36} />{p}</button></li>; })}</ul>
-          <div className={s.send}><p aria-live="polite"><b>{n}</b> here</p><button ref={focus} type="button" className={s.button} onClick={() => turn(true)}>Send report</button></div>
+          <div className={s.send}><p aria-live="polite"><b>{n}</b> present</p><button ref={focus} type="button" className={s.button} onClick={() => turn(true)}>Send report</button></div>
         </div>
       )}
     </div>
@@ -33,8 +33,8 @@ export function LiveSlip() {
 }
 
 const VIEWS = [
-  ["List", "list", "Tick down the list", "Everyone in your cell is already there. Tap “Everyone is here”, then untick who is missing.", "A list of six people. Five are ticked as here."],
-  ["Swipe", "swipe", "Or swipe each person", "Right for here, left for absent. There are big buttons too, and Undo if you slip.", "A card for Ama Mensah being swiped to Here."],
+  ["List", "list", "Tick down the list", "Everyone in your cell is already there. Tap “Everyone is present”, then untick who is missing.", "A list of six people. Five are ticked as present."],
+  ["Swipe", "swipe", "Or swipe each person", "Right for present, left for absent. There are big buttons too, and Undo if you slip.", "A card for Ama Mensah being swiped to Present."],
   ["Check", "check", "Look once, then send", "See the totals and who is absent before it goes to the office.", "Totals before sending: 4 members, 1 absent, 1 first timer, 0 visitors."],
 ] as const;
 

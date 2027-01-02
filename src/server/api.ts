@@ -219,9 +219,12 @@ const reportLines = async (q: Q, ctx: Ctx, event: string, roots: string[]) => (a
       (SELECT phone FROM leadership_terms t WHERE t.unit_id=x.unit_id AND t.role='leader' AND t.ended_at IS NULL) phone,
       (SELECT name FROM leadership_terms t WHERE t.unit_id=x.unit_id AND t.role='leader' AND t.ended_at IS NULL) head,
       (SELECT count(*)::int FROM attendance_marks m WHERE m.obligation_id=x.id AND mark IN ('present','first_timer')) + (SELECT count(*)::int FROM visitor_marks v WHERE v.obligation_id=x.id) total,
-      (SELECT count(*)::int FROM attendance_marks m WHERE m.obligation_id=x.id AND mark='online') watched
+      (SELECT count(*)::int FROM attendance_marks m WHERE m.obligation_id=x.id AND mark='online') watched,
+      (SELECT count(*)::int FROM attendance_marks m WHERE m.obligation_id=x.id AND mark='absent') absent,
+      (SELECT count(*)::int FROM attendance_marks m WHERE m.obligation_id=x.id AND mark='first_timer') first,
+      (SELECT count(*)::int FROM visitor_marks v WHERE v.obligation_id=x.id) visitors
     FROM (${OB}) x WHERE (x.service_id=$1 OR x.meeting_id=$1) AND x.path && $2::uuid[] AND x.status<>'cancelled' ORDER BY x.path, x.unit_name`, [event, roots]))
-    .map((o) => ({ ...slim(o), leader: o.leader_name ?? o.head, phone: ctx.kind === "leader" || ctx.perms.has("view.contacts") ? o.phone : null, trail: o.trail ?? [], total: o.total, watched: o.watched }));
+    .map((o) => ({ ...slim(o), leader: o.leader_name ?? o.head, phone: ctx.kind === "leader" || ctx.perms.has("view.contacts") ? o.phone : null, trail: o.trail ?? [], total: o.total, watched: o.watched, absent: o.absent, first: o.first, visitors: o.visitors }));
 add("GET", "events/:id/reports", null, async ({ q, ctx, p, search }) => {
   const unit = search.get("unit");
   if (unit) await needView(q, ctx, unit); else if (ctx.kind === "user") need(ctx, "view.all");

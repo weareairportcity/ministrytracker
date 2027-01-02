@@ -21,7 +21,7 @@ export function Reports({ level }: { level?: string }) {
         {d.rows.length > 0 ? <>
           <Kpis four>
             <Kpi icon={Send} hue="main" label="Reports in" value={sent.length} of={asked} note={d.week!.name} />
-            <Kpi icon={UsersRound} hue="teal" label="Here" value={sent.reduce((n, o) => n + o.total, 0)} note="In the reports sent" />
+            <Kpi icon={UsersRound} hue="teal" label="Present" value={sent.reduce((n, o) => n + o.total, 0)} note="In the reports sent" />
             {money && <Kpi icon={HandCoins} hue="green" label="Offering" value={cedis(sent.reduce((n, o) => n + (o.offering ?? 0), 0))} note="In the reports sent" />}
             <Kpi icon={CalendarDays} hue="yellow" label="No meeting" value={sent.filter((o) => o.noMeetingReason).length} note="They told you why" />
           </Kpis>
@@ -59,7 +59,7 @@ function Services({ all }: { all: Service[] }) {
     {types.length > 1 && <div className="sm:max-w-[300px]"><Select label="Kind of service" value={type} onChange={setType}><option value="">All services</option>{types.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</Select></div>}
     {months.map((m) => <Section key={m} title={m} count={list.filter((s) => month(s.startsAt) === m).length}><List>{list.filter((s) => month(s.startsAt) === m).map((s) => (
       <Row key={s.id} href={s.expected ? `event/${s.id}` : undefined} icon={Church} title={s.name} sub={<>{line(when(s.startsAt), s.venue)}{begun(s) && <span className="block">{line(s.expected > 0 && `${s.submitted} of ${s.expected} reports in`, online(s) !== null && `${online(s)} online`, s.first > 0 && `${s.first} first ${s.first === 1 ? "timer" : "timers"}`)}</span>}</>}
-        end={!begun(s) ? <Badge>Coming up</Badge> : s.mode === "online" ? <Badge tone="info">Online only</Badge> : !s.submitted ? <Badge>No reports yet</Badge> : <span className="shrink-0 text-right tabular-nums"><span className="text-[20px] leading-tight font-semibold">{here(s)}</span><span className="sub block">here</span></span>} />))}</List></Section>)}
+        end={!begun(s) ? <Badge>Coming up</Badge> : s.mode === "online" ? <Badge tone="info">Online only</Badge> : !s.submitted ? <Badge>No reports yet</Badge> : <span className="shrink-0 text-right tabular-nums"><span className="text-[20px] leading-tight font-semibold">{here(s)}</span><span className="sub block">present</span></span>} />))}</List></Section>)}
   </>;
 }
 
