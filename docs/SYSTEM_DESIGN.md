@@ -83,6 +83,7 @@ This keeps the shared login you asked for, while every action still records **wh
 - **Changing a leader** ends the old term, starts the new one, signs out the old leader's devices and requires a new password, in one step. Reports and fees stay with the unit. One tick keeps the old leader as an assistant, with a password of their own.
 - **Each assistant has a password of their own**, used with the unit's username and sent to them by SMS. It is for the first sign-in only: Docket then asks them to choose one. Changing the leader or resetting the unit's password doesn't touch it. Assistants from before this still use the unit's password until they are sent one.
 - **Leaders and assistants are picked from the members list**, so nobody is added twice. Somebody who isn't a member yet can still be typed in.
+- **Starting a new cell** can begin from a member's page. They move to the new cell and lead it. If they already lead their cell, they stay a member there and lead both.
 
 ### Office sign-in
 
