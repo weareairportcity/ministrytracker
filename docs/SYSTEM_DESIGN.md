@@ -448,6 +448,8 @@ The look approved on 1 January 2027. The tokens are in `src/app/globals.css`. In
 **Leader app:** Home, People, Fees, and Units and Overview for those with units below them.
 **Admin:** Overview, Weeks, Reports (one page for each kind of unit that meets), Attendance (Overview, Services), People, Units, Offerings, Fees, Reviews, Accounts, History, Settings.
 
+**Overview:** the boxes at the top (at church, online, first timers, reports in) are for the latest service, and appear at its second reminder, or at its deadline if it has only one. Before that they would only show zeros. "Reports in" gives each unit one line for every kind of report; a service joins once it has started.
+
 Attendance averages services and never adds them up, because the same people come to more than one. The church's own online total is shown apart.
 
 ## 14. Assumptions to confirm
