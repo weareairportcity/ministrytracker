@@ -1,7 +1,8 @@
 "use client";
-import { LogIn, MessageSquareText, Users } from "lucide-react";
+import { Fingerprint, LogIn, MessageSquareText, Users } from "lucide-react";
 import { useState } from "react";
 import { Avatar } from "./avatars";
+import { passkeysHere, signWithPasskey } from "./passkeys";
 import { api, askSignIn, flush, refresh, toast } from "./store";
 import { cx, List, Moment, Problem, Row, Submit, Text, useAction } from "./ui";
 
@@ -23,7 +24,7 @@ function CodeBoxes({ value, onChange, bad }: { value: string; onChange: (v: stri
 }
 
 export function SignIn() {
-  const [step, setStep] = useState<"login" | "who" | "code">("login");
+  const [step, setStep] = useState<"login" | "who" | "code" | "passkey">("login");
   const [username, setUser] = useState(""), [password, setPass] = useState(""), [code, setCode] = useState("");
   const [login, setLogin] = useState<{ challenge: string; people: Who[] } | null>(null);
   const [who, setWho] = useState<Who | null>(null);
@@ -36,6 +37,16 @@ export function SignIn() {
     <Moment key="who" split back={restart} title="Who are you?" sub="We will send you a code by SMS." icon={Users}>
       <List>{login.people.map((p) => <Row key={p.id} onClick={() => a.run(() => sendTo(login.challenge, p))} lead={<Avatar name={p.name} />} title={p.name} sub={`${p.role === "assistant" ? "Assistant" : "Leader"}, ${p.phone}`} />)}</List>
       <Problem error={a.error} />
+    </Moment>
+  );
+  if (step === "passkey" && login) return (
+    <Moment key="passkey" split low back={restart} title="Use your passkey" sub="Your fingerprint, face or screen lock." icon={Fingerprint}>
+      <div className="flex flex-col gap-4">
+        {!passkeysHere() && <p className="lead text-center">This browser can&rsquo;t use passkeys. Open Docket in Chrome or Safari.</p>}
+        <Problem error={a.error} />
+        <Submit pill type="button" busy={a.busy} disabled={!passkeysHere()} onClick={() => a.run(async () => { await signWithPasskey(login.challenge); await refresh(); void flush(); })}>Continue</Submit>
+        <p className="lead text-center">Lost it? Ask the church office.</p>
+      </div>
     </Moment>
   );
   if (step === "code" && login && who) return (
@@ -52,9 +63,10 @@ export function SignIn() {
   return (
     <Moment key="login" split low title="Sign in" sub="Welcome back">
       <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); void a.run(async () => {
-        const l = await api<{ challenge: string; people: Who[] }>("POST", "auth/start", { username, password });
+        const l = await api<{ challenge: string; people: Who[]; passkey: boolean }>("POST", "auth/start", { username, password });
         setLogin(l);
-        if (l.people.length === 1) await sendTo(l.challenge, l.people[0]); else setStep("who");
+        if (l.passkey) setStep("passkey");
+        else if (l.people.length === 1) await sendTo(l.challenge, l.people[0]); else setStep("who");
       }); }}>
         <Text label="Username" hint="Office staff: use your phone number." value={username} onChange={(v) => { setUser(v); a.clear(); }} autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} required />
         <Text label="Password" type="password" value={password} onChange={(v) => { setPass(v); a.clear(); }} error={wrong ? a.error!.message : undefined} autoComplete="current-password" required />

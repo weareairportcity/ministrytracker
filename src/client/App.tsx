@@ -18,6 +18,7 @@ import { MemberPage, People } from "./People";
 import { ReportFlow, ShortLink } from "./ReportFlow";
 import { SettingsPage } from "./Settings";
 import { SignedOut, SignIn } from "./SignIn";
+import { AskPasskey, shouldAskPasskey } from "./passkeys";
 import { can, closeToast, go, signOut, toast, useRoute, useStore, useSync, type Bundle } from "./store";
 import { UnitPage } from "./Units";
 import { ServicePage, WeekPage, Weeks } from "./Weeks";
@@ -81,6 +82,7 @@ function Shell() {
   if (opening) return <div className="flex min-h-dvh flex-col items-center overflow-hidden bg-page" role="status"><div className="flex flex-1 flex-col items-center justify-center gap-5"><MarkFlip key={turn} size={84} /><p className="text-[20px] font-semibold tracking-[-0.015em]">Docket</p></div><Sheets at="open" className="max-w-[620px]" /><span className="sr-only">Opening…</span></div>;
   if (s.phase === "out" || !s.bundle) return s.ended ? <SignedOut /> : <SignIn />;
   if (firstSteps(s.bundle)) return <FirstSteps onEnd={() => again((n) => n + 1)} />;
+  if (!route.length && s.fresh && shouldAskPasskey(s.bundle.me.askPasskey)) return <AskPasskey onEnd={() => again((n) => n + 1)} />;
   if (!route.length && s.fresh && shouldAsk(s.bundle.pushKey)) return <AskAlerts onEnd={() => again((n) => n + 1)} />;
   const items = itemsFor(s.bundle), support = can("support.view") ? SUPPORT : [];
   const leader = s.bundle.me.kind === "leader";

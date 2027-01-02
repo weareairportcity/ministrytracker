@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { cedis, clock, day, opensAt, TZ, when, firstName } from "@/shared/rules";
 import { AlertsRow } from "./alerts";
 import { SignOut } from "./App";
+import { Passkeys } from "./passkeys";
 import { Avatar } from "./avatars";
 import { keepWay, wayKept } from "./First";
 import { early, isOpen, StatusBadge, timeLeft } from "./status";
@@ -76,8 +77,9 @@ export function Me() {
       {leader && <Section title={bundle!.units.length > 1 ? "What you lead" : bundle!.units[0]?.level ?? "Unit"}><List>{bundle!.units.map((u) => <Row key={u.id} href={`unit/${u.id}`} icon={UsersRound} hue="teal" title={u.name} sub={<Code>{u.code}</Code>} />)}</List></Section>}
       {leader && <Section title="How you mark people"><div className="p-3"><Segments label="How you mark people" value={way} onChange={(v) => { setWay(v); keepWay(v); }} options={[["list", "Tap a list"], ["swipe", "Swipe cards"]]} /></div></Section>}
       {!leader && <List><Fact label="Role">{me.role}</Fact><Fact label="Looks after">{me.scope?.map((u) => u.name).join(", ") ?? "The whole church"}</Fact></List>}
+      {!leader && <Passkeys />}
       <AlertsRow />
-      <Tip>You stay signed in on this phone.</Tip>
+      <Tip>{leader ? "You stay signed in on this phone." : "You sign in again every 7 days, to keep the church’s records safe."}</Tip>
       <SignOut />
     </Page>
   );

@@ -9,6 +9,7 @@ const errors: string[] = [];
 async function open(b: Browser, o: object, token: string, permission = "default") {
   const c = await b.newContext(o);
   await c.addCookies([{ name: "docket_session", value: token, url: process.env.APP_URL! }]);
+  await c.addInitScript(() => { if (!localStorage.getItem("docket-passkey-later")) localStorage.setItem("docket-passkey-later", String(Date.now() + 864e5)); });
   await c.addInitScript((first) => {
     let now = localStorage.getItem("test-permission") ?? first;
     Object.defineProperty(Notification, "permission", { get: () => now });
