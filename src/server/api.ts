@@ -10,7 +10,7 @@ import { INCOMPLETE, addPerson, askToReopen, cancelService, decide, movePerson, 
 import * as passkeys from "./passkeys";
 import { goodEndpoint, pushKey } from "./push";
 import { everyone, logs } from "./support";
-import { createWeek, saveService, weekWarnings } from "./weeks";
+import { archiveWeek, createWeek, deleteWeek, mustKeep, openWeek, publishWeek, restoreWeek, saveService, weekWarnings } from "./weeks";
 
 type In = { q: Q; ctx: Ctx; p: Record<string, string>; body: Row; search: URLSearchParams; req: Request };
 type Handler = (i: In) => Promise<unknown>;
@@ -51,8 +51,8 @@ add("GET", "bundle", null, async ({ q, ctx, search, req }) => {
   for (const u of ctx.units) {
     const [info] = await q(
       `SELECT l.holds_members "holdsMembers", l.has_meetings "hasMeetings", (SELECT name FROM leadership_terms WHERE unit_id = u.id AND role='leader' AND ended_at IS NULL) leader,
-        COALESCE((SELECT sum(pesewas) FROM ledger_entries WHERE unit_id = u.id),0)::int balance, EXISTS (SELECT 1 FROM units c WHERE c.parent_id = u.id AND c.archived_at IS NULL) "hasBelow"
-       FROM units u JOIN levels l ON l.id = u.level_id WHERE u.id = $1`, [u.id]);
+        COALESCE((SELECT sum(pesewas) FROM ledger_entries WHERE unit_id = u.id),0)::int balance, EXISTS (SELECT 1 FROM units c WHERE c.parent_id = u.id AND c.archived_at IS NULL) "hasBelow", array_remove(unit_path(u.id), u.id) && $2::uuid[] "within"
+       FROM units u JOIN levels l ON l.id = u.level_id WHERE u.id = $1`, [u.id, ctx.units.map((x) => x.id)]);
     const reports = info.holdsMembers || info.hasMeetings;
     units.push({
       ...u, ...info,
@@ -90,7 +90,7 @@ add("GET", "bundle", null, async ({ q, ctx, search, req }) => {
         WHEN 'details' THEN EXISTS (SELECT 1 FROM people p WHERE ${INCOMPLETE} AND p.unit_id::text = split_part(dedupe_key, ':', 2))
         WHEN 'offering' THEN EXISTS (SELECT 1 FROM obligations o WHERE o.id::text = split_part(dedupe_key, ':', 2) AND o.offering_status = 'pending' AND o.recipient_id = user_id)
         WHEN 'ask' THEN EXISTS (SELECT 1 FROM obligations o WHERE o.id::text = split_part(dedupe_key, ':', 2) AND o.status = 'missed' AND COALESCE(o.reopened_until < now(), true))
-        WHEN 'publish' THEN EXISTS (SELECT 1 FROM weeks w WHERE w.id::text = split_part(dedupe_key, ':', 2) AND w.published_at IS NULL)
+        WHEN 'publish' THEN EXISTS (SELECT 1 FROM weeks w WHERE w.id::text = split_part(dedupe_key, ':', 2) AND w.published_at IS NULL AND w.archived_at IS NULL)
         ELSE false END todo
       FROM notifications WHERE ${mine[0]} ORDER BY id DESC LIMIT 30`, [mine[1]]),
   };
@@ -179,8 +179,9 @@ const mineAll = async (q: Q, ctx: Ctx, ids: string[]) => { for (const o of await
 add("GET", "overview", null, async ({ q, ctx, search }) => {
   const unit = search.get("unit") || (await rootsOf(q, ctx))[0];
   await needView(q, ctx, unit);
-  const weeks = await q("SELECT id, name, starts_on, ends_on FROM weeks WHERE published_at IS NOT NULL ORDER BY starts_on DESC LIMIT 60");
-  const week = weeks.find((w) => w.id === search.get("week")) ?? weeks.find((w) => Date.parse(w.starts_on) <= Date.now()) ?? weeks[0];
+  // The office can still look back at an archived week; it is never the one shown first while there is another.
+  const weeks = await q("SELECT id, name, starts_on, ends_on, archived_at IS NOT NULL archived FROM weeks WHERE published_at IS NOT NULL AND (archived_at IS NULL OR $1) ORDER BY archived_at IS NOT NULL, starts_on DESC LIMIT 60", [ctx.kind === "user"]);
+  const week = weeks.find((w) => w.id === search.get("week")) ?? weeks.find((w) => !w.archived && Date.parse(w.starts_on) <= Date.now()) ?? weeks[0];
   const [head] = await q("SELECT u.id, u.name, l.name level, u.parent_id FROM units u JOIN levels l ON l.id=u.level_id WHERE u.id=$1", [unit]);
   if (!week) return { unit: head, weeks: [], week: null, events: [] };
   const rows = await q(
@@ -395,15 +396,15 @@ add("PATCH", "people/:id", personIn.partial().extend({ archive: z.literal(true).
 // Weeks and services ---------------------------------------------------------
 add("GET", "weeks", null, async ({ q, ctx }) => {
   need(ctx, "view.all");
-  return q("SELECT w.*, (SELECT count(*)::int FROM services s WHERE s.week_id=w.id AND s.cancelled_at IS NULL) services FROM weeks w ORDER BY starts_on DESC LIMIT 60");
+  return q("SELECT w.*, (SELECT count(*)::int FROM services s WHERE s.week_id=w.id AND s.cancelled_at IS NULL) services FROM weeks w ORDER BY archived_at IS NOT NULL, starts_on DESC LIMIT 60");
 });
 add("GET", "weeks/:id", null, async ({ q, ctx, p }) => {
   need(ctx, "view.all");
   const [w] = await q("SELECT * FROM weeks WHERE id=$1", [p.id]);
   if (!w) throw new Oops(404, "This week no longer exists.");
   return {
-    ...w, meetings: await q("SELECT m.*, l.name level FROM week_meetings m JOIN levels l ON l.id=m.level_id WHERE week_id=$1 ORDER BY l.rank", [p.id]),
-    services: await q("SELECT s.*, t.name type, ARRAY(SELECT unit_id FROM service_units WHERE service_id=s.id) unit_ids FROM services s JOIN service_types t ON t.id=s.type_id WHERE week_id=$1 ORDER BY starts_at", [p.id]),
+    ...w, keep: await mustKeep(q, p.id), meetings: await q("SELECT m.*, l.name level FROM week_meetings m JOIN levels l ON l.id=m.level_id WHERE week_id=$1 ORDER BY l.rank", [p.id]),
+    services: await q("SELECT s.*, t.name type, ARRAY(SELECT unit_id FROM service_units WHERE service_id=s.id) unit_ids, ARRAY(SELECT u.name FROM service_units x JOIN units u ON u.id=x.unit_id JOIN levels l ON l.id=u.level_id WHERE x.service_id=s.id ORDER BY l.rank, u.sort, u.name COLLATE by_number) for_units, EXISTS (SELECT 1 FROM service_units x JOIN units u ON u.id=x.unit_id WHERE x.service_id=s.id AND u.parent_id IS NULL) joint FROM services s JOIN service_types t ON t.id=s.type_id WHERE week_id=$1 ORDER BY starts_at", [p.id]),
     types: await q("SELECT * FROM service_types ORDER BY weekday, name"), warnings: ctx.scope ? [] : await weekWarnings(q, p.id), // about the whole church, for whoever plans the week
   };
 });
@@ -415,6 +416,7 @@ add("POST", "weeks", z.object({ name: text(60), startsOn: date, copyFrom: id.nul
 });
 add("PATCH", "weeks/:id", z.object({ name: text(60).optional(), publish: z.literal(true).optional(), meetings: z.array(z.object({ id, enabled: z.boolean(), dueAt: z.iso.datetime(), reminders: z.array(z.iso.datetime()).max(6) })).optional() }), async ({ q, ctx, p, body }) => {
   need(ctx, "weeks.manage");
+  await openWeek(q, p.id);
   if (body.name) await q("UPDATE weeks SET name=$2 WHERE id=$1", [p.id, body.name]);
   for (const m of body.meetings ?? []) {
     const [old] = await q("SELECT due_at, enabled FROM week_meetings WHERE id=$1 AND week_id=$2", [m.id, p.id]);
@@ -423,11 +425,26 @@ add("PATCH", "weeks/:id", z.object({ name: text(60).optional(), publish: z.liter
     if (old.due_at < new Date() && (old.enabled !== m.enabled || +old.due_at !== Date.parse(m.dueAt))) throw new Oops(409, "That meeting's deadline has passed, so it can't be changed.");
     await q("UPDATE week_meetings SET enabled=$2, due_at=$3, reminders=$4 WHERE id=$1", [m.id, m.enabled, m.dueAt, m.reminders]);
   }
-  if (body.publish) await q("UPDATE weeks SET published_at=COALESCE(published_at, now()) WHERE id=$1", [p.id]);
+  if (body.publish) await publishWeek(q, p.id);
   await syncObligations(q);
   await audit(q, ctx.actor, body.publish ? "week.publish" : "week.change", "week", p.id, body);
   return {};
 });
+add("DELETE", "weeks/:id", null, async ({ q, ctx, p }) => {
+  need(ctx, "weeks.manage");
+  const name = await deleteWeek(q, p.id);
+  await audit(q, ctx.actor, "week.delete", "week", p.id, { name });
+  return {};
+});
+for (const [path, fn] of [["archive", archiveWeek], ["restore", restoreWeek]] as const)
+  add("POST", `weeks/:id/${path}`, null, async ({ q, ctx, p }) => {
+    need(ctx, "weeks.manage");
+    const name = await fn(q, p.id);
+    await audit(q, ctx.actor, `week.${path}`, "week", p.id, { name });
+    return {};
+  });
+/** Refuses a service in an archived week. */
+const openService = async (q: Q, service: string) => { const [s] = await q("SELECT week_id FROM services WHERE id = $1", [service]); if (s) await openWeek(q, s.week_id); };
 const serviceIn = z.object({ weekId: id, typeId: id, name: text(80), date, time, venue: z.string().trim().max(120), mode: z.enum(["onsite", "online", "both"]), reminders: z.array(time).max(6), due: time, unitIds: z.array(id).min(1, "Choose who is expected").max(500) });
 for (const [m, path] of [["POST", "services"], ["PATCH", "services/:id"]])
   add(m, path, serviceIn, async ({ q, ctx, p, body }) => {
@@ -436,9 +453,10 @@ for (const [m, path] of [["POST", "services"], ["PATCH", "services/:id"]])
     await audit(q, ctx.actor, p.id ? "service.change" : "service.create", "service", s, { name: body.name });
     return { id: s };
   });
-add("POST", "services/:id/cancel", null, async ({ q, ctx, p }) => { need(ctx, "weeks.manage"); await cancelService(q, ctx, p.id); return {}; });
+add("POST", "services/:id/cancel", null, async ({ q, ctx, p }) => { need(ctx, "weeks.manage"); await openService(q, p.id); await cancelService(q, ctx, p.id); return {}; });
 add("POST", "services/:id/online", z.object({ total: z.int().min(0).max(1_000_000) }), async ({ q, ctx, p, body }) => {
   need(ctx, "online.enter");
+  await openService(q, p.id);
   const [s] = await q("UPDATE services SET online_total=$2, online_by=$3 WHERE id=$1 AND mode<>'onsite' AND cancelled_at IS NULL RETURNING id", [p.id, body.total, ctx.name]);
   if (!s) throw new Oops(409, "This service isn't online.");
   await audit(q, ctx.actor, "service.online", "service", p.id, body);
