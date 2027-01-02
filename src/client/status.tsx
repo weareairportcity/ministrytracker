@@ -34,6 +34,8 @@ export function StatusBadge({ report }: { report: Report }) {
 export const dueText = (r: Report) => (+new Date(r.dueAt) > Date.now() ? `Due ${when(r.dueAt)}` : r.reopenedUntil && +new Date(r.reopenedUntil) > Date.now() ? `Open until ${when(r.reopenedUntil)}` : `Was due ${when(r.dueAt)}`);
 /** Still to come from somebody who has to send it. */
 export const isMissing = (r: Report) => !r.optional && ["expected", "missed"].includes(r.status);
+/** Missing it costs nothing: an optional unit, or a week without fees. A fee already charged still counts. */
+export const noFee = (r: Report) => !r.owed && (r.optional || r.fines === false);
 /** How long is left, in the largest whole unit. */
 export function timeLeft(r: Report) {
   const end = +new Date(r.dueAt) > Date.now() ? r.dueAt : r.reopenedUntil;

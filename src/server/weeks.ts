@@ -9,10 +9,10 @@ const plus = (date: string, days: number) => new Date(Date.parse(`${date}T00:00Z
 /** The date of a weekday (0 Sunday) inside a week starting on `start`. */
 const on = (start: string, weekday: number) => plus(start, (weekday - new Date(`${start}T00:00Z`).getUTCDay() + 7) % 7);
 
-export async function createWeek(q: Q, name: string, startsOn: string, copyFrom?: string) {
+export async function createWeek(q: Q, name: string, startsOn: string, copyFrom?: string, fines = true) {
   const [clash] = await q("SELECT name FROM weeks WHERE starts_on <= $1::date + 6 AND ends_on >= $1::date AND archived_at IS NULL", [startsOn]);
   if (clash) throw new Oops(409, `Those dates overlap with ${clash.name}.`);
-  const [w] = await q("INSERT INTO weeks (name, starts_on, ends_on) VALUES ($1,$2,$2::date + 6) RETURNING id", [name, startsOn]);
+  const [w] = await q("INSERT INTO weeks (name, starts_on, ends_on, fines) VALUES ($1,$2,$2::date + 6,$3) RETURNING id", [name, startsOn, fines]);
   const [old] = copyFrom ? await q("SELECT starts_on FROM weeks WHERE id = $1", [copyFrom]) : [];
   if (old) {
     const shift = `make_interval(days => ${(Date.parse(startsOn) - Date.parse(old.starts_on)) / DAY})`;

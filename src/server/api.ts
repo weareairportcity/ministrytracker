@@ -102,7 +102,7 @@ add("GET", "bundle", null, async ({ q, ctx, search, req }) => {
 const LEADS = "EXISTS (SELECT 1 FROM leadership_terms t WHERE t.person_id=p.id AND t.unit_id=p.unit_id AND t.role='leader' AND t.ended_at IS NULL)";
 const slim = (o: Row): Row => ({
   id: o.id, unitId: o.unit_id, unit: o.unit_name, level: o.level_name, kind: o.service_id ? "service" : "meeting", title: o.title, venue: o.venue, at: o.happens_at, dueAt: o.due_at, weekId: o.week_id,
-  status: o.status, optional: o.optional, late: o.late, reopenedUntil: o.reopened_until, version: o.version, submittedBy: o.submitted_by, finishedAt: o.finished_at, receivedAt: o.received_at, leader: o.leader_name,
+  status: o.status, optional: o.optional, fines: o.fines, late: o.late, reopenedUntil: o.reopened_until, version: o.version, submittedBy: o.submitted_by, finishedAt: o.finished_at, receivedAt: o.received_at, leader: o.leader_name,
   noMeetingReason: o.no_meeting_reason, offering: o.offering_pesewas, recipientId: o.recipient_id, recipient: o.recipient_name, offeringStatus: o.offering_status, offeringNote: o.offering_note,
   eventId: o.service_id ?? o.meeting_id, photoExpected: o.photo_expected, hasPhoto: Boolean(o.photo_key), reviewNote: o.review_note, owed: o.owed,
 });
@@ -438,16 +438,18 @@ add("GET", "weeks/:id", null, async ({ q, ctx, p }) => {
     types: await q("SELECT * FROM service_types ORDER BY weekday, name"), warnings: ctx.scope ? [] : await weekWarnings(q, p.id), // about the whole church, for whoever plans the week
   };
 });
-add("POST", "weeks", z.object({ name: text(60), startsOn: date, copyFrom: id.nullish() }), async ({ q, ctx, body }) => {
+add("POST", "weeks", z.object({ name: text(60), startsOn: date, copyFrom: id.nullish(), fines: z.boolean().default(true) }), async ({ q, ctx, body }) => {
   need(ctx, "weeks.manage");
-  const week = await createWeek(q, body.name, body.startsOn, body.copyFrom ?? undefined);
+  const week = await createWeek(q, body.name, body.startsOn, body.copyFrom ?? undefined, body.fines);
   await audit(q, ctx.actor, "week.create", "week", week, body);
   return { id: week };
 });
-add("PATCH", "weeks/:id", z.object({ name: text(60).optional(), publish: z.literal(true).optional(), meetings: z.array(z.object({ id, enabled: z.boolean(), dueAt: z.iso.datetime(), reminders: z.array(z.iso.datetime()).max(6) })).optional() }), async ({ q, ctx, p, body }) => {
+add("PATCH", "weeks/:id", z.object({ name: text(60).optional(), publish: z.literal(true).optional(), fines: z.boolean().optional(), meetings: z.array(z.object({ id, enabled: z.boolean(), dueAt: z.iso.datetime(), reminders: z.array(z.iso.datetime()).max(6) })).optional() }), async ({ q, ctx, p, body }) => {
   need(ctx, "weeks.manage");
   await openWeek(q, p.id);
   if (body.name) await q("UPDATE weeks SET name=$2 WHERE id=$1", [p.id, body.name]);
+  // From now on: what was already charged stays, and only the Pastor can take it away.
+  if (body.fines !== undefined) await q("UPDATE weeks SET fines=$2 WHERE id=$1", [p.id, body.fines]);
   for (const m of body.meetings ?? []) {
     const [old] = await q("SELECT due_at, enabled FROM week_meetings WHERE id=$1 AND week_id=$2", [m.id, p.id]);
     if (!old) throw new Oops(404, "This week changed. Refresh and try again.");
