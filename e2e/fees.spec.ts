@@ -190,5 +190,20 @@ test("a missed report: fee, reopening, waiver, and the office screens", async ({
   await shot(leader, "leader-signed-out");
   await leader.getByRole("button", { name: "Sign in" }).click();
   await expect(leader.getByLabel("Password", { exact: true })).toBeVisible();
+
+  // A new leader, with the old one kept as an assistant.
+  await pastor.goto(`/#/unit/${cell.id}`);
+  await pastor.getByRole("button", { name: "Change leader" }).click();
+  const swap = pastor.getByRole("dialog");
+  await swap.getByLabel("Name").fill("Abena Newlead");
+  await swap.getByLabel("Phone number").fill("0240000119");
+  await swap.getByRole("checkbox", { name: /^Keep .* as an assistant/ }).check();
+  await shot(pastor, "pastor-change-leader");
+  await swap.getByRole("button", { name: "Save" }).click();
+  await pastor.getByRole("button", { name: "Done" }).click();
+  await expect(pastor.getByText(/^Assistant, TACCP/)).toBeVisible();
+  await expect(pastor.getByText("Abena Newlead").first()).toBeVisible();
+  await expect(members.getByText("Abena Newlead")).toBeVisible(); // the list below keeps up
+  await shot(pastor, "pastor-leader-changed");
   expect(errors).toEqual([]);
 });
