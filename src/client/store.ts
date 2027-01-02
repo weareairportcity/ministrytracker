@@ -55,9 +55,12 @@ export class ApiError extends Error {
 }
 /** status 0 means the server was never reached. */
 export async function api<T = Record<string, unknown>>(method: string, path: string, body?: unknown, raw?: BodyInit): Promise<T> {
-  let res: Response;
-  try {
+  let res!: Response;
+  // While a new version starts, the address answers 502 for a few seconds. Asking again is safe for anything that lands the same twice.
+  for (let n = 1; n <= 7; n++) try {
     res = await fetch(`/api/v1/${path}`, { method, headers: raw ? { "Content-Type": "image/jpeg" } : body === undefined ? {} : { "Content-Type": "application/json" }, body: raw ?? (body === undefined ? undefined : JSON.stringify(body)), signal: AbortSignal.timeout(raw ? 90_000 : 25_000) });
+    if (res.status < 502 || res.status > 504 || method === "POST" || res.headers.get("content-type")?.includes("json") || n === 7) break;
+    await new Promise((ok) => setTimeout(ok, 2500));
   } catch { set({ online: false }); throw new ApiError(0, "No connection. Try again when you have signal."); }
   // A captive wifi page answers 200 with HTML: that isn't the server either.
   const data = await res.json().catch(() => null);
