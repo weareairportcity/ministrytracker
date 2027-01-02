@@ -285,6 +285,11 @@ describe("units whose reports are optional", () => {
     const o = await ob(cell.id, "service");
     expect(await cell.api("POST", `reports/${o.id}/submit`, report({ marks: [{ personId: person, mark: "present" }] }))).toMatchObject({ status: 200, state: "submitted" });
     expect((await admin.api("GET", "overview")).events).toMatchObject([{ expected: 1, submitted: 1, present: 1 }]);
+    // Its totals go at the top from the second reminder, or the deadline when there is only one.
+    const shown = async () => (await admin.api("GET", "overview")).events[0].totalsAt, [{ due }] = await query("SELECT due_at due FROM services WHERE id=$1", [o.service_id]);
+    expect(await shown()).toBe(due.toISOString());
+    await query("UPDATE services SET reminders = ARRAY[due_at - interval '1 hour', due_at - interval '3 hours', due_at - interval '2 hours'] WHERE id=$1", [o.service_id]);
+    expect(await shown()).toBe(new Date(+due - 2 * 3600e3).toISOString());
     // Nothing to decide about a meeting that didn't happen.
     expect(await cell.api("POST", `reports/${(await ob(cell.id, "meeting")).id}/submit`, report({ noMeetingReason: "Everyone travelled" }))).toMatchObject({ state: "excused" });
     expect((await admin.api("GET", "reviews")) as unknown).toHaveLength(0);

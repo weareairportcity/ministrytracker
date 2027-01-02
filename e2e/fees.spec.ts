@@ -76,6 +76,18 @@ test("a missed report: fee, reopening, waiver, and the office screens", async ({
   await pastor.goto("/");
   await expect(pastor.getByText("Reports in").first()).toBeVisible();
   await shot(pastor, "pastor-overview");
+  // A service's totals wait for its second reminder. Before that they would only be zeros.
+  const was = await query("SELECT id, starts_at, reminders FROM services");
+  await query("UPDATE services SET starts_at = now() - interval '3 hours', reminders = ARRAY[now() - interval '2 hours', now() + interval '1 hour']");
+  await pastor.reload();
+  await expect(pastor.getByText("Reports in").first()).toBeVisible();
+  await expect(pastor.getByText("First timers", { exact: true })).toHaveCount(0);
+  await shot(pastor, "pastor-overview-before");
+  await query("UPDATE services SET reminders = ARRAY[now() - interval '2 hours', now() - interval '1 minute']");
+  await pastor.reload();
+  await expect(pastor.getByText("First timers", { exact: true })).toBeVisible();
+  await shot(pastor, "pastor-overview-after");
+  for (const w of was) await query("UPDATE services SET starts_at=$2, reminders=$3 WHERE id=$1", [w.id, w.starts_at, w.reminders]);
   await pastor.goto(`/#/fees/${cell.id}`);
   await pastor.getByRole("button", { name: "Waive" }).click();
   await pastor.getByLabel("Reason").fill("First week");
