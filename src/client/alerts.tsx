@@ -1,7 +1,8 @@
 "use client";
-import { Bell, CalendarClock, HandCoins, LockOpen, Share, Smartphone, SquarePlus, X } from "lucide-react";
+import { Bell, CalendarClock, HandCoins, LockOpen, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Mark } from "./art";
+import { apple } from "./HomeScreen";
 import { look } from "./Notices";
 import { api, closeBanner, installed, toast, useStore, where } from "./store";
 import { List, Moment, Problem, Row, Submit, Tile, useAction, type Hue } from "./ui";
@@ -9,7 +10,6 @@ import { List, Moment, Problem, Row, Submit, Tile, useAction, type Hue } from ".
 const ASKED = "docket-alerts";
 const asked = () => { try { return localStorage.getItem(ASKED); } catch { return "no"; } };
 const keepAsked = () => { try { localStorage.setItem(ASKED, "no"); } catch { /* private mode: asked again next time */ } };
-const apple = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 
 /** "home": an iPhone only gives alerts to an app on its Home Screen. */
 export type Alerts = "none" | "home" | "ask" | "on" | "off";
@@ -38,20 +38,18 @@ async function turnOn(key: string) {
 }
 
 /** Ask once, in our words, before the phone asks in its own: a "no" to the phone is hard to take back. */
-export const shouldAsk = (key: string | null | undefined) => !asked() && ["ask", "home"].includes(alertsHere(key));
+export const shouldAsk = (key: string | null | undefined) => !asked() && alertsHere(key) === "ask";
 export function AskAlerts({ onEnd }: { onEnd: () => void }) {
   const { bundle } = useStore();
-  const key = bundle!.pushKey!, leader = bundle!.me.kind === "leader", home = alertsHere(key) === "home";
+  const key = bundle!.pushKey!, leader = bundle!.me.kind === "leader";
   const a = useAction();
   const end = () => { keepAsked(); onEnd(); };
-  const why: [typeof Bell, Hue, string][] = home ? [[Share, "main", "Tap Share in Safari"], [SquarePlus, "teal", "Tap Add to Home Screen"], [Smartphone, "violet", "Open Docket from there"]]
-    : leader ? [[CalendarClock, "yellow", "When a report is due"], [HandCoins, "green", "When your offering is confirmed"], [LockOpen, "teal", "When a late report is opened"]]
+  const why: [typeof Bell, Hue, string][] = leader ? [[CalendarClock, "yellow", "When a report is due"], [HandCoins, "green", "When your offering is confirmed"], [LockOpen, "teal", "When a late report is opened"]]
     : [[LockOpen, "teal", "When a leader asks to send a late report"], [HandCoins, "green", "When somebody gives you an offering"], [CalendarClock, "yellow", "When a week is not published"]];
   return (
-    <Moment title={home ? "Put Docket on your Home Screen" : "Get reminders on this phone"} sub={home ? "Then it can remind you about reports." : leader ? "So you don’t forget a report." : "So nobody waits for you."}
+    <Moment title="Get reminders on this phone" sub={leader ? "So you don’t forget a report." : "So nobody waits for you."}
       top={<div aria-hidden className="alert-in mx-5 mb-16 flex w-[calc(100%-40px)] max-w-[360px] items-start gap-3 self-center rounded-[22px] bg-card p-3.5"><span className="grid size-10 shrink-0 place-items-center rounded-[10px] bg-tint"><Mark size={26} /></span><span className="min-w-0 flex-1"><span className="flex justify-between text-[13px] text-mute"><span className="font-medium">Docket</span>now</span><span className="block leading-[1.4] font-bold">{leader ? "Cell meeting is due tonight" : "Empowered wants to send a late report"}</span><span className="block text-[15px] leading-[1.4] text-note">{leader ? "Send it before 11:59pm." : "Kojo asks you to open it."}</span></span></div>}
-      foot={home ? <button type="button" className="btn pill" onClick={end}>Got it</button>
-        : <><Problem error={a.error} /><Submit pill type="button" busy={a.busy} onClick={() => a.run(async () => { if (await turnOn(key)) toast("Reminders are on"); end(); })}>Turn on</Submit><button type="button" className="quiet" onClick={end}>Not now</button></>}>
+      foot={<><Problem error={a.error} /><Submit pill type="button" busy={a.busy} onClick={() => a.run(async () => { if (await turnOn(key)) toast("Reminders are on"); end(); })}>Turn on</Submit><button type="button" className="quiet" onClick={end}>Not now</button></>}>
       <ul className="rows">{why.map(([I, hue, label]) => <li key={label} className="flex min-h-[56px] items-center gap-3 font-medium"><Tile icon={I} hue={hue} />{label}</li>)}</ul>
     </Moment>
   );

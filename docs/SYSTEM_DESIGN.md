@@ -93,6 +93,11 @@ This keeps the shared login you asked for, while every action still records **wh
 
 ### First sign-in
 
+**On a phone or tablet, Docket is used from the Home Screen.** Straight after the code, a page shows how to add it, with the steps for that phone, and nothing else opens until Docket is opened from there. Where the browser allows it, one button does it. Inside another app's browser (Facebook, for example) it shows how to open Safari or Chrome first. Computers are not asked.
+
+- It comes before the new password because an iPhone may ask for a second sign-in inside the Home Screen app.
+- After 20 seconds there is a way past for a phone that can't do it. It lasts a day, so nobody misses a report and is charged because of their phone. Without signal the page doesn't show.
+
 A leader's first sign-in goes: welcome, **new password (required)**, list or swipe for attendance, add the first few people, all set. The last two choices can be skipped. The new password is already enforced by the server: nothing else opens until it is chosen. After a login is reset, steps already done are skipped. The last screen shows the person's ID and their unit's ID. If they came from a reminder link, the button opens that report.
 
 ### Roles

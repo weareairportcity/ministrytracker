@@ -23,7 +23,7 @@ const Step = ({ ticked, note, tone }: { ticked: number; note: string; tone?: "wa
 const HOLDS = [["Who came", "Tick a list or swipe, one person at a time."], ["New people", "A name and a number is enough. The rest can wait."], ["Visitors", "Just the count, for the day."], ["Offering", "The amount, and who you gave it to. They confirm it."], ["A photo", "One picture of your meeting."]];
 const ASKED = [
   ["What if there is no signal?", "Take attendance as usual. It stays on your phone, and sends when you are back online with Docket open."],
-  ["Do I need to install it?", "No. It opens in your phone’s browser. You can add it to your home screen so it opens like any other app."],
+  ["Do I need to install it?", "On a phone, yes, and it takes a minute. Docket shows you how after you sign in. On a computer it opens in the browser."],
   ["When can I start?", "One hour before the service begins."],
   ["When are reports due?", "Cell and fellowship meetings by Saturday, 11:59pm. Sunday service by Sunday, 11:59pm. Wednesday service by Wednesday, 11pm. Docket reminds you before then."],
   ["What if I miss it?", "A missed report adds a fee of GHS 100. Only the Pastor can remove it."],
