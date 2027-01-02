@@ -239,7 +239,7 @@ stateDiagram-v2
   - Turning it on covers reports that are still open. Fees already charged stay, as only the Pastor can waive them.
   - Turning it off starts with the next report whose reminders haven't begun, so nobody is charged by surprise.
   - Leaders can't change it, for themselves or for units under them.
-  - Their attendance has a third answer, **Online**. Someone marked online is not absent, and is shown apart from those who were here. Anyone not marked is still absent.
+  - Their attendance has a third answer, **Online**. Someone marked online is not absent, and is shown apart from those who were present. Anyone not marked is still absent.
 - "No meeting" applies to cell and fellowship meetings, not services.
 
 ### Offering
@@ -251,13 +251,13 @@ The leader picks the receiving staff member from a list: the office accounts tha
 One screen, two modes. Switching modes keeps every mark.
 
 **List (default)**
-- Tap whoever is here, or "Everyone is here" and then tap whoever is not. Anyone not tapped counts as absent; the foot of the screen says how many.
+- Tap whoever is present, or "Everyone is present" and then tap whoever is not. Anyone not tapped counts as absent; the foot of the screen says how many.
 - Search appears for larger cells.
 - On an optional report each person also has an Online button.
 
 **Swipe**
-- Right is here, left is absent. Undo brings the last card back.
-- Visible Absent and Here buttons. Arrow keys on a laptop.
+- Right is present, left is absent. Undo brings the last card back.
+- Visible Absent and Present buttons. Arrow keys on a laptop.
 - On an optional report there is an Online button between them, and the up arrow.
 
 **Both**
@@ -433,7 +433,7 @@ The look approved on 1 January 2027. The tokens are in `src/app/globals.css`. In
 - Labels are pale pills with a solid round icon, so the meaning never rests on colour alone.
 - Short, plain English on every screen.
 - Main buttons are 48px or more; every touch target is at least 44px. Input text is 16px, which stops iPhones zooming in.
-- Here is a filled tick; not here is an empty ring. Neither relies on colour alone.
+- Present is a filled tick; not present is an empty ring. Neither relies on colour alone.
 - A floating round bar on phones; a sidebar on laptops.
 - Swipes follow the finger and can be interrupted. Reduced-motion settings are respected.
 
@@ -443,7 +443,7 @@ The look approved on 1 January 2027. The tokens are in `src/app/globals.css`. In
 - Leaders stay signed in while they use the app. The 90 days start again at each visit.
 - "Given to" starts with the person who received the last offering.
 - A leader who missed a deadline can ask the office to reopen the report with one tap.
-- On the attendance list, only people who are here need a tap. Everyone else is listed by name as absent before anything is sent.
+- On the attendance list, only people who are present need a tap. Everyone else is listed by name as absent before anything is sent.
 
 **Leader app:** Home, People, Fees, and Units and Overview for those with units below them.
 **Admin:** Overview, Weeks, Reports (one page for each kind of unit that meets), Attendance (Overview, Services), People, Units, Offerings, Fees, Reviews, Accounts, History, Settings.
