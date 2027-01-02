@@ -5,7 +5,7 @@ import * as auth from "./auth";
 import { need, needManage, needView, type Ctx } from "./auth";
 import { issueLogin, setLeader } from "./leaders";
 import { checkPayment, paymentsReady, sendPaymentCode, startPayment } from "./moolre";
-import { readPhoto, savePhoto } from "./photos";
+import { photoType, readPhoto, savePhoto } from "./photos";
 import { INCOMPLETE, addPerson, askToReopen, cancelService, decide, movePerson, notify, OB, place, reopen, setOptional, submit, syncObligations, waive } from "./reports";
 import * as passkeys from "./passkeys";
 import { goodEndpoint, pushKey } from "./push";
@@ -47,6 +47,8 @@ add("POST", "passkeys/:id/remove", own, ({ ctx, p, body }) => passkeys.dropPassk
 add("GET", "bundle", null, async ({ q, ctx, search, req }) => {
   // Using the app keeps a leader signed in: 90 days from the last time, not from the first. The cookie is renewed beside it. An office sign-in is not made longer.
   await q("UPDATE sessions SET expires_at = CASE WHEN user_id IS NULL THEN GREATEST(expires_at, now() + interval '90 days') ELSE expires_at END, seen_at = now(), device = COALESCE($2, device), installed = installed OR $3 WHERE token_hash = $1", [ctx.tokenHash, auth.deviceOf(req.headers.get("user-agent")), search.get("installed") === "1"]);
+  // Turned off in the phone's settings: this phone can't be reached any more, and the Support page should say so.
+  if (search.get("alerts") === "0") await q("DELETE FROM push_subscriptions WHERE session_hash = $1", [ctx.tokenHash]);
   const units = [];
   for (const u of ctx.units) {
     const [info] = await q(
@@ -76,6 +78,7 @@ add("GET", "bundle", null, async ({ q, ctx, search, req }) => {
       // Those who can change accounts or waive fees are asked to add one.
       askPasskey: (ctx.perms.has("accounts.manage") || ctx.perms.has("fees.waive")) && !(await q("SELECT 1 FROM passkeys WHERE user_id = $1 LIMIT 1", [ctx.id])).length,
       scope: ctx.scope && (await q("SELECT id, name FROM units WHERE id = ANY($1) AND archived_at IS NULL ORDER BY sort, name COLLATE by_number", [ctx.scope])) },
+    meetings: ctx.kind === "user" ? await q("SELECT id, name FROM levels WHERE has_meetings ORDER BY rank DESC") : [],
     units, paymentsReady: paymentsReady(), pushKey: pushKey(),
     counts: ctx.kind === "leader" ? null : (await q(
       `WITH mine AS (SELECT unit_tree(r) id FROM unnest($2::uuid[]) r)
@@ -101,7 +104,7 @@ const slim = (o: Row): Row => ({
   id: o.id, unitId: o.unit_id, unit: o.unit_name, level: o.level_name, kind: o.service_id ? "service" : "meeting", title: o.title, venue: o.venue, at: o.happens_at, dueAt: o.due_at, weekId: o.week_id,
   status: o.status, optional: o.optional, late: o.late, reopenedUntil: o.reopened_until, version: o.version, submittedBy: o.submitted_by, finishedAt: o.finished_at, receivedAt: o.received_at, leader: o.leader_name,
   noMeetingReason: o.no_meeting_reason, offering: o.offering_pesewas, recipientId: o.recipient_id, recipient: o.recipient_name, offeringStatus: o.offering_status, offeringNote: o.offering_note,
-  photoExpected: o.photo_expected, hasPhoto: Boolean(o.photo_key), reviewNote: o.review_note, owed: o.owed,
+  eventId: o.service_id ?? o.meeting_id, photoExpected: o.photo_expected, hasPhoto: Boolean(o.photo_key), reviewNote: o.review_note, owed: o.owed,
 });
 add("POST", "notifications/read", null, async ({ q, ctx }) => {
   await q("UPDATE notifications SET read_at = now() WHERE read_at IS NULL AND (user_id = $1 OR unit_id = ANY($2::uuid[]))", [ctx.kind === "user" ? ctx.id : null, ctx.units.map((u) => u.id)]);
@@ -137,9 +140,9 @@ add("PUT", "reports/:id/photo", null, async ({ ctx, p, req }) => {
   if (!o || !ctx.units.some((u) => u.id === o.unit_id)) throw new Oops(403, "Only this unit's leader can add its photo.");
   // A slow photo may follow its report after the deadline, but can't replace one that arrived.
   if (!o.photo_expected || (o.photo_key && !o.open)) throw new Oops(409, "This report isn't waiting for a photo.");
-  if (Number(req.headers.get("content-length") ?? 0) > 15_000_000) throw new Oops(413, "That photo is too big.");
+  if (Number(req.headers.get("content-length") ?? 0) > 5_000_000) throw new Oops(413, "That photo is too big.");
   const bytes = Buffer.from(await req.arrayBuffer());
-  if (bytes.length > 15_000_000) throw new Oops(413, "That photo is too big.");
+  if (bytes.length > 5_000_000) throw new Oops(413, "That photo is too big.");
   await query("UPDATE obligations SET photo_key = $2 WHERE id = $1", [p.id, await savePhoto(p.id, bytes)]);
   return {};
 }, { noTx: true });
@@ -147,7 +150,7 @@ add("GET", "reports/:id/photo", null, async ({ ctx, p }) => {
   const [o] = await query("SELECT unit_id, photo_key FROM obligations WHERE id = $1", [p.id]);
   if (!o?.photo_key) throw new Oops(404, "There is no photo.");
   await needView(query, ctx, o.unit_id);
-  return new Response(await readPhoto(o.photo_key), { headers: { "Content-Type": "image/jpeg", "Cache-Control": "private, max-age=3600" } });
+  return new Response(await readPhoto(o.photo_key), { headers: { "Content-Type": photoType(o.photo_key), "Cache-Control": "private, max-age=3600" } });
 }, { noTx: true });
 add("GET", "reports/:id", null, async ({ q, ctx, p }) => {
   const [o] = await q(`${OB} WHERE o.id = $1`, [p.id]);
@@ -208,16 +211,43 @@ add("GET", "overview", null, async ({ q, ctx, search }) => {
   return { unit: head, weeks, week, events: list };
 });
 /** Every unit's report for one service or one kind of meeting. */
-add("GET", "events/:id/reports", null, async ({ q, ctx, p, search }) => {
-  const unit = search.get("unit") || (await rootsOf(q, ctx))[0];
-  await needView(q, ctx, unit);
-  return (await q(`SELECT x.*, (SELECT array_agg(n.name ORDER BY i) FROM unnest(x.path[2:cardinality(x.path)-1]) WITH ORDINALITY t(uid,i) JOIN units n ON n.id=t.uid) trail,
+const reportLines = async (q: Q, ctx: Ctx, event: string, roots: string[]) => (await q(`SELECT x.*, (SELECT array_agg(n.name ORDER BY i) FROM unnest(x.path[2:cardinality(x.path)-1]) WITH ORDINALITY t(uid,i) JOIN units n ON n.id=t.uid) trail,
       (SELECT phone FROM leadership_terms t WHERE t.unit_id=x.unit_id AND t.role='leader' AND t.ended_at IS NULL) phone,
       (SELECT name FROM leadership_terms t WHERE t.unit_id=x.unit_id AND t.role='leader' AND t.ended_at IS NULL) head,
       (SELECT count(*)::int FROM attendance_marks m WHERE m.obligation_id=x.id AND mark IN ('present','first_timer')) + (SELECT count(*)::int FROM visitor_marks v WHERE v.obligation_id=x.id) total,
       (SELECT count(*)::int FROM attendance_marks m WHERE m.obligation_id=x.id AND mark='online') watched
-    FROM (${OB}) x WHERE (x.service_id=$1 OR x.meeting_id=$1) AND x.path @> ARRAY[$2::uuid] AND x.status<>'cancelled' ORDER BY x.path, x.unit_name`, [p.id, unit]))
+    FROM (${OB}) x WHERE (x.service_id=$1 OR x.meeting_id=$1) AND x.path && $2::uuid[] AND x.status<>'cancelled' ORDER BY x.path, x.unit_name`, [event, roots]))
     .map((o) => ({ ...slim(o), leader: o.leader_name ?? o.head, phone: ctx.kind === "leader" || ctx.perms.has("view.contacts") ? o.phone : null, trail: o.trail ?? [], total: o.total, watched: o.watched }));
+add("GET", "events/:id/reports", null, async ({ q, ctx, p, search }) => {
+  const unit = search.get("unit");
+  if (unit) await needView(q, ctx, unit); else if (ctx.kind === "user") need(ctx, "view.all");
+  return reportLines(q, ctx, p.id, unit ? [unit] : await rootsOf(q, ctx));
+});
+/** One kind of meeting in one week: who sent a report and who didn't. */
+add("GET", "reports", null, async ({ q, ctx, search }) => {
+  if (ctx.kind === "user") need(ctx, "view.all");
+  const weeks = await q("SELECT id, name, starts_on, archived_at IS NOT NULL archived FROM weeks WHERE published_at IS NOT NULL AND (archived_at IS NULL OR $1) ORDER BY archived_at IS NOT NULL, starts_on DESC LIMIT 60", [ctx.kind === "user"]);
+  const week = weeks.find((w) => w.id === search.get("week")) ?? weeks.find((w) => !w.archived && Date.parse(w.starts_on) <= Date.now()) ?? weeks[0];
+  const levels = await q("SELECT id, name FROM levels WHERE has_meetings ORDER BY rank DESC");
+  const level = levels.find((l) => l.id === search.get("level")) ?? levels[0];
+  const [m] = week && level ? await q("SELECT id, enabled, due_at FROM week_meetings WHERE week_id = $1 AND level_id = $2", [week.id, level.id]) : [];
+  return { weeks, week: week ?? null, level: level ?? null, on: Boolean(m?.enabled), dueAt: m?.due_at ?? null, rows: m ? await reportLines(q, ctx, m.id, await rootsOf(q, ctx)) : [] };
+});
+/** Every service of the last year, with its numbers, for this account's part of the church. The pages add them up. */
+add("GET", "attendance", null, async ({ q, ctx }) => {
+  if (ctx.kind === "user") need(ctx, "view.all");
+  const whole = ctx.kind === "user" && !ctx.scope;
+  const rows = await q(
+    `SELECT s.id, s.name, t.name type, s.type_id "typeId", s.starts_at "startsAt", s.venue, s.mode, w.id "weekId", w.name week, w.starts_on "weekStart",
+       CASE WHEN $2 THEN s.online_total END online, COALESCE(a.expected, 0)::int expected, COALESCE(a.submitted, 0)::int submitted, COALESCE(a.present, 0)::int present, COALESCE(a.first, 0)::int first, COALESCE(a.watched, 0)::int watched, COALESCE(a.visitors, 0)::int visitors
+     FROM services s JOIN weeks w ON w.id = s.week_id JOIN service_types t ON t.id = s.type_id
+     LEFT JOIN LATERAL (
+       SELECT count(*) n, count(*) FILTER (WHERE NOT o.optional OR sent) expected, count(*) FILTER (WHERE sent) submitted, sum(k.present) FILTER (WHERE sent) present, sum(k.first) FILTER (WHERE sent) first, sum(k.watched) FILTER (WHERE sent) watched, sum(k.visitors) FILTER (WHERE sent) visitors
+       FROM obligations o CROSS JOIN LATERAL (SELECT o.status IN ('submitted','review_late') sent) x
+       CROSS JOIN LATERAL (SELECT count(*) FILTER (WHERE mark = 'present') present, count(*) FILTER (WHERE mark = 'first_timer') first, count(*) FILTER (WHERE mark = 'online') watched, (SELECT count(*) FROM visitor_marks v WHERE v.obligation_id = o.id) visitors FROM attendance_marks m WHERE m.obligation_id = o.id) k
+       WHERE o.service_id = s.id AND o.status <> 'cancelled' AND o.path && $1::uuid[]) a ON true
+     WHERE w.published_at IS NOT NULL AND w.archived_at IS NULL AND s.cancelled_at IS NULL AND s.starts_at > now() - interval '1 year' AND ($2 OR a.n > 0) ORDER BY s.starts_at DESC, s.name`, [await rootsOf(q, ctx), whole]);
+  return rows;
 });
 
 // Structure ------------------------------------------------------------------

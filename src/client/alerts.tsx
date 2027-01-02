@@ -1,8 +1,8 @@
 "use client";
-import { Bell, CalendarClock, HandCoins, LockOpen, X } from "lucide-react";
+import { Bell, BellRing, CalendarClock, HandCoins, LockOpen, RotateCcw, Settings, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Mark } from "./art";
-import { apple } from "./HomeScreen";
+import { apple, onPhone } from "./HomeScreen";
 import { look } from "./Notices";
 import { api, closeBanner, installed, toast, useStore, where } from "./store";
 import { List, Moment, Problem, Row, Submit, Tile, useAction, type Hue } from "./ui";
@@ -39,17 +39,37 @@ async function turnOn(key: string) {
 
 /** Ask once, in our words, before the phone asks in its own: a "no" to the phone is hard to take back. */
 export const shouldAsk = (key: string | null | undefined) => !asked() && alertsHere(key) === "ask";
-export function AskAlerts({ onEnd }: { onEnd: () => void }) {
+/** On a phone, Docket needs its alerts on. A phone that can't show any is let in. */
+export const mustAsk = (key: string | null | undefined) => onPhone() && installed() && ["ask", "off"].includes(alertsHere(key));
+export function AskAlerts({ onEnd, must }: { onEnd: () => void; must?: boolean }) {
   const { bundle } = useStore();
   const key = bundle!.pushKey!, leader = bundle!.me.kind === "leader";
   const a = useAction();
   const end = () => { keepAsked(); onEnd(); };
+  const [off, setOff] = useState(() => alertsHere(key) === "off");
+  // Back from the phone's settings.
+  useEffect(() => {
+    if (!must) return;
+    const look = () => { const now = alertsHere(key); setOff(now === "off"); if (now === "on") onEnd(); };
+    document.addEventListener("visibilitychange", look); addEventListener("focus", look);
+    return () => { document.removeEventListener("visibilitychange", look); removeEventListener("focus", look); };
+  }, [must, key, onEnd]);
+  // Allowed is enough to go on: with no signal, the phone is registered the next time Docket opens.
+  const allow = async () => {
+    const said = await Notification.requestPermission();
+    if (said === "granted") { await keepAlerts(key).catch(() => {}); toast("Reminders are on"); onEnd(); } else if (said === "denied") setOff(true); else throw new Error("Tap Allow when your phone asks.");
+  };
+  if (must && off) {
+    const steps: [typeof Bell, Hue, string][] = apple() ? [[Settings, "main", "Open Settings on your phone"], [Bell, "teal", "Tap Notifications, then Docket"], [BellRing, "green", "Turn on Allow Notifications"], [RotateCcw, "violet", "Come back to Docket"]]
+      : [[Settings, "main", "Hold the Docket icon, then tap App info"], [Bell, "teal", "Tap Notifications"], [BellRing, "green", "Turn them on"], [RotateCcw, "violet", "Come back to Docket"]];
+    return <Moment key="off" split title="Turn on notifications" sub="They are blocked on this phone. Docket needs them to open."><ol className="rows">{steps.map(([I, hue, label]) => <li key={label} className="flex min-h-[56px] items-center gap-3 font-medium"><Tile icon={I} hue={hue} />{label}</li>)}</ol></Moment>;
+  }
   const why: [typeof Bell, Hue, string][] = leader ? [[CalendarClock, "yellow", "When a report is due"], [HandCoins, "green", "When your offering is confirmed"], [LockOpen, "teal", "When a late report is opened"]]
     : [[LockOpen, "teal", "When a leader asks to send a late report"], [HandCoins, "green", "When somebody gives you an offering"], [CalendarClock, "yellow", "When a week is not published"]];
   return (
-    <Moment title="Get reminders on this phone" sub={leader ? "So you don’t forget a report." : "So nobody waits for you."}
+    <Moment split={must} title={must ? "Turn on notifications" : "Get reminders on this phone"} sub={must ? "Docket needs them to open. Tap Allow when your phone asks." : leader ? "So you don’t forget a report." : "So nobody waits for you."}
       top={<div aria-hidden className="alert-in mx-5 mb-16 flex w-[calc(100%-40px)] max-w-[360px] items-start gap-3 self-center rounded-[22px] bg-card p-3.5"><span className="grid size-10 shrink-0 place-items-center rounded-[10px] bg-tint"><Mark size={26} /></span><span className="min-w-0 flex-1"><span className="flex justify-between text-[13px] text-mute"><span className="font-medium">Docket</span>now</span><span className="block leading-[1.4] font-bold">{leader ? "Cell meeting is due tonight" : "Empowered wants to send a late report"}</span><span className="block text-[15px] leading-[1.4] text-note">{leader ? "Send it before 11:59pm." : "Kojo asks you to open it."}</span></span></div>}
-      foot={<><Problem error={a.error} /><Submit pill type="button" busy={a.busy} onClick={() => a.run(async () => { if (await turnOn(key)) toast("Reminders are on"); end(); })}>Turn on</Submit><button type="button" className="quiet" onClick={end}>Not now</button></>}>
+      foot={<><Problem error={a.error} /><Submit pill type="button" busy={a.busy} onClick={() => a.run(async () => { if (must) return allow(); if (await turnOn(key)) toast("Reminders are on"); end(); })}>Turn on</Submit>{!must && <button type="button" className="quiet" onClick={end}>Not now</button>}</>}>
       <ul className="rows">{why.map(([I, hue, label]) => <li key={label} className="flex min-h-[56px] items-center gap-3 font-medium"><Tile icon={I} hue={hue} />{label}</li>)}</ul>
     </Moment>
   );

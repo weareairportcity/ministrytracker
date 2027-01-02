@@ -6,7 +6,7 @@ const env = {
   DATABASE_URL: `${process.env.E2E_DATABASE_URL ?? "postgres://docket@127.0.0.1:54329/docket_e2e"}${part === "journey" ? "" : `_${part}`}`,
   SMS_MODE: "log", SMS_LOG: `data/sms-e2e-${part}.log`, APP_URL: `http://localhost:${port}`,
   // A throwaway public key: alerts are written to a file, never sent.
-  ...(part === "alerts" && { PUSH_MODE: "log", PUSH_LOG: "data/push-e2e.log", VAPID_PUBLIC_KEY: "BCnWP7aw0G5n1xmQPbh4X_UW2jxvcuq0uYpF-Xlv8zVvI8qqpw9DqU3_uaBXxn0_AslHhboCpfkVl_KgGtLpbok" }),
+  ...(["alerts", "home"].includes(part) && { PUSH_MODE: "log", PUSH_LOG: `data/push-e2e-${part}.log`, VAPID_PUBLIC_KEY: "BCnWP7aw0G5n1xmQPbh4X_UW2jxvcuq0uYpF-Xlv8zVvI8qqpw9DqU3_uaBXxn0_AslHhboCpfkVl_KgGtLpbok" }),
 };
 Object.assign(process.env, env);
 export default defineConfig({

@@ -1,5 +1,5 @@
 "use client";
-import { CalendarDays, ChartNoAxesColumn, CircleAlert, CircleCheck, ClipboardCheck, Ellipsis, HandCoins, History, House, LifeBuoy, LogOut, MapPinOff, Network, Plus, ReceiptText, ScrollText, Search, Settings, UserCog, Users, UsersRound, X, type LucideIcon } from "lucide-react";
+import { CalendarDays, ChartNoAxesColumn, CircleAlert, CircleCheck, ClipboardCheck, Ellipsis, FileText, HandCoins, History, House, LifeBuoy, ListChecks, LogOut, MapPinOff, Network, Plus, ReceiptText, ScrollText, Search, Settings, UserCog, Users, UsersRound, X, type LucideIcon } from "lucide-react";
 import { AnimatePresence, domAnimation, LazyMotion, MotionConfig } from "motion/react";
 import * as m from "motion/react-m";
 import { useEffect, useMemo, useState } from "react";
@@ -10,7 +10,8 @@ import { FeesPage, UnitFees } from "./Fees";
 import { FirstSteps, firstSteps } from "./First";
 import { Home, Me } from "./Home";
 import { HomeScreen, needsHome } from "./HomeScreen";
-import { AskAlerts, alertsHere, Banner, keepAlerts, shouldAsk } from "./alerts";
+import { AskAlerts, alertsHere, Banner, keepAlerts, mustAsk, shouldAsk } from "./alerts";
+import { Attendance, Reports } from "./Reports";
 import { Notices } from "./Notices";
 import { Support, SupportLogs, SupportUsers } from "./Support";
 import { EASE_OUT } from "./motion";
@@ -25,7 +26,7 @@ import { UnitPage } from "./Units";
 import { ServicePage, WeekPage, Weeks } from "./Weeks";
 import { cx, Empty, List, Page, Row, Section, Tile } from "./ui";
 
-type Item = { to: string; label: string; icon: LucideIcon; count?: number };
+type Item = { to: string; label: string; icon: LucideIcon; count?: number; /** Shown under it at the side. On a phone they are buttons on the page itself. */ subs?: { to: string; label: string }[] };
 function itemsFor(b: Bundle): Item[] {
   const p = new Set(b.me.perms), c = b.counts;
   if (b.me.kind === "leader") {
@@ -38,6 +39,8 @@ function itemsFor(b: Bundle): Item[] {
   }
   return ([
     [{ to: "", label: "Overview", icon: ChartNoAxesColumn }, true], [{ to: "weeks", label: "Weeks", icon: CalendarDays }, true],
+    [{ to: "reports", label: "Reports", icon: FileText, subs: b.meetings?.map((l) => ({ to: `reports/${l.id}`, label: l.name })) }, Boolean(b.meetings?.length)],
+    [{ to: "attendance", label: "Attendance", icon: ListChecks, subs: [{ to: "attendance/overview", label: "Overview" }, { to: "attendance/services", label: "Services" }] }, true],
     [{ to: "people", label: "People", icon: Users, count: c?.people }, p.has("view.contacts")], [{ to: "units", label: "Units", icon: Network, count: c?.units }, true],
     [{ to: "offerings", label: "Offerings", icon: HandCoins, count: c?.offerings }, p.has("view.money")], [{ to: "fees", label: "Fees", icon: ReceiptText }, p.has("view.money")], [{ to: "reviews", label: "Reviews", icon: ClipboardCheck, count: c?.reviews }, true],
     [{ to: "accounts", label: "Accounts", icon: UserCog }, p.has("accounts.manage")], [{ to: "history", label: "History", icon: History }, p.has("accounts.manage")], [{ to: "settings", label: "Settings", icon: Settings }, !b.me.scope],
@@ -79,26 +82,29 @@ function Shell() {
   const key = s.fresh && s.phase === "in" ? s.bundle?.pushKey : null, me = s.bundle?.me.id;
   useEffect(() => { if (key && me && alertsHere(key) === "on") void keepAlerts(key).catch(() => {}); }, [key, me]);
   // Asked once for each sign-in or visit, never in the middle of a report.
-  const home = useMemo(() => s.phase === "in" && Boolean(me) && needsHome(), [s.phase, me]), [passed, setPassed] = useState(false);
+  const home = useMemo(() => s.phase === "in" && Boolean(me) && needsHome(), [s.phase, me]);
   const opening = s.phase === "loading" || turn === 0;
   useEffect(() => { if (!opening) return; const t = setTimeout(() => setTurn((n) => n + 1), turn || !matchMedia("(prefers-reduced-motion: reduce)").matches ? FLIP_MS + (turn ? 700 : 0) : 0); return () => clearTimeout(t); }, [opening, turn]);
   if (opening) return <div className="flex min-h-dvh flex-col items-center overflow-hidden bg-page" role="status"><div className="flex flex-1 flex-col items-center justify-center gap-5"><MarkFlip key={turn} size={84} /><p className="text-[20px] font-semibold tracking-[-0.015em]">Docket</p></div><Sheets at="open" className="max-w-[620px]" /><span className="sr-only">Opening…</span></div>;
   if (s.phase === "out" || !s.bundle) return s.ended ? <SignedOut /> : <SignIn />;
-  if (home && !passed) return <HomeScreen onEnd={() => setPassed(true)} />;
+  if (home) return <HomeScreen />;
   if (firstSteps(s.bundle)) return <FirstSteps onEnd={() => again((n) => n + 1)} />;
+  if (mustAsk(s.bundle.pushKey)) return <AskAlerts must onEnd={() => again((n) => n + 1)} />;
   if (!route.length && s.fresh && shouldAskPasskey(s.bundle.me.askPasskey)) return <AskPasskey onEnd={() => again((n) => n + 1)} />;
   if (!route.length && s.fresh && shouldAsk(s.bundle.pushKey)) return <AskAlerts onEnd={() => again((n) => n + 1)} />;
   const items = itemsFor(s.bundle), support = can("support.view") ? SUPPORT : [];
   const leader = s.bundle.me.kind === "leader";
   const here = route[0] ?? "";
-  const section = { report: "", r: "", event: leader ? "overview" : "", view: leader ? "overview" : "", overview: leader ? "overview" : "", unit: "units", service: "weeks", week: "weeks", member: "people" }[here] ?? here;
+  const section = { report: "", r: "", event: leader ? "overview" : route[2] ? "" : "attendance", view: leader ? "overview" : "reports", overview: leader ? "overview" : "", unit: "units", service: "weeks", week: "weeks", member: "people" }[here] ?? here;
   const small = items.length > 3 ? items.slice(0, 2) : items;
   const tabs = [...small, ...(small.length < items.length ? [{ to: "more", label: "More", icon: Ellipsis }] : [])];
   const found = small.findIndex((i) => i.to === section);
   const tab = found >= 0 ? found : ["notices", "me"].includes(section) ? -1 : tabs.length - 1;
-  const side = items.findIndex((i) => i.to === section);
+  const flat = items.flatMap((i) => [i, ...(i.subs ?? []).map((x) => ({ ...x, icon: null }))]), subs = items.find((i) => i.to === section)?.subs;
+  const at = !subs ? section : here === "view" ? section : here === "event" ? "attendance/services" : subs.find((x) => x.to === route.slice(0, 2).join("/"))?.to ?? subs[0]?.to ?? section;
+  const side = flat.findIndex((i) => i.to === at);
   const help = support.findIndex((i) => i.to === section);
-  const link = (i: Item) => { const on = section === i.to; return <a key={i.to} href={`#/${i.to}`} aria-current={on ? "page" : undefined} className={cx("relative flex h-11 items-center gap-3 rounded-[10px] px-3 text-[15px] transition-colors duration-200", on ? "font-medium text-strong" : "hover:bg-soft")}><i.icon size={18} strokeWidth={1.75} aria-hidden /><span className="flex-1">{i.label}</span>{Boolean(i.count) && <span className={cx("text-[14px] tabular-nums", !on && "text-mute")}>{i.count}</span>}</a>; };
+  const link = (i: Omit<Item, "icon"> & { icon: LucideIcon | null }) => { const on = at === i.to; return <a key={i.to} href={`#/${i.to}`} aria-current={on ? "page" : undefined} className={cx("relative flex h-11 items-center gap-3 rounded-[10px] px-3 text-[15px] transition-colors duration-200", on ? "font-medium text-strong" : "hover:bg-soft")}>{i.icon ? <i.icon size={18} strokeWidth={1.75} aria-hidden /> : <span aria-hidden className="w-[18px]" />}<span className="flex-1">{i.label}</span>{Boolean(i.count) && <span className={cx("text-[14px] tabular-nums", !on && "text-mute")}>{i.count}</span>}</a>; };
   const adds = leader ? s.bundle.units.some((u) => u.cells.length) : can("people.manage");
   // A screen with its own button at the bottom doesn't share that place with the bar.
   const bar = !["report", "r", "member", "service"].includes(here);
@@ -112,7 +118,7 @@ function Shell() {
         <nav aria-label="Main" className="min-h-0 flex-1 overflow-y-auto p-2">
           <div className="relative flex flex-col">
             <span aria-hidden className="slide absolute inset-x-0 top-0 h-11 rounded-[10px] bg-tint" style={{ transform: `translateY(${Math.max(0, side) * 100}%)`, opacity: side < 0 ? 0 : 1 }} />
-            {items.map(link)}
+            {flat.map(link)}
           </div>
           {support.length > 0 && <div className="mt-2 border-t border-line pt-3"><p className="px-3 pb-1.5 text-[14px] font-medium text-mute">For support only</p><div className="relative flex flex-col"><span aria-hidden className="slide absolute inset-x-0 top-0 h-11 rounded-[10px] bg-tint" style={{ transform: `translateY(${Math.max(0, help) * 100}%)`, opacity: help < 0 ? 0 : 1 }} />{support.map(link)}</div></div>}
         </nav>
@@ -148,16 +154,18 @@ function Screen({ route: [a, b, c], b: bundle, items, rest, support }: { route: 
     case "weeks": return <Weeks />;
     case "week": return <WeekPage key={b} id={b} />;
     case "service": return <ServicePage key={`${b}${c}`} weekId={b} id={c} />;
+    case "reports": if (!leader) return <Reports key={b} level={b} />; break;
+    case "attendance": if (!leader) return <Attendance tab={b === "services" ? "services" : "overview"} />; break;
     case "reviews": return <Reviews />;
     case "offerings": return <Offerings />;
     case "fees": return b ? <UnitFees key={b} id={b} /> : leader && bundle.units.length === 1 && !bundle.units[0].hasBelow ? <UnitFees id={bundle.units[0].id} top /> : <FeesPage />;
     case "settings": return <SettingsPage />;
     case "accounts": return <Accounts />;
     case "history": return <HistoryPage />;
-    case "support": case "users": case "logs": if (support.length) return a === "support" ? <Support /> : a === "users" ? <SupportUsers key={b} want={b} /> : <SupportLogs key={b} want={b} />; // falls through
+    case "support": case "users": case "logs": if (support.length) return a === "support" ? <Support /> : a === "users" ? <SupportUsers key={b} want={b} /> : <SupportLogs key={b} want={b} />; break;
     case "more": return <Page title="More" quiet><List>{(rest.length ? rest : items).map((i) => <Row key={i.to} href={i.to} icon={i.icon} title={i.label} />)}</List>{support.length > 0 && <Section title="For support only"><List>{support.map((i) => <Row key={i.to} href={i.to} icon={i.icon} hue="violet" title={i.label} />)}</List></Section>}<SignOut /></Page>;
-    default: return <Page title="Page not found" back=""><Empty art icon={MapPinOff} hue="yellow" title="Page not found"><p>Go back to Home.</p><a className="btn btn-main" href="#/">Go to Home</a></Empty></Page>;
   }
+  return <Page title="Page not found" back=""><Empty art icon={MapPinOff} hue="yellow" title="Page not found"><p>Go back to Home.</p><a className="btn btn-main" href="#/">Go to Home</a></Empty></Page>;
 }
 export function SignOut() {
   return <button className="btn btn-line self-start max-sm:w-full" onClick={() => signOut().catch((e) => toast(e.message, true))}><LogOut size={18} strokeWidth={1.75} aria-hidden />Sign out</button>;

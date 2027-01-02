@@ -324,6 +324,19 @@ describe("sending reports", () => {
     const ov = await external.api("GET", "overview");
     expect(ov.events.find((e: { service: boolean }) => e.service)).toMatchObject({ present: 1, first: 1, visitors: 1, submitted: 1, expected: 2 });
   });
+  it("lists meeting reports by kind, and adds up each service, for the office only", async () => {
+    const cells = (await query("SELECT id FROM levels WHERE name = 'Cell'"))[0].id;
+    const r = await external.api("GET", `reports?level=${cells}`);
+    expect(r).toMatchObject({ status: 200, on: true, week: { id: weekId }, level: { name: "Cell" } });
+    expect(r.rows.map((o: { level: string; title: string }) => `${o.level} ${o.title}`).sort()).toEqual(["Cell Cell meeting", "Cell Cell meeting"]);
+    const [s] = await external.api("GET", "attendance") as never as Record<string, unknown>[];
+    expect(s).toMatchObject({ weekId, expected: 2, submitted: 1, present: 1, first: 1, visitors: 1 });
+    for (const path of ["reports", "attendance"]) expect((await client()("GET", path)).status).toBe(401);
+    expect((await cell.api("GET", `reports?level=${cells}`)).rows.map((o: { unitId: string }) => o.unitId)).toEqual([cell.id]); // a leader only ever gets their own
+    await query("UPDATE weeks SET archived_at = now() WHERE id = $1", [weekId]);
+    expect(await external.api("GET", "attendance")).toHaveLength(0);
+    await query("UPDATE weeks SET archived_at = NULL WHERE id = $1", [weekId]);
+  });
   it("doesn't accept attendance for a service that hasn't begun", async () => {
     const o = await ob(cell2.id, "service");
     await query("UPDATE services SET starts_at = now() + interval '3 hours'");
@@ -676,6 +689,25 @@ describe("support", () => {
     expect(yaa[0]).toMatchObject({ kind: "leader", installed: true, alerts: true, fresh: false });
     expect(+new Date(yaa[0].lastIn as string)).toBeGreaterThan(Date.now() - 3600e3);
     expect(JSON.stringify(users)).not.toMatch(/0\d{9}/);
+  });
+  it("follows somebody to their new phone", async () => {
+    const yaa = async () => ((await help.api("GET", "support")).users as Record<string, unknown>[]).find((u) => u.name === "Yaa Osei");
+    const terms = "(SELECT id FROM leadership_terms WHERE name = 'Yaa Osei')", on = (d: string, mins: number) => query(`INSERT INTO sessions (token_hash, term_id, device, created_at, seen_at, expires_at) SELECT $1, id, $1, now() + make_interval(mins => $2), now() + make_interval(mins => $2), now() + interval '9 days' FROM leadership_terms WHERE name = 'Yaa Osei' LIMIT 1`, [d, mins]);
+    await query(`UPDATE sessions SET device = 'iPhone' WHERE term_id IN ${terms}`);
+    await query(`INSERT INTO audit_log (actor, action, entity, entity_id, detail) SELECT 'Yaa', 'auth.in', 'leader', id, '{"device":"iPhone"}' FROM leadership_terms WHERE name = 'Yaa Osei'`);
+    expect(await yaa()).toMatchObject({ device: "iPhone", installed: true, alerts: true, before: null });
+    // The old phone had both. The new one has neither yet, and that is what the page says.
+    await on("Android phone", 1);
+    expect(await yaa()).toMatchObject({ device: "Android phone", before: "iPhone", installed: false, alerts: false });
+    // A computer is not their phone.
+    await on("Computer", 2);
+    expect(await yaa()).toMatchObject({ device: "Android phone", computer: true });
+    await query("DELETE FROM sessions WHERE device IN ('Android phone', 'Computer')");
+  });
+  it("forgets a phone whose alerts were turned off", async () => {
+    await cell.api("POST", "alerts", { endpoint: "https://fcm.googleapis.com/fcm/send/off", keys: { p256dh: "B".repeat(87), auth: "B".repeat(22) } });
+    await cell.api("GET", "bundle?installed=1&alerts=0");
+    expect((await query("SELECT 1 FROM push_subscriptions WHERE endpoint LIKE '%/off'"))).toHaveLength(0);
   });
   it("sees no money anywhere", async () => {
     for (const path of ["fees", "offerings", `fees/${cell.id}`]) expect((await help.api("GET", path)).status).toBe(403);

@@ -264,10 +264,14 @@ test("a church week, from setup to totals", async ({ browser }) => {
   await shot(fel, "meeting-errors");
   await fel.getByLabel("Offering (GHS)").fill("250.50");
   await fel.getByLabel("Given to").selectOption({ label: "Ada Mensah" });
+  await fel.locator("input[type=file]").setInputFiles({ name: "m.heic", mimeType: "image/heic", buffer: Buffer.from("not a picture") });
+  await expect(fel.getByText("This phone can't open that photo.", { exact: false })).toBeVisible();
   await fel.locator("input[type=file]").setInputFiles({ name: "m.jpg", mimeType: "image/jpeg", buffer: await photo() });
   await expect(fel.getByAltText("Meeting photo")).toBeVisible();
   await shot(fel, "meeting-details");
+  const sent = fel.waitForRequest((r) => r.method() === "PUT" && r.url().endsWith("/photo"));
   await fel.getByRole("button", { name: "Send report" }).click();
+  expect((await sent).headers()["content-type"]).toBe("image/webp");
   await expect(fel.getByRole("heading", { name: "Report sent" })).toBeVisible();
   await shot(fel, "meeting-sent");
   const met = fel.url().match(/report\/([^/]+)/)![1];
@@ -284,6 +288,27 @@ test("a church week, from setup to totals", async ({ browser }) => {
   await admin.goto("/#/");
   await expect(admin.getByText("Thanksgiving service").first()).toBeVisible();
   await shot(admin, "admin-overview");
+  // Reports and attendance have their own pages, at the side on a computer and as buttons on a phone.
+  const side = admin.getByRole("navigation", { name: "Main" }).first(), ready = () => expect(admin.getByRole("status", { name: "Loading" })).toHaveCount(0);
+  const small = admin.viewportSize()!;
+  for (const size of [desk, phone]) {
+    await admin.setViewportSize(size.viewport);
+    const at = size === desk ? "desk" : "phone";
+    for (const [path, title] of [["reports", "reports"], ["attendance/overview", "Attendance"], ["attendance/services", "Attendance"]]) { await admin.goto(`/#/${path}`); await ready(); await expect(admin.getByRole("heading", { level: 1 })).toContainText(title); await shot(admin, `${path.replace("/", "-")}-${at}`); }
+    await admin.getByRole("button", { name: "Month", exact: true }).waitFor({ state: "detached" });
+    await admin.goto("/#/attendance/overview"); await admin.getByRole("button", { name: "Month", exact: true }).click(); await shot(admin, `attendance-month-${at}`);
+  }
+  await admin.setViewportSize(desk.viewport);
+  await side.getByRole("link", { name: "Fellowship", exact: true }).click();
+  await expect(admin.getByRole("heading", { level: 1, name: "Fellowship reports" })).toBeVisible();
+  await admin.getByRole("button", { name: /^Sent/ }).click();
+  await admin.getByRole("link", { name: /offering/ }).first().click();
+  await expect(admin.getByAltText("Empowered meeting")).toBeVisible();
+  await shot(admin, "report-open-desk");
+  await side.getByRole("link", { name: "Services", exact: true }).click();
+  await admin.getByRole("link", { name: /Thanksgiving service/ }).click();
+  await ready(); await shot(admin, "service-reports-desk");
+  await admin.setViewportSize(small);
   for (const path of ["units", "people", "offerings"]) { await admin.goto(`/#/${path}`); await expect(admin.getByRole("status", { name: "Loading" })).toHaveCount(0); await shot(admin, `admin-${path}`); }
 
   expect(errors).toEqual([]);
