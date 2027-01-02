@@ -56,6 +56,7 @@ describe("small rules", () => {
   it("writes the WhatsApp report", () => {
     expect(reportText({ title: "Sunday service", date: "2027-01-03T09:00:00Z", level: "Cell", unit: "Empowered Cell 2", leader: "Yaa Osei", members: 3, visitors: 0, firstTimers: 1 }))
       .toBe("SUNDAY SERVICE ATTENDANCE\n3rd January\n\nCell: Empowered Cell 2\nCell leader: Yaa Osei\nNo. of members in service: 3\nNo. of visitors: 0\nNo. of first timers: 1\n\nTotal attendance: 4");
+    expect(reportText({ title: "Sunday service", date: "2027-01-03T09:00:00Z", level: "Cell", unit: "Online Cell 1", leader: "Yaa Osei", members: 1, visitors: 0, firstTimers: 0, online: 5 })).toMatch(/Total attendance: 1\nWatched online: 5$/);
   });
 });
 
@@ -225,6 +226,90 @@ describe("deadlines and fees", () => {
   });
 });
 
+describe("units whose reports are optional", () => {
+  const set = (api: typeof admin.api, id: string, optional: boolean) => api("POST", `units/${id}/optional`, { optional });
+  const flags = async () => (await query("SELECT u.name, bool_and(o.optional) optional FROM obligations o JOIN units u ON u.id=o.unit_id GROUP BY 1 ORDER BY 1")).map((r) => r.optional);
+  const overdue = () => query("UPDATE obligations SET due_at = now() - interval '1 minute' WHERE status <> 'cancelled'");
+
+  it("is for the office to decide, never the leader", async () => {
+    await week();
+    for (const api of [cell.api, fel.api, external.api]) expect((await set(api, cell.id, true)).status).toBe(403);
+    expect((await set(admin.api, await root(), true)).status).toBe(400);
+    expect(await flags()).toEqual([false, false, false]);
+  });
+  it("covers everything under it, and tells each leader once", async () => {
+    expect((await set(admin.api, fel.id, true)).status).toBe(200);
+    expect((await set(admin.api, fel.id, true)).status).toBe(200);
+    expect(await flags()).toEqual([true, true, true]);
+    expect((await query("SELECT title FROM notifications WHERE dedupe_key LIKE 'optional:%'")).map((n) => n.title)).toEqual(Array(3).fill("Your reports are now optional"));
+    expect((await admin.api("GET", "settings")).optional).toMatchObject([{ name: "Empowered" }]);
+    // A cell already covered from above isn't told that nothing changed.
+    await set(admin.api, cell.id, true); await set(admin.api, cell.id, false);
+    expect(await query("SELECT 1 FROM notifications WHERE title = 'Your reports are needed again'")).toHaveLength(0);
+  });
+  it("sends no reminders, isn't counted as missing, and can still be sent", async () => {
+    await query("UPDATE weeks SET published_at = now() - interval '1 day'");
+    await query("UPDATE services SET reminders = ARRAY[now() - interval '1 minute']");
+    await sendReminders();
+    expect(await query("SELECT 1 FROM notifications WHERE dedupe_key LIKE 'rem:%'")).toHaveLength(0);
+    expect((await admin.api("GET", "overview")).events).toEqual([]);
+    const o = await ob(cell.id, "service");
+    expect(await cell.api("POST", `reports/${o.id}/submit`, report({ marks: [{ personId: person, mark: "present" }] }))).toMatchObject({ status: 200, state: "submitted" });
+    expect((await admin.api("GET", "overview")).events).toMatchObject([{ expected: 1, submitted: 1, present: 1 }]);
+    // Nothing to decide about a meeting that didn't happen.
+    expect(await cell.api("POST", `reports/${(await ob(cell.id, "meeting")).id}/submit`, report({ noMeetingReason: "Everyone travelled" }))).toMatchObject({ state: "excused" });
+    expect((await admin.api("GET", "reviews")) as unknown).toHaveLength(0);
+  });
+  it("marks people as online, neither here nor absent, and only there", async () => {
+    const o = await ob(cell.id, "service"), online = { marks: [{ personId: person, mark: "online" }] };
+    expect((await cell.api("POST", `reports/${o.id}/submit`, report({ ...online, baseVersion: o.version }))).status).toBe(200);
+    expect((await admin.api("GET", `reports/${o.id}`)).counts).toMatchObject({ present: 0, absent: 0, online: 1 });
+    expect((await admin.api("GET", "overview")).events.find((e: { service: boolean }) => e.service)).toMatchObject({ present: 0, watched: 1, online: null });
+    expect((await admin.api("GET", `events/${o.service_id}/reports`) as unknown as { id: string }[]).find((r) => r.id === o.id)).toMatchObject({ total: 0, watched: 1 });
+    // A report already sent keeps its rule, and its online marks, when reports are needed again.
+    await query("UPDATE obligations SET first_reminder_at = now() + interval '1 minute' WHERE id=$1", [o.id]);
+    await query("UPDATE services SET reminders = ARRAY[now() + interval '1 minute']");
+    await set(admin.api, fel.id, false);
+    expect((await ob(cell.id, "service")).optional).toBe(true);
+    // Where reports are needed, watching online is absent.
+    const n = await ob(cell2.id, "service");
+    expect(n.optional).toBe(false);
+    const kofi = (await query("SELECT id FROM people WHERE unit_id=$1 LIMIT 1", [cell2.id]))[0].id;
+    expect((await cell2.api("POST", `reports/${n.id}/submit`, report({ marks: [{ personId: kofi, mark: "online" }] }))).status).toBe(200);
+    expect((await admin.api("GET", `reports/${n.id}`)).counts).toMatchObject({ absent: 1, online: 0 });
+    await query("DELETE FROM receipts WHERE obligation_id=$1", [n.id]);
+    await query("DELETE FROM attendance_marks WHERE obligation_id=$1", [n.id]);
+    await query("UPDATE obligations SET version=0, status='expected', submitted_by=NULL, received_at=NULL WHERE id=$1", [n.id]);
+    await set(admin.api, fel.id, true);
+  });
+  it("closes without a fee, and takes one finished in time", async () => {
+    await overdue(); await tx(closeDue);
+    const o = await ob(cell2.id, "service");
+    expect(o.status).toBe("skipped");
+    expect(await query("SELECT 1 FROM ledger_entries e JOIN obligations o ON o.id=e.obligation_id")).toHaveLength(0);
+    expect((await cell2.api("POST", `reports/${o.id}/submit`, report())).status).toBe(409);
+    expect(await cell2.api("POST", `reports/${o.id}/submit`, report({ finishedAt: iso(-1) }))).toMatchObject({ status: 200, state: "submitted", late: false });
+  });
+  it("is needed again from the next report, never one whose reminders have begun", async () => {
+    await week();
+    expect(await flags()).toEqual([true, true, true]);
+    await query("UPDATE obligations SET first_reminder_at = now() - interval '1 hour' WHERE unit_id=$1", [cell2.id]);
+    await query("UPDATE weeks SET published_at = now() - interval '1 day'");
+    expect((await set(admin.api, fel.id, false)).status).toBe(200);
+    expect(await flags()).toEqual([false, false, true]);
+    await query("INSERT INTO heartbeats SELECT generate_series(date_trunc('minute', now()) - interval '4 hours', now(), interval '1 minute') ON CONFLICT DO NOTHING");
+    await overdue(); await tx(closeDue);
+    expect(await fees((await ob(cell.id, "service")).id)).toHaveLength(1);
+    expect(await fees((await ob(cell2.id, "service")).id)).toHaveLength(0);
+  });
+  it("keeps a fee already charged", async () => {
+    const o = await ob(cell.id, "service");
+    await set(admin.api, cell.id, true); await set(admin.api, cell.id, false);
+    expect(await ob(cell.id, "service")).toMatchObject({ id: o.id, status: "missed", optional: false });
+    expect(await fees(o.id)).toHaveLength(1);
+  });
+});
+
 describe("sending reports", () => {
   it("ignores a retry, and tells two editors apart", async () => {
     await week();
@@ -280,10 +365,28 @@ describe("a report resent after the reply was lost", () => {
 });
 
 describe("sign-in", () => {
+  it("gives office accounts a username, and no longer takes their number", async () => {
+    const name = async (n: string) => (await query("SELECT office_username($1) u", [n]))[0].u;
+    expect(await name("Pastor Ama Esi Mensah")).toBe("amamensah");
+    expect(await name("Kofi-Yaw O'Neil")).toBe("kofioneil");
+    expect(await name("Sam Staff")).toBe("samstaff2");
+    expect(await name("Empowered")).toBe("empowered2"); // a unit has it
+    await expect(startLogin("0240000003", "password1", "u")).rejects.toThrow("Wrong username");
+    await expect(startLogin(" SamStaff ", "password1", "u")).resolves.toMatchObject({ people: [{ name: "Sam Staff" }] });
+    const change = (username: string) => admin.api("PATCH", `accounts/users/${staff.id}`, { username });
+    for (const bad of ["a b", "0240000003", "ab"]) expect((await change(bad)).status).toBe(400);
+    for (const taken of ["adaadmin", "empowered"]) expect((await change(taken)).status).toBe(409);
+    expect((await change("Sammy")).status).toBe(200);
+    await expect(startLogin("sammy", "password1", "u")).resolves.toBeTruthy();
+    expect((await change("samstaff")).status).toBe(200);
+    // Not for people who can't manage accounts, and an admin can't touch the Pastor's.
+    for (const api of [external.api, cell.api]) expect((await api("PATCH", `accounts/users/${staff.id}`, { username: "mine" })).status).toBe(403);
+    expect((await admin.api("PATCH", `accounts/users/${pastor.id}`, { username: "mine" })).status).toBe(403);
+  });
   it("locks a code after five wrong tries", async () => {
     const { startLogin, sendCode, verifyCode } = await import("@/server/auth");
     const { codeFor } = await import("./helpers");
-    const s = await startLogin("0240000003", "password1", "x");
+    const s = await startLogin("samstaff", "password1", "x");
     await sendCode(s.challenge, s.people[0].id);
     const right = await codeFor("0240000003"), wrong = right === "000000" ? "000001" : "000000";
     for (let i = 0; i < 5; i++) await expect(verifyCode(s.challenge, wrong)).rejects.toThrow();

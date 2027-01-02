@@ -79,13 +79,13 @@ test("a church week, from setup to totals", async ({ browser }) => {
   // The office sets up a cell's fellowship and publishes a week.
   const [, admin] = await open(browser, desk);
   await passkeyDevice(admin);
-  await signIn(admin, "0240000001", pw.admin, "0240000001", "admin", { passkey: "add" });
+  await signIn(admin, "adamensah", pw.admin, "0240000001", "admin", { passkey: "add" });
   // Next time the passkey takes the place of the code.
   await admin.goto("/#/me");
   await expect(admin.getByText(/^Added /)).toBeVisible();
   await shot(admin, "admin-profile-passkey");
   await admin.getByRole("button", { name: "Sign out" }).click();
-  await admin.getByLabel("Username").fill("0240000001");
+  await admin.getByLabel("Username").fill("adamensah");
   await admin.getByLabel("Password").fill("a-good-password");
   await admin.getByRole("button", { name: "Continue" }).click();
   await expect(admin.getByRole("heading", { name: "Use your passkey" })).toBeVisible();

@@ -14,8 +14,10 @@ export const codeFor = async (phone: string) => {
   const line = (await readFile(process.env.SMS_LOG!, "utf8")).trim().split("\n").map((l) => JSON.parse(l)).filter((m) => m.phone === phone && /sign-in code/.test(m.text)).pop();
   return line.text.slice(0, 6) as string;
 };
+/** An office account's username, from its number. */
+export const named = async (n: string) => (/^0\d{9}$/.test(n) ? (await query("SELECT username FROM users WHERE phone = $1", [n]))[0].username as string : n);
 export async function signIn(username: string, password: string, phone: string, who = 0) {
-  const s = await startLogin(username, password, randomUUID());
+  const s = await startLogin(await named(username), password, randomUUID());
   await sendCode(s.challenge, s.people[who].id);
   return verifyCode(s.challenge, await codeFor(phone));
 }
