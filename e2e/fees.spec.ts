@@ -223,5 +223,30 @@ test("a missed report: fee, reopening, waiver, and the office screens", async ({
   await pastor.getByRole("button", { name: "Done" }).click();
   await expect(pastor.getByRole("button", { name: "New password for Abena Owusu" })).toBeVisible();
   await shot(pastor, "pastor-two-assistants");
+  // A member starts a new cell, and moves to it.
+  await pastor.goto("/#/people");
+  await pastor.getByRole("link", { name: /Daniel Tetteh/ }).first().click();
+  await expect(pastor.getByRole("link", { name: "Start a new cell" })).toBeVisible();
+  await shot(pastor, "pastor-member-new-cell");
+  await pastor.getByRole("link", { name: "Start a new cell" }).click();
+  await swap.getByLabel("Cell name").fill("Second Cell");
+  await expect(swap.getByText("Daniel moves from Test Cell to the new cell.")).toBeVisible();
+  await shot(pastor, "pastor-new-cell-moves");
+  await swap.getByRole("button", { name: "Create cell" }).click();
+  await pastor.getByRole("button", { name: "Done" }).click();
+  await pastor.getByRole("link", { name: /Second Cell/ }).click();
+  await expect(members.getByText("Daniel Tetteh")).toBeVisible();
+  await shot(pastor, "pastor-second-cell");
+  // The leader of a cell starts another: they stay where they are and lead both.
+  await pastor.goto("/#/people");
+  await pastor.getByRole("link", { name: /Abena Newlead/ }).first().click();
+  await pastor.getByRole("link", { name: "Start a new cell" }).click();
+  await swap.getByLabel("Cell name").fill("Third Cell");
+  await expect(swap.getByText("so they stay there and lead both")).toBeVisible();
+  await shot(pastor, "pastor-new-cell-stays");
+  await swap.getByRole("button", { name: "Create cell" }).click();
+  await pastor.getByRole("button", { name: "Done" }).click();
+  await pastor.goto(`/#/unit/${cell.id}`);
+  await expect(members.getByText("Abena Newlead")).toBeVisible();
   expect(errors).toEqual([]);
 });
