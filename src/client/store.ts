@@ -15,7 +15,7 @@ export type Report = {
 export type Member = Contact & { cellId: string; designation: string | null; /** They lead the cell they are in. */ leads: boolean };
 export type LedUnit = {
   id: string; code: string; name: string; level: string; role: string; termId: string; leader: string | null; holdsMembers: boolean; hasMeetings: boolean; hasBelow: boolean; balance: number;
-  incomplete: number; cells: { id: string; code: string; name: string }[]; people: Member[]; visitors: Contact[]; obligations: Report[];
+  /** Under another unit this person leads. */ within?: boolean; incomplete: number; cells: { id: string; code: string; name: string }[]; people: Member[]; visitors: Contact[]; obligations: Report[];
 };
 /** `kind` and `about` say what it is for; `todo`, whether it still waits for somebody. */
 export type Notice = { id: number; title: string; body: string; link: string | null; created_at: string; read_at: string | null; kind: string; about: string; todo: boolean };

@@ -27,13 +27,13 @@ export async function syncObligations(q: Q) {
       SELECT u.id unit_id, s.id service_id, NULL::uuid meeting_id, s.due_at, s.reminders, w.published_at
       FROM weeks w JOIN services s ON s.week_id = w.id AND s.cancelled_at IS NULL AND s.mode <> 'online'
       JOIN units u ON u.archived_at IS NULL JOIN levels l ON l.id = u.level_id AND l.holds_members
-      WHERE w.published_at IS NOT NULL AND s.due_at > now()
+      WHERE w.published_at IS NOT NULL AND w.archived_at IS NULL AND s.due_at > now()
         AND EXISTS (SELECT 1 FROM service_units su WHERE su.service_id = s.id AND su.unit_id = ANY(unit_path(u.id)))
       UNION ALL
       SELECT u.id, NULL, m.id, m.due_at, m.reminders, w.published_at
       FROM weeks w JOIN week_meetings m ON m.week_id = w.id AND m.enabled
       JOIN units u ON u.archived_at IS NULL AND u.level_id = m.level_id
-      WHERE w.published_at IS NOT NULL AND m.due_at > now()
+      WHERE w.published_at IS NOT NULL AND w.archived_at IS NULL AND m.due_at > now()
     )`;
   await q(`${wanted}
     INSERT INTO obligations (unit_id, service_id, meeting_id, due_at, first_reminder_at, path, optional)

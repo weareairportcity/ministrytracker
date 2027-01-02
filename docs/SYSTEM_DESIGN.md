@@ -175,12 +175,19 @@ An admin publishes a **week** before leaders can report. A week has a name ("Wee
 - **Joint service:** one service for the whole church.
 - **Split services:** first service for PFCC 1, second for PFCC 2, or any other units, chosen each time.
 - The app warns if a unit is assigned to no service, or to two of the same type on one day.
+- **Every service in a week has its own name.** A second Sunday service is offered as "Sunday service 2". A week with two of the same name can't be published.
+- Each service on the week page shows who it is for.
 - **Online:** staff enter one overall total. It is shown separately from onsite, since the same person could be in both.
 - **Watching online counts as absent** in the cell's attendance, because cells report onsite services. The exception is a unit whose reports are optional, such as Online Fellowship: its leader can mark people as online.
 - The church's online total and those marked online in reports are never added up, since the total may already count them. The church sees its own total once it is entered; a unit sees those marked in its reports.
 - If someone attends a different service from their cell's, the leader can still mark them present and pick which one.
 
 **So a forgotten week does not stop everyone:** the next week is drafted automatically from the last one, and admins are reminded until it is published.
+
+**Removing a week.** Anyone who can publish weeks can do this, and the page offers the one that applies:
+
+- **Delete**, when nobody has sent a report, no fee was charged and no online total was entered. It is gone for good, and a deleted draft is not made again by itself.
+- **Archive**, in every other case. Reports and fees stay, and the office can still look back at them in the Overview. Reports not sent and not yet due are withdrawn. Its dates are free for a new week. It can be brought back while no other week has those dates.
 
 Cancelling a service cancels its deadlines and any fees it caused. Once fees have been charged, only someone who can waive fees can cancel it. Changing its time moves its deadlines.
 

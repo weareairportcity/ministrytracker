@@ -1,3 +1,4 @@
+import { sameName } from "@/shared/rules";
 import { Oops, type Q, type Row } from "./db";
 import { syncObligations } from "./reports";
 
@@ -9,7 +10,7 @@ const plus = (date: string, days: number) => new Date(Date.parse(`${date}T00:00Z
 const on = (start: string, weekday: number) => plus(start, (weekday - new Date(`${start}T00:00Z`).getUTCDay() + 7) % 7);
 
 export async function createWeek(q: Q, name: string, startsOn: string, copyFrom?: string) {
-  const [clash] = await q("SELECT name FROM weeks WHERE starts_on <= $1::date + 6 AND ends_on >= $1::date", [startsOn]);
+  const [clash] = await q("SELECT name FROM weeks WHERE starts_on <= $1::date + 6 AND ends_on >= $1::date AND archived_at IS NULL", [startsOn]);
   if (clash) throw new Oops(409, `Those dates overlap with ${clash.name}.`);
   const [w] = await q("INSERT INTO weeks (name, starts_on, ends_on) VALUES ($1,$2,$2::date + 6) RETURNING id", [name, startsOn]);
   const [old] = copyFrom ? await q("SELECT starts_on FROM weeks WHERE id = $1", [copyFrom]) : [];
@@ -33,12 +34,65 @@ export async function createWeek(q: Q, name: string, startsOn: string, copyFrom?
   return w.id as string;
 }
 
+/** The week, locked until this change is saved. An archived one can't be changed. */
+export async function openWeek(q: Q, id: string) {
+  const [w] = await q("SELECT * FROM weeks WHERE id = $1 FOR UPDATE", [id]);
+  if (!w) throw new Oops(404, "This week no longer exists.");
+  if (w.archived_at) throw new Oops(409, "This week is archived. Bring it back first.");
+  return w;
+}
+
+export async function publishWeek(q: Q, id: string) {
+  const names = (await q("SELECT name FROM services WHERE week_id = $1 AND cancelled_at IS NULL ORDER BY starts_at", [id])).map((s) => s.name as string);
+  const twice = names.find((n, i) => names.slice(0, i).some((m) => sameName(m, n)));
+  if (twice) throw new Oops(409, `Two services are called ${twice}. Give each one its own name first.`);
+  await q("UPDATE weeks SET published_at = COALESCE(published_at, now()) WHERE id = $1", [id]);
+}
+
+/** What must be kept: anything sent, decided, charged or entered in this week. */
+const KEEP = `SELECT EXISTS (SELECT 1 FROM services WHERE week_id = $1 AND online_total IS NOT NULL) OR EXISTS (
+  SELECT 1 FROM obligations o LEFT JOIN services s ON s.id = o.service_id LEFT JOIN week_meetings m ON m.id = o.meeting_id WHERE COALESCE(s.week_id, m.week_id) = $1
+    AND (o.version > 0 OR o.status NOT IN ('expected','missed','cancelled','skipped') OR EXISTS (SELECT 1 FROM receipts r WHERE r.obligation_id = o.id) OR EXISTS (SELECT 1 FROM ledger_entries l WHERE l.obligation_id = o.id))) keep`;
+export const mustKeep = async (q: Q, id: string) => (await q(KEEP, [id]))[0].keep as boolean;
+
+export async function deleteWeek(q: Q, id: string) {
+  const w = await openWeek(q, id);
+  // Locked first: a report being sent at this moment either lands before the check, or finds nothing to send to.
+  const obs = (await q("SELECT o.id FROM obligations o LEFT JOIN services s ON s.id = o.service_id LEFT JOIN week_meetings m ON m.id = o.meeting_id WHERE COALESCE(s.week_id, m.week_id) = $1 ORDER BY o.id FOR UPDATE OF o", [id])).map((o) => o.id as string);
+  if (await mustKeep(q, id)) throw new Oops(409, "This week has reports or fees, so it can't be deleted. Archive it instead.");
+  await q("DELETE FROM notifications WHERE split_part(dedupe_key, ':', 2) = ANY($1)", [[id, ...obs]]);
+  await q("DELETE FROM obligations WHERE id = ANY($1::uuid[])", [obs]);
+  await q("DELETE FROM weeks WHERE id = $1", [id]);
+  await q("UPDATE weeks SET next_deleted = true WHERE id = (SELECT id FROM weeks WHERE starts_on < $1 AND archived_at IS NULL ORDER BY starts_on DESC LIMIT 1)", [w.starts_on]);
+  return w.name as string;
+}
+
+/** Keeps what was sent and charged, and withdraws what is still open. */
+export async function archiveWeek(q: Q, id: string) {
+  const w = await openWeek(q, id);
+  await q("UPDATE weeks SET archived_at = now() WHERE id = $1", [id]);
+  await syncObligations(q);
+  return w.name as string;
+}
+export async function restoreWeek(q: Q, id: string) {
+  const [w] = await q("SELECT * FROM weeks WHERE id = $1 AND archived_at IS NOT NULL FOR UPDATE", [id]);
+  if (!w) throw new Oops(409, "This week is not archived.");
+  const [clash] = await q("SELECT name FROM weeks WHERE starts_on <= $2 AND ends_on >= $1 AND archived_at IS NULL", [w.starts_on, w.ends_on]);
+  if (clash) throw new Oops(409, `${clash.name} now has these dates, so this one can't come back.`);
+  await q("UPDATE weeks SET archived_at = NULL WHERE id = $1", [id]);
+  await syncObligations(q);
+  return w.name as string;
+}
+
 export async function saveService(q: Q, id: string | null, s: Row) {
   if (!s.unitIds.length) throw new Oops(400, "Choose who is expected at this service.");
-  const [w] = await q("SELECT starts_on, ends_on FROM weeks WHERE id = $1", [s.weekId]);
-  if (!w || s.date < w.starts_on || s.date > w.ends_on) throw new Oops(400, "The date must be inside this week.");
+  const w = await openWeek(q, s.weekId);
+  if ( s.date < w.starts_on || s.date > w.ends_on) throw new Oops(400, "The date must be inside this week.");
   const starts = at(s.date, s.time), due = at(s.date, s.due);
   if (due <= starts) throw new Oops(400, "The deadline must be after the service starts.");
+  // The week is locked above, so two people can't add the same name at once.
+  const same = (await q("SELECT name FROM services WHERE week_id = $1 AND cancelled_at IS NULL AND id IS DISTINCT FROM $2", [s.weekId, id])).find((x) => sameName(x.name, s.name));
+  if (same) throw new Oops(409, `This week already has a service called ${same.name}. Give this one another name.`);
   const v = [s.typeId, s.name.trim(), starts, s.venue.trim(), s.mode, s.reminders.map((r: string) => at(s.date, r)), due];
   if (id) {
     const [old] = await q("SELECT due_at FROM services WHERE id = $1 AND week_id = $2 AND cancelled_at IS NULL", [id, s.weekId]);
@@ -67,8 +121,8 @@ export async function weekWarnings(q: Q, weekId: string) {
 
 /** Three days before the last week ends, drafts the next one so nobody starts from nothing. */
 export async function draftNextWeek(q: Q) {
-  const [last] = await q("SELECT * FROM weeks ORDER BY starts_on DESC LIMIT 1");
-  if (!last?.published_at || Date.now() < Date.parse(last.ends_on) - 3 * DAY) return null;
+  const [last] = await q("SELECT * FROM weeks ORDER BY starts_on DESC, archived_at DESC NULLS FIRST LIMIT 1");
+  if (!last?.published_at || last.next_deleted || Date.now() < Date.parse(last.ends_on) - 3 * DAY) return null;
   const name = /\d+$/.test(last.name) ? last.name.replace(/\d+$/, (n: string) => String(Number(n) + 1)) : `${last.name} 2`;
   // Skips ahead if nobody opened a week for a while.
   let start = plus(last.ends_on, 1);
