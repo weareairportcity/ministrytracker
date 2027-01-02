@@ -14,10 +14,10 @@ const kindOf = (p: Person) => (p.designation && p.designation !== "Member" ? p.d
 const todo = (p: Person) => missing(p).length;
 
 const COLS = "lg:grid lg:grid-cols-[minmax(0,1.5fr)_150px_120px_minmax(0,1.1fr)_130px_100px]";
-export function People({ incomplete, find: first = "" }: { incomplete: boolean; find?: string }) {
+export function People({ incomplete, find: first = "", start }: { incomplete: boolean; find?: string; /** The unit to show first. */ start?: string }) {
   const { bundle } = useStore();
   const led = bundle!.units, office = bundle!.me.kind === "user";
-  const [unit, setUnit] = useState(led[0]?.id ?? "");
+  const [unit, setUnit] = useState((led.find((u) => u.id === start) ?? led[0])?.id ?? "");
   const [q, setQ] = useState(first), [find, setFind] = useState(first);
   useEffect(() => { const t = setTimeout(() => setFind(q), 250); return () => clearTimeout(t); }, [q]);
   const r = useApi<Res>(`people?unit=${unit}&q=${encodeURIComponent(find)}`);
@@ -34,7 +34,7 @@ export function People({ incomplete, find: first = "" }: { incomplete: boolean; 
       <div className="card">
         <div className="flex flex-col gap-3 border-b border-line p-3 lg:flex-row lg:items-center lg:justify-between">
           <div className="lg:order-2 lg:w-72"><Find label="Find a person" value={q} onChange={setQ} /></div>
-          <Segments label="Show" value={incomplete ? "incomplete" : "all"} onChange={(v) => go(v === "all" ? "people" : "people/incomplete")} options={[["all", "Everyone"], ["incomplete", "To finish"]]} />
+          <Segments label="Show" value={incomplete ? "incomplete" : "all"} onChange={(v) => go(unit ? `people/${v}/${unit}` : v === "all" ? "people" : "people/incomplete")} options={[["all", "Everyone"], ["incomplete", "To finish"]]} />
         </div>
         {kept ? <div className="rows">{kept.map((p) => <Row key={p.id} lead={<Avatar name={p.name} />} title={p.name} sub={p.phone} />)}</div>
           : !r.data ? <div className="[&_.card]:rounded-none [&_.card]:border-0"><Loading error={r.error} retry={r.reload} rows={6} /></div>
