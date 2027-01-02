@@ -5,7 +5,7 @@ The look of Docket, approved on 1 January 2027. Tokens live in `src/app/globals.
 ## Principles
 
 1. **One thing to do.** A leader opens the app in a rush. Each screen has one main button.
-2. **Short, plain English.** "Who is here?", not "Mark attendance status". No sentence that can be dropped.
+2. **Short, plain English.** "Who is present?", not "Mark attendance status". No sentence that can be dropped.
 3. **Time, not money.** Reminders say what is due and by when. They never use the fee to push.
 4. **Say what happened.** Every screen has a loading, empty and error state, and a failure always says the work is safe.
 

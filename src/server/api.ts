@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { cedis, firstName, ghanaPhone, laterTime, PERMISSIONS, type Permission } from "@/shared/rules";
+import { cedis, firstName, ghanaPhone, laterTime, NO_OFFERINGS, PERMISSIONS, type Permission } from "@/shared/rules";
 import { audit, Oops, query, tx, type Q, type Row } from "./db";
 import * as auth from "./auth";
 import { need, needManage, needView, type Ctx } from "./auth";
@@ -219,9 +219,12 @@ const reportLines = async (q: Q, ctx: Ctx, event: string, roots: string[]) => (a
       (SELECT phone FROM leadership_terms t WHERE t.unit_id=x.unit_id AND t.role='leader' AND t.ended_at IS NULL) phone,
       (SELECT name FROM leadership_terms t WHERE t.unit_id=x.unit_id AND t.role='leader' AND t.ended_at IS NULL) head,
       (SELECT count(*)::int FROM attendance_marks m WHERE m.obligation_id=x.id AND mark IN ('present','first_timer')) + (SELECT count(*)::int FROM visitor_marks v WHERE v.obligation_id=x.id) total,
-      (SELECT count(*)::int FROM attendance_marks m WHERE m.obligation_id=x.id AND mark='online') watched
+      (SELECT count(*)::int FROM attendance_marks m WHERE m.obligation_id=x.id AND mark='online') watched,
+      (SELECT count(*)::int FROM attendance_marks m WHERE m.obligation_id=x.id AND mark='absent') absent,
+      (SELECT count(*)::int FROM attendance_marks m WHERE m.obligation_id=x.id AND mark='first_timer') first,
+      (SELECT count(*)::int FROM visitor_marks v WHERE v.obligation_id=x.id) visitors
     FROM (${OB}) x WHERE (x.service_id=$1 OR x.meeting_id=$1) AND x.path && $2::uuid[] AND x.status<>'cancelled' ORDER BY x.path, x.unit_name`, [event, roots]))
-    .map((o) => ({ ...slim(o), leader: o.leader_name ?? o.head, phone: ctx.kind === "leader" || ctx.perms.has("view.contacts") ? o.phone : null, trail: o.trail ?? [], total: o.total, watched: o.watched }));
+    .map((o) => ({ ...slim(o), leader: o.leader_name ?? o.head, phone: ctx.kind === "leader" || ctx.perms.has("view.contacts") ? o.phone : null, trail: o.trail ?? [], total: o.total, watched: o.watched, absent: o.absent, first: o.first, visitors: o.visitors }));
 add("GET", "events/:id/reports", null, async ({ q, ctx, p, search }) => {
   const unit = search.get("unit");
   if (unit) await needView(q, ctx, unit); else if (ctx.kind === "user") need(ctx, "view.all");
@@ -684,7 +687,7 @@ add("PATCH", "accounts/users/:id", z.object({ name: text().optional(), username:
   await audit(q, ctx.actor, body.removePasskeys ? "passkey.reset" : "user.change", "user", p.id, body.removePasskeys ? { name: u.name } : { ...body });
   return { login: password ? { username: u.username, password } : null };
 });
-const roleIn = z.object({ name: text(40), permissions: z.array(z.enum(Object.keys(PERMISSIONS) as [Permission, ...Permission[]])) });
+const roleIn = z.object({ name: text(40), permissions: z.array(z.enum(Object.keys(PERMISSIONS) as [Permission, ...Permission[]])).refine((p) => !p.includes("offering.receive") || !p.some((x) => NO_OFFERINGS.includes(x)), "Pastors and support can't receive offerings.") });
 add("POST", "accounts/roles", roleIn, async ({ q, ctx, body }) => { need(ctx, "accounts.manage"); await guardWaive(q, ctx, { perms: body.permissions }); const [r] = await q("INSERT INTO roles (name, permissions) VALUES ($1,$2) RETURNING id", [body.name, body.permissions]); await audit(q, ctx.actor, "role.create", "role", r.id, body); return {}; });
 add("PATCH", "accounts/roles/:id", roleIn, async ({ q, ctx, p, body }) => {
   need(ctx, "accounts.manage");
