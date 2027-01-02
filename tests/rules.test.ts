@@ -759,3 +759,27 @@ describe("loading leaders from a CSV", () => {
     expect(names).toEqual(["Sheet Cell 1", "Sheet Cell 2", "Sheet Cell 10"]);
   }, 40_000);
 });
+
+describe("an assistant added before their number is known", () => {
+  it("can't sign in until the number is added, then gets their own church ID", async () => {
+    const cell = await unit(admin.api, await root(), "Cell", "Later Cell", { name: "Later Lead", phone: "0240000601" });
+    const leaders = async () => (await admin.api("GET", "units")).units.find((u: { id: string }) => u.id === cell.id).leaders;
+    expect((await cell.api("POST", `units/${cell.id}/assistants`, { name: "Later Helper", phone: null })).status).toBe(200);
+    const [, helper] = await leaders();
+    expect(helper).toMatchObject({ name: "Later Helper", role: "assistant", phone: null, code: null, noNumber: true });
+    const step = await startLogin(cell.login.username, "password1", randomUUID());
+    expect(step.people.map((p) => p.name)).toEqual(["Later Lead"]);
+    await expect(sendCode(step.challenge, helper.id)).rejects.toThrow("Choose who you are");
+    const number = (phone: string) => cell.api("POST", `units/${cell.id}/assistants/${helper.id}/number`, { phone });
+    expect((await number("0240000601")).status).toBe(409);
+    expect((await number("12")).status).toBe(400);
+    const member = await cell.api("POST", "people", { unitId: cell.id, name: "Later Helper", phone: "0240000602" });
+    expect((await number("0240000602")).status).toBe(200);
+    expect((await number("0240000603")).status).toBe(409);
+    const [, now] = await leaders();
+    expect(now).toMatchObject({ name: "Later Helper", phone: "0240000602", noNumber: false });
+    expect(now.code).toBe((await query("SELECT code FROM people WHERE id=$1", [member.id]))[0].code);
+    expect((await client(await signIn(cell.login.username, "password1", "0240000602", 1))("GET", "bundle")).me.name).toBe("Later Helper");
+    await expect(query("INSERT INTO leadership_terms (unit_id, role, name) VALUES ($1,'leader','No Number')", [cell.id])).rejects.toThrow();
+  });
+});
