@@ -322,8 +322,8 @@ add("PATCH", "units/:id", z.object({ name: text(80).optional(), parentId: id.opt
   await audit(q, ctx.actor, "unit.change", "unit", p.id, body);
   return {};
 });
-add("POST", "units/:id/leader", leaderIn.extend({ text: z.boolean() }), async ({ ctx, p, body }) => {
-  const login = await tx(async (q) => { await needManage(q, ctx, p.id); await setLeader(q, ctx.actor, p.id, body as never); return issueLogin(q, p.id, body.text); });
+add("POST", "units/:id/leader", leaderIn.extend({ text: z.boolean(), keepOld: z.boolean().default(false) }), async ({ ctx, p, body }) => {
+  const login = await tx(async (q) => { await needManage(q, ctx, p.id); await setLeader(q, ctx.actor, p.id, body as never, body.keepOld); return issueLogin(q, p.id, body.text); });
   return { login, texted: body.text ? await textLogin(login) : false };
 }, { noTx: true });
 add("POST", "units/:id/login", z.object({ text: z.boolean() }), async ({ ctx, p, body }) => {

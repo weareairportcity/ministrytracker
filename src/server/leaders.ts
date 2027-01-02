@@ -16,12 +16,14 @@ export async function issueLogin(q: Q, unitId: string, sms: boolean) {
   return { username, password, phone: u.phone as string | null, unit: u.name as string };
 }
 /** Ends the old leader's term and starts the new one. */
-export async function setLeader(q: Q, actor: string, unitId: string, l: { name: string; phone: string }) {
+export async function setLeader(q: Q, actor: string, unitId: string, l: { name: string; phone: string }, /** The old leader stays on as an assistant. */ keepOld = false) {
   const [old] = await q("UPDATE leadership_terms SET ended_at=now() WHERE unit_id=$1 AND role='leader' AND ended_at IS NULL RETURNING id, name, phone, person_id", [unitId]);
   // Sessions opened from the old leader's phone through any of their other units stay; this unit simply drops out of them.
   if (old) await q("DELETE FROM sessions WHERE term_id=$1", [old.id]);
   await q("UPDATE leadership_terms SET ended_at=now() WHERE unit_id=$1 AND phone=$2 AND ended_at IS NULL", [unitId, l.phone]);
   const member = await leaderAsMember(q, actor, unitId, l, old), name = member?.name ?? l.name;
   await q("INSERT INTO leadership_terms (unit_id, role, name, phone, person_id) VALUES ($1,'leader',$2,$3,$4)", [unitId, name, l.phone, member?.id ?? null]);
-  await audit(q, actor, "leader.change", "unit", unitId, { from: old?.name ?? null, to: name });
+  const kept = keepOld && old && old.phone !== l.phone;
+  if (kept) await q("INSERT INTO leadership_terms (unit_id, role, name, phone) VALUES ($1,'assistant',$2,$3)", [unitId, old.name, old.phone]);
+  await audit(q, actor, "leader.change", "unit", unitId, { from: old?.name ?? null, to: name, ...(kept && { kept: true }) });
 }
