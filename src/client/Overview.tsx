@@ -9,11 +9,11 @@ import type { UnitsRes } from "./People";
 import { OfferingBadge, Watched } from "./ReportFlow";
 import { isMissing, statusOf } from "./status";
 import { api, can, refresh, toast, useApi, useStore, type Report } from "./store";
-import { Badge, Bar, cx, Empty, Fact, Hole, Kpi, Kpis, line, List, Loading, Page, Problem, Row, Section, Segments, Select, Sheet, Submit, Text, Tick, Tile, Tip, useAction, type Hue } from "./ui";
+import { Badge, Bar, cx, Empty, Fact, Find, Hole, Kpi, Kpis, line, List, Loading, Page, Problem, Row, Section, Segments, Select, Sheet, Submit, Text, Tick, Tile, Tip, useAction, type Hue } from "./ui";
 
 type Ev = { id: string; title: string; startsAt: string | null; venue: string | null; service: boolean; mode?: string; online: number | null; dueAt: string; expected: number; submitted: number; present: number; /** Marked online in reports. `online` is the church's own total. */ watched: number; first: number; visitors: number; offering: number; below: { id: string; name: string; expected: number; submitted: number; total: number }[] };
 type Data = { unit: { id: string; name: string; level: string; parent_id: string | null }; weeks: { id: string; name: string; archived: boolean }[]; week: { id: string; name: string } | null; events: Ev[] };
-type Line = Report & { trail: string[]; total: number; watched: number; phone: string | null };
+export type Line = Report & { trail: string[]; total: number; watched: number; phone: string | null };
 const Status = ({ o }: { o: Report }) => { const s = statusOf(o); return <span className="shrink-0"><Badge key={s.text} tone={s.tone}>{s.text}</Badge></span>; };
 const reports = (n: number) => `${n} ${n === 1 ? "report" : "reports"}`;
 
@@ -93,27 +93,39 @@ function Setup() {
 export function EventReports({ id, unit }: { id: string; unit?: string }) {
   const { bundle } = useStore();
   const r = useApi<Line[]>(`events/${id}/reports?unit=${unit ?? ""}`);
-  const [show, setShow] = useState<"missing" | "all">("missing");
-  const [picked, setPicked] = useState<Set<string>>(new Set());
-  const [open, setOpen] = useState(false);
-  const back = bundle!.me.kind === "leader" ? "overview" : unit ? `overview/${unit}` : "";
+  const back = bundle!.me.kind === "leader" ? "overview" : unit ? `overview/${unit}` : "attendance/services";
   if (!r.data) return <Page title="Reports" back={back}><Loading error={r.error} retry={r.reload} rows={8} /></Page>;
-  const missing = r.data.filter(isMissing);
-  const list = show === "missing" ? missing : r.data;
+  return (
+    <Page title={r.data[0]?.title ?? "Reports"} crumb={unit ? "Overview" : "Attendance"} back={back} lead={r.data[0] && `${day(r.data[0].at)}. Due ${when(r.data[0].dueAt)}.`}>
+      <ReportList rows={r.data} reload={r.reload} />
+    </Page>
+  );
+}
+/** Who sent a report and who didn't, with a way to reopen the missed ones. */
+export function ReportList({ rows, reload, money }: { rows: Line[]; reload: () => Promise<void>; money?: boolean }) {
+  const [show, setShow] = useState<"missing" | "sent" | "all">("missing");
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [open, setOpen] = useState(false), [q, setQ] = useState("");
+  const missing = rows.filter(isMissing), sent = rows.filter((o) => o.version > 0);
+  const want = q.trim().toLowerCase(), list = { missing, sent, all: rows }[show].filter((o) => !want || `${o.unit} ${o.leader ?? ""} ${o.trail.join(" ")}`.toLowerCase().includes(want));
   const canOpen = can("reports.reopen"), missed = missing.filter((o) => o.status === "missed");
   return (
-    <Page title={r.data[0]?.title ?? "Reports"} crumb="Overview" back={back} lead={r.data[0] && `${day(r.data[0].at)}. Due ${when(r.data[0].dueAt)}.`}
-      action={canOpen && show === "missing" && missed.length > 0 && <><button className="btn btn-line" onClick={() => setPicked(picked.size === missed.length ? new Set() : new Set(missed.map((o) => o.id)))}>{picked.size === missed.length ? "Choose none" : `Choose all ${missed.length} missed`}</button><button className="btn btn-main" disabled={!picked.size} onClick={() => setOpen(true)}><LockOpen size={18} strokeWidth={1.75} aria-hidden />Reopen {picked.size || ""}</button></>}>
-      <Segments label="Show" value={show} onChange={setShow} options={[["missing", `Not sent (${missing.length})`], ["all", `All (${r.data.length})`]]} />
+    <>
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        <Segments label="Show" value={show} onChange={setShow} options={[["missing", `Not sent (${missing.length})`], ["sent", `Sent (${sent.length})`], ["all", `All (${rows.length})`]]} />
+        {rows.length > 8 && <div className="lg:w-72"><Find label="Find a report" placeholder="Unit or leader" value={q} onChange={setQ} /></div>}
+      </div>
+      {canOpen && show === "missing" && missed.length > 0 && <div className="flex flex-wrap gap-2.5 max-sm:[&>.btn]:flex-1"><button type="button" className="btn btn-line" onClick={() => setPicked(picked.size === missed.length ? new Set() : new Set(missed.map((o) => o.id)))}>{picked.size === missed.length ? "Choose none" : `Choose all ${missed.length} missed`}</button><button type="button" className="btn btn-main" disabled={!picked.size} onClick={() => setOpen(true)}><LockOpen size={18} strokeWidth={1.75} aria-hidden />Reopen {picked.size || ""}</button></div>}
       {list.length ? <List>{list.map((o) => {
-        const inner = <><span className="flex min-w-0 flex-1 flex-col gap-0.5"><span className="leading-[1.4] font-medium break-words">{o.unit}</span><span className="sub">{line(o.trail.slice(-1)[0], o.leader ?? "no leader yet", o.watched > 0 && `${o.watched} online`)}</span></span>{o.version > 0 && !o.noMeetingReason && <span className="font-semibold tabular-nums">{o.total}</span>}<Status o={o} /></>;
+        const inner = <><span className="flex min-w-0 flex-1 flex-col gap-0.5"><span className="leading-[1.4] font-medium break-words">{o.unit}</span><span className="sub">{line(o.trail.slice(-1)[0], o.leader ?? "no leader yet", o.watched > 0 && `${o.watched} online`, money && o.version > 0 && o.offering ? `${cedis(o.offering)} offering` : "")}</span></span>{o.version > 0 && !o.noMeetingReason && <span className="font-semibold tabular-nums"><span className="sr-only">Here: </span>{o.total}</span>}<Status o={o} /></>;
         const call = o.phone && isMissing(o) && <a className="btn btn-icon mr-2" href={`tel:${o.phone}`} aria-label={`Call ${o.leader}`}><Phone size={20} strokeWidth={1.75} aria-hidden /></a>;
         return <div key={o.id} className="flex items-center">{canOpen && show === "missing" && o.status === "missed"
           ? <label className="row min-w-0 flex-1 cursor-pointer"><input type="checkbox" className="tickbox" checked={picked.has(o.id)} onChange={(e) => setPicked((p) => { const n = new Set(p); if (e.target.checked) n.add(o.id); else n.delete(o.id); return n; })} />{inner}</label>
           : <a className="row min-w-0 flex-1" href={`#/view/${o.id}`}>{inner}</a>}{call}</div>;
-      })}</List> : <div className="card"><Empty art icon={r.data.length ? CheckCheck : Inbox} hue={r.data.length ? "green" : "main"} title={r.data.some((o) => !o.optional) ? "Every report is in" : "No reports are due here"} /></div>}
-      <Leaving>{open && <Reopen key="open" ids={[...picked]} onClose={() => setOpen(false)} onDone={async () => { setOpen(false); setPicked(new Set()); await r.reload(); }} />}</Leaving>
-    </Page>
+      })}</List> : want ? <div className="card"><Empty icon={Inbox} title={`Nothing for ${q.trim()}`} /></div>
+        : <div className="card"><Empty art icon={show === "missing" && rows.length ? CheckCheck : Inbox} hue={show === "missing" && rows.length ? "green" : "main"} title={show === "sent" && rows.length ? "No reports yet" : rows.some((o) => !o.optional) ? "Every report is in" : "No reports are due here"} /></div>}
+      <Leaving>{open && <Reopen key="open" ids={[...picked]} onClose={() => setOpen(false)} onDone={async () => { setOpen(false); setPicked(new Set()); await reload(); }} />}</Leaving>
+    </>
   );
 }
 function Reopen({ ids, onClose, onDone }: { ids: string[]; onClose: () => void; onDone: () => Promise<void> }) {
@@ -122,12 +134,12 @@ function Reopen({ ids, onClose, onDone }: { ids: string[]; onClose: () => void; 
   return <Sheet title={`Reopen ${reports(ids.length)}`} icon={LockOpen} hue="teal" onClose={onClose}><form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); void a.run(async () => { const r = await api<{ reopened: number }>("POST", "reopen", { ids, until: `${until}:00.000Z` }); toast(`${r.reopened} reopened`, false, { sub: "Their leaders can send them now" }); await onDone(); }); }}><p className="lead">They can send it until the time you choose. It still counts as late, and they still pay the fee.</p><Text label="Close again at" type="datetime-local" value={until} onChange={setUntil} required /><Problem error={a.error} /><Submit busy={a.busy}>Reopen</Submit></form></Sheet>;
 }
 
-type Full = Omit<Report, "marks"> & { reviewedBy: string | null; counts: { present: number; absent: number; online: number; firstTimers: number; visitors: number }; marks: { name: string; mark: string; cell: string }[]; visitorNames: { name: string; phone: string }[] };
+type Full = Omit<Report, "marks"> & { eventId: string; reviewedBy: string | null; counts: { present: number; absent: number; online: number; firstTimers: number; visitors: number }; marks: { name: string; mark: string; cell: string }[]; visitorNames: { name: string; phone: string }[] };
 export function ReportView({ id }: { id: string }) {
   const { bundle } = useStore();
   const r = useApi<Full>(`reports/${id}`);
-  const o = r.data;
-  const back = bundle!.me.kind === "leader" ? "overview" : "";
+  const o = r.data, kind = bundle!.meetings?.find((l) => l.name === o?.level);
+  const back = bundle!.me.kind === "leader" ? "overview" : !o ? "" : o.kind === "service" ? `event/${o.eventId}` : kind ? `reports/${kind.id}` : "";
   if (!o) return <Page title="Report" back={back}><Loading error={r.error} retry={r.reload} rows={6} kpis /></Page>;
   const names = (m: string) => o.marks.filter((x) => x.mark === m).map((x) => x.name);
   const block = (title: string, list: string[]) => list.length > 0 && <Section title={title} count={list.length}><div className="grid gap-x-2 py-1.5 sm:grid-cols-2 xl:grid-cols-3">{list.map((n, i) => <span key={i} className="flex min-h-12 items-center gap-3 px-[18px] text-[15px] font-medium"><Avatar name={n} size={32} />{n}</span>)}</div></Section>;
