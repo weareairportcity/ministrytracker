@@ -2,13 +2,14 @@
 import { CalendarDays, ChartNoAxesColumn, CircleAlert, CircleCheck, ClipboardCheck, Ellipsis, HandCoins, History, House, LifeBuoy, LogOut, MapPinOff, Network, Plus, ReceiptText, ScrollText, Search, Settings, UserCog, Users, UsersRound, X, type LucideIcon } from "lucide-react";
 import { AnimatePresence, domAnimation, LazyMotion, MotionConfig } from "motion/react";
 import * as m from "motion/react-m";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Accounts, HistoryPage } from "./Accounts";
 import { FLIP_MS, Mark, MarkFlip, Sheets } from "./art";
 import { Avatar } from "./avatars";
 import { FeesPage, UnitFees } from "./Fees";
 import { FirstSteps, firstSteps } from "./First";
 import { Home, Me } from "./Home";
+import { HomeScreen, needsHome } from "./HomeScreen";
 import { AskAlerts, alertsHere, Banner, keepAlerts, shouldAsk } from "./alerts";
 import { Notices } from "./Notices";
 import { Support, SupportLogs, SupportUsers } from "./Support";
@@ -77,10 +78,13 @@ function Shell() {
   // Somebody who said yes before stays reachable, whatever changed on the phone or the server.
   const key = s.fresh && s.phase === "in" ? s.bundle?.pushKey : null, me = s.bundle?.me.id;
   useEffect(() => { if (key && me && alertsHere(key) === "on") void keepAlerts(key).catch(() => {}); }, [key, me]);
+  // Asked once for each sign-in or visit, never in the middle of a report.
+  const home = useMemo(() => s.phase === "in" && Boolean(me) && needsHome(), [s.phase, me]), [passed, setPassed] = useState(false);
   const opening = s.phase === "loading" || turn === 0;
   useEffect(() => { if (!opening) return; const t = setTimeout(() => setTurn((n) => n + 1), turn || !matchMedia("(prefers-reduced-motion: reduce)").matches ? FLIP_MS + (turn ? 700 : 0) : 0); return () => clearTimeout(t); }, [opening, turn]);
   if (opening) return <div className="flex min-h-dvh flex-col items-center overflow-hidden bg-page" role="status"><div className="flex flex-1 flex-col items-center justify-center gap-5"><MarkFlip key={turn} size={84} /><p className="text-[20px] font-semibold tracking-[-0.015em]">Docket</p></div><Sheets at="open" className="max-w-[620px]" /><span className="sr-only">Opening…</span></div>;
   if (s.phase === "out" || !s.bundle) return s.ended ? <SignedOut /> : <SignIn />;
+  if (home && !passed) return <HomeScreen onEnd={() => setPassed(true)} />;
   if (firstSteps(s.bundle)) return <FirstSteps onEnd={() => again((n) => n + 1)} />;
   if (!route.length && s.fresh && shouldAskPasskey(s.bundle.me.askPasskey)) return <AskPasskey onEnd={() => again((n) => n + 1)} />;
   if (!route.length && s.fresh && shouldAsk(s.bundle.pushKey)) return <AskAlerts onEnd={() => again((n) => n + 1)} />;
