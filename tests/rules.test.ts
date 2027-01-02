@@ -932,9 +932,9 @@ describe("keeping the old leader as an assistant", () => {
     const change = (name: string, phone: string, keepOld?: boolean) => admin.api("POST", `units/${u.id}/leader`, { name, phone, text: false, keepOld });
     const r = await change("Swap Second", "0240000702", true);
     expect(await now()).toEqual(["Swap Second leader", "Swap First assistant"]);
-    // The old phone is signed out. The new password and a code to their own number let them back in.
+    // The old phone is signed out. A password of their own and a code to their own number let them back in.
     expect((await u.api("GET", "bundle")).status).toBe(401);
-    const token = await signIn(r.login.username, r.login.password, "0240000701", 1);
+    const token = await signIn(r.old.login.username, r.old.login.password, "0240000701");
     expect((await client(token)("GET", "bundle")).units[0]).toMatchObject({ id: u.id, role: "assistant" });
     // An assistant made leader is not listed twice, and a corrected name doesn't leave a copy behind.
     await change("Swap First", "0240000701", true);
@@ -945,6 +945,56 @@ describe("keeping the old leader as an assistant", () => {
     expect(await now()).toEqual(["Swap Third leader", "Swap Second assistant"]);
     // Nobody is counted twice as a member of the cell.
     expect((await query("SELECT name FROM people WHERE unit_id = $1 AND archived_at IS NULL ORDER BY name", [u.id])).map((p) => p.name)).toEqual(["Swap First Mensah", "Swap Second", "Swap Third"]);
+  });
+});
+
+describe("a password for each assistant", () => {
+  it("opens only their own name, is replaced at first sign-in, and outlives a change of leader", async () => {
+    const u = await unit(admin.api, await root(), "Cell", "Own Cell", { name: "Own Lead", phone: "0240000801" });
+    const r = await u.api("POST", `units/${u.id}/assistants`, { name: "Own Helper", phone: "0240000802", text: true });
+    expect(r).toMatchObject({ status: 200, texted: true, login: { username: u.login.username, phone: "0240000802" } });
+    const sent = (await readFile(process.env.SMS_LOG!, "utf8")).trim().split("\n").map((l) => JSON.parse(l)).filter((m) => m.phone === "0240000802");
+    expect(sent.pop().text).toContain(r.login.password);
+    const start = (p: string) => startLogin(u.login.username, p, randomUUID());
+    const names = async (p: string) => (await start(p)).people.map((x) => x.name);
+    expect(await names(r.login.password)).toEqual(["Own Helper"]);
+    expect(await names("password1")).toEqual(["Own Lead"]);
+    await expect(start("not-it-at-all")).rejects.toThrow("Wrong username");
+    // Neither password can send a code to the other person.
+    const [lead, helper] = (await u.api("GET", "units")).units[0].leaders;
+    expect(helper).toMatchObject({ role: "assistant", ownPassword: true });
+    expect(JSON.stringify([lead, helper])).not.toContain("hash");
+    await expect(sendCode((await start("password1")).challenge, helper.id)).rejects.toThrow("Choose who you are");
+    await expect(sendCode((await start(r.login.password)).challenge, lead.id)).rejects.toThrow("Choose who you are");
+    // The first password has to be replaced. Only theirs changes.
+    const api = client(await signIn(u.login.username, r.login.password, "0240000802"));
+    expect((await api("GET", "bundle")).me).toMatchObject({ name: "Own Helper", mustChange: true });
+    expect((await api("POST", "auth/password", { password: "helpers-own" })).status).toBe(200);
+    expect((await api("GET", "bundle")).me.mustChange).toBe(false);
+    await expect(start(r.login.password)).rejects.toThrow("Wrong username");
+    expect(await names("password1")).toEqual(["Own Lead"]);
+    // A new leader, or a reset of the unit's password, leaves the assistant signed in with the same password.
+    await admin.api("POST", `units/${u.id}/login`, { text: false });
+    await admin.api("POST", `units/${u.id}/leader`, { name: "Own Second", phone: "0240000803", text: false });
+    expect((await api("GET", "bundle")).status).toBe(200);
+    expect(await names("helpers-own")).toEqual(["Own Helper"]);
+    // A new password signs them out. Somebody outside the unit can't send one.
+    const other = await unit(admin.api, await root(), "Cell", "Nosy Cell", { name: "Nosy Lead", phone: "0240000804" });
+    expect((await other.api("POST", `units/${u.id}/assistants/${helper.id}/login`, { text: false })).status).toBe(403);
+    expect((await other.api("POST", `units/${other.id}/assistants/${helper.id}/login`, { text: false })).status).toBe(409);
+    const again = await admin.api("POST", `units/${u.id}/assistants/${helper.id}/login`, { text: false });
+    expect((await api("GET", "bundle")).status).toBe(401);
+    await expect(start("helpers-own")).rejects.toThrow("Wrong username");
+    expect(await names(again.login.password)).toEqual(["Own Helper"]);
+  });
+  it("leaves assistants from before on the unit's password until they get one", async () => {
+    const u = await unit(admin.api, await root(), "Cell", "Older Cell", { name: "Older Lead", phone: "0240000811" });
+    const [t] = await query("INSERT INTO leadership_terms (unit_id, role, name, phone) VALUES ($1,'assistant','Older Helper','0240000812') RETURNING id", [u.id]);
+    const names = async (p: string) => (await startLogin(u.login.username, p, randomUUID())).people.map((x) => x.name);
+    expect(await names("password1")).toEqual(["Older Lead", "Older Helper"]);
+    const r = await u.api("POST", `units/${u.id}/assistants/${t.id}/login`, { text: false });
+    expect(await names("password1")).toEqual(["Older Lead"]);
+    expect(await names(r.login.password)).toEqual(["Older Helper"]);
   });
 });
 
@@ -962,12 +1012,13 @@ describe("an assistant added before their number is known", () => {
     expect((await number("0240000601")).status).toBe(409);
     expect((await number("12")).status).toBe(400);
     const member = await cell.api("POST", "people", { unitId: cell.id, name: "Later Helper", phone: "0240000602" });
-    expect((await number("0240000602")).status).toBe(200);
+    const added = await number("0240000602");
+    expect(added.status).toBe(200);
     expect((await number("0240000603")).status).toBe(409);
     const [, now] = await leaders();
     expect(now).toMatchObject({ name: "Later Helper", phone: "0240000602", noNumber: false });
     expect(now.code).toBe((await query("SELECT code FROM people WHERE id=$1", [member.id]))[0].code);
-    expect((await client(await signIn(cell.login.username, "password1", "0240000602", 1))("GET", "bundle")).me.name).toBe("Later Helper");
+    expect((await client(await signIn(added.login.username, added.login.password, "0240000602"))("GET", "bundle")).me.name).toBe("Later Helper");
     await expect(query("INSERT INTO leadership_terms (unit_id, role, name) VALUES ($1,'leader','No Number')", [cell.id])).rejects.toThrow();
   });
 });

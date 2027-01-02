@@ -3,7 +3,7 @@ import { cedis, firstName, ghanaPhone, laterTime, PERMISSIONS, type Permission }
 import { audit, Oops, query, tx, type Q, type Row } from "./db";
 import * as auth from "./auth";
 import { need, needManage, needView, type Ctx } from "./auth";
-import { issueLogin, setLeader } from "./leaders";
+import { issueAssistant, issueLogin, setLeader } from "./leaders";
 import { checkPayment, paymentsReady, sendPaymentCode, startPayment } from "./moolre";
 import { photoType, readPhoto, savePhoto } from "./photos";
 import { INCOMPLETE, addPerson, askToReopen, cancelService, decide, movePerson, notify, OB, place, reopen, setOptional, submit, syncObligations, waive } from "./reports";
@@ -259,7 +259,7 @@ add("GET", "units", null, async ({ q, ctx }) => {
     units: await q(
       `SELECT u.id, u.code, u.name, u.parent_id "parentId", u.level_id "levelId", u.reports_optional optional, a.username,
         (SELECT count(*)::int FROM people p WHERE p.unit_id=u.id AND p.archived_at IS NULL) members,
-        COALESCE((SELECT json_agg(json_build_object('id',t.id,'code',t.code,'name',t.name,'role',t.role,'phone',CASE WHEN $2 THEN t.phone END,'noNumber',t.phone IS NULL) ORDER BY t.role DESC, t.started_at) FROM leadership_terms t WHERE t.unit_id=u.id AND t.ended_at IS NULL),'[]') leaders
+        COALESCE((SELECT json_agg(json_build_object('id',t.id,'code',t.code,'name',t.name,'role',t.role,'phone',CASE WHEN $2 THEN t.phone END,'noNumber',t.phone IS NULL,'ownPassword',t.password_hash IS NOT NULL) ORDER BY t.role DESC, t.started_at) FROM leadership_terms t WHERE t.unit_id=u.id AND t.ended_at IS NULL),'[]') leaders
        FROM units u LEFT JOIN unit_accounts a ON a.unit_id=u.id WHERE u.archived_at IS NULL AND u.id IN (SELECT unit_tree(r) FROM unnest($1::uuid[]) r) ORDER BY u.sort, u.name COLLATE by_number`, [roots, contacts]),
   };
 });
@@ -323,37 +323,57 @@ add("PATCH", "units/:id", z.object({ name: text(80).optional(), parentId: id.opt
   return {};
 });
 add("POST", "units/:id/leader", leaderIn.extend({ text: z.boolean(), keepOld: z.boolean().default(false) }), async ({ ctx, p, body }) => {
-  const login = await tx(async (q) => { await needManage(q, ctx, p.id); await setLeader(q, ctx.actor, p.id, body as never, body.keepOld); return issueLogin(q, p.id, body.text); });
-  return { login, texted: body.text ? await textLogin(login) : false };
+  const { login, old } = await tx(async (q) => {
+    await needManage(q, ctx, p.id);
+    const stays = await setLeader(q, ctx.actor, p.id, body as never, body.keepOld);
+    const login = await issueLogin(q, p.id, body.text);
+    return { login, old: stays ? await issueAssistant(q, stays) : null };
+  });
+  const [texted, oldTexted] = body.text ? await Promise.all([textLogin(login), old && textLogin(old)]) : [false, false];
+  return { login, texted, old: old && { login: old, texted: oldTexted, name: old.name } };
 }, { noTx: true });
 add("POST", "units/:id/login", z.object({ text: z.boolean() }), async ({ ctx, p, body }) => {
   const login = await tx(async (q) => {
     await needManage(q, ctx, p.id);
     if (!(await q("SELECT 1 FROM leadership_terms WHERE unit_id=$1 AND role='leader' AND ended_at IS NULL", [p.id])).length) throw new Oops(400, "Add a leader first.");
     // A login is often reset because a phone was lost, so every phone signed in as its leaders is signed out.
-    await q("DELETE FROM sessions WHERE token_hash<>$2 AND term_id IN (SELECT id FROM leadership_terms WHERE phone IN (SELECT phone FROM leadership_terms WHERE unit_id=$1 AND ended_at IS NULL))", [p.id, ctx.tokenHash]);
+    // An assistant with a password of their own isn't part of this.
+    await q("DELETE FROM sessions WHERE token_hash<>$2 AND term_id IN (SELECT id FROM leadership_terms WHERE phone IN (SELECT phone FROM leadership_terms WHERE unit_id=$1 AND ended_at IS NULL AND password_hash IS NULL))", [p.id, ctx.tokenHash]);
     await audit(q, ctx.actor, "login.reset", "unit", p.id);
     return issueLogin(q, p.id, body.text);
   });
   return { login, texted: body.text ? await textLogin(login) : false };
 }, { noTx: true });
-add("POST", "units/:id/assistants", leaderIn.extend({ phone: phone.nullish() }), async ({ q, ctx, p, body }) => {
+const newAssistant = async (q: Q, unitId: string, name: string, phone: string | null) => {
+  if ((await q("SELECT 1 FROM leadership_terms WHERE unit_id=$1 AND phone=$2 AND ended_at IS NULL", [unitId, phone])).length) throw new Oops(409, "Someone with that number already leads here.");
+  const [t] = await q("INSERT INTO leadership_terms (unit_id, role, name, phone) VALUES ($1,'assistant',$2,$3) RETURNING id", [unitId, name, phone]);
+  return phone ? issueAssistant(q, t.id) : null;
+};
+const sendTo = async (login: Awaited<ReturnType<typeof issueAssistant>>, sms: boolean) => ({ login, texted: login && sms ? await textLogin(login) : false });
+add("POST", "units/:id/assistants", leaderIn.extend({ phone: phone.nullish(), text: z.boolean().default(true) }), async ({ ctx, p, body }) => sendTo(await tx(async (q) => {
   await needManage(q, ctx, p.id, true);
-  if ((await q("SELECT 1 FROM leadership_terms WHERE unit_id=$1 AND phone=$2 AND ended_at IS NULL", [p.id, body.phone])).length) throw new Oops(409, "Someone with that number already leads here.");
-  await q("INSERT INTO leadership_terms (unit_id, role, name, phone) VALUES ($1,'assistant',$2,$3)", [p.id, body.name, body.phone ?? null]);
+  const login = await newAssistant(q, p.id, body.name, body.phone ?? null);
   await audit(q, ctx.actor, "assistant.add", "unit", p.id, { name: body.name });
-  return {};
-});
+  return login;
+}), body.text), { noTx: true });
 /** For an assistant added without a number. A fresh row, so they take the church ID that goes with their name and number. */
-add("POST", "units/:id/assistants/:term/number", z.object({ phone }), async ({ q, ctx, p, body }) => {
+add("POST", "units/:id/assistants/:term/number", z.object({ phone, text: z.boolean().default(true) }), async ({ ctx, p, body }) => sendTo(await tx(async (q) => {
   await needManage(q, ctx, p.id, true);
-  if ((await q("SELECT 1 FROM leadership_terms WHERE unit_id=$1 AND phone=$2 AND ended_at IS NULL", [p.id, body.phone])).length) throw new Oops(409, "Someone with that number already leads here.");
   const [t] = await q("DELETE FROM leadership_terms WHERE id=$1 AND unit_id=$2 AND role='assistant' AND phone IS NULL AND ended_at IS NULL RETURNING name", [p.term, p.id]);
   if (!t) throw new Oops(409, "They already have a number, or were removed.");
-  await q("INSERT INTO leadership_terms (unit_id, role, name, phone) VALUES ($1,'assistant',$2,$3)", [p.id, t.name, body.phone]);
+  const login = await newAssistant(q, p.id, t.name, body.phone);
   await audit(q, ctx.actor, "assistant.number", "unit", p.id, t);
-  return {};
-});
+  return login;
+}), body.text), { noTx: true });
+/** A first password for an assistant who used the unit's, or a new one for somebody who forgot theirs or lost their phone. */
+add("POST", "units/:id/assistants/:term/login", z.object({ text: z.boolean() }), async ({ ctx, p, body }) => sendTo(await tx(async (q) => {
+  await needManage(q, ctx, p.id, true);
+  const login = (await q("SELECT 1 FROM leadership_terms WHERE id=$1 AND unit_id=$2", [p.term, p.id])).length ? await issueAssistant(q, p.term) : null;
+  if (!login) throw new Oops(409, "They were removed, or have no number yet.");
+  await q("DELETE FROM sessions WHERE token_hash<>$2 AND term_id IN (SELECT id FROM leadership_terms WHERE phone=$1)", [login.phone, ctx.tokenHash]);
+  await audit(q, ctx.actor, "assistant.login", "unit", p.id, { name: login.name });
+  return login;
+}), body.text), { noTx: true });
 add("DELETE", "units/:id/assistants/:term", null, async ({ q, ctx, p }) => {
   await needManage(q, ctx, p.id, true);
   const [t] = await q("UPDATE leadership_terms SET ended_at=now() WHERE id=$1 AND unit_id=$2 AND role='assistant' AND ended_at IS NULL RETURNING name", [p.term, p.id]);
@@ -676,10 +696,10 @@ add("POST", "support/login", z.object({ kind: z.enum(["user", "leader"]), id }),
       await audit(q, ctx.actor, "login.reset", "user", body.id);
       return { username: u.username as string, password, phone: u.phone as string, unit: "church office" };
     }
-    const [t] = await q("SELECT t.unit_id FROM leadership_terms t LEFT JOIN unit_accounts a ON a.unit_id = t.unit_id WHERE t.id = $1 AND t.ended_at IS NULL AND COALESCE(a.must_change, true)", [body.id]);
+    const [t] = await q("SELECT t.unit_id, t.role FROM leadership_terms t LEFT JOIN unit_accounts a ON a.unit_id = t.unit_id WHERE t.id = $1 AND t.ended_at IS NULL AND CASE WHEN t.password_hash IS NULL THEN COALESCE(a.must_change, true) ELSE t.must_change END", [body.id]);
     if (!t) throw used;
     await audit(q, ctx.actor, "login.reset", "unit", t.unit_id);
-    return issueLogin(q, t.unit_id, true);
+    return (t.role === "assistant" && (await issueAssistant(q, body.id))) || issueLogin(q, t.unit_id, true);
   });
   if (!(await textLogin(login))) throw new Oops(502, "The text couldn't be sent. Check the number, then try again.");
   return {};

@@ -83,7 +83,7 @@ function NewPassword({ bar, leader }: { bar: Bar; leader: boolean }) {
         <Text label="New password" type="password" shown value={p} onChange={(v) => { setP(v); a.clear(); }} error={a.error?.message} autoComplete="new-password" autoCapitalize="none" autoCorrect="off" spellCheck={false} required />
         <p className={cx("flex items-center gap-2 text-[15px] font-medium transition-colors duration-200", long ? "text-good" : "text-mute")}><CircleCheck size={20} strokeWidth={1.75} aria-hidden />At least 8 characters</p>
       </form>
-      {leader && <div className="flex items-center gap-3 rounded-2xl bg-soft px-4 py-3.5"><Tile icon={Users} size={32} /><p className="text-[15px]">Share it with your assistants.</p></div>}
+      {leader && <div className="flex items-center gap-3 rounded-2xl bg-soft px-4 py-3.5"><Tile icon={Users} size={32} /><p className="text-[15px]">Keep it to yourself. Each assistant gets their own.</p></div>}
     </Frame>
   );
 }

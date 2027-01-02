@@ -15,7 +15,14 @@ export async function issueLogin(q: Q, unitId: string, sms: boolean) {
   if (sms && u.phone) await notify(q, { unitId, key: `login:${unitId}:${Date.now()}`, title: "Docket login", body: "Your new sign-in details were sent by text." });
   return { username, password, phone: u.phone as string | null, unit: u.name as string };
 }
-/** Ends the old leader's term and starts the new one. */
+/** Gives one assistant a new password of their own. They use it with the unit's username. */
+export async function issueAssistant(q: Q, termId: string) {
+  const password = tempPassword();
+  const [t] = await q(`UPDATE leadership_terms t SET password_hash=$2, must_change=true FROM units u JOIN unit_accounts a ON a.unit_id=u.id
+    WHERE t.id=$1 AND u.id=t.unit_id AND t.role='assistant' AND t.phone IS NOT NULL AND t.ended_at IS NULL RETURNING t.name, t.phone, u.name unit, a.username`, [termId, await hashPassword(password)]);
+  return t ? { username: t.username as string, password, phone: t.phone as string, unit: t.unit as string, name: t.name as string } : null;
+}
+/** Ends the old leader's term and starts the new one. Returns the old leader's term as an assistant, if they stay. */
 export async function setLeader(q: Q, actor: string, unitId: string, l: { name: string; phone: string }, /** The old leader stays on as an assistant. */ keepOld = false) {
   const [old] = await q("UPDATE leadership_terms SET ended_at=now() WHERE unit_id=$1 AND role='leader' AND ended_at IS NULL RETURNING id, name, phone, person_id", [unitId]);
   // Sessions opened from the old leader's phone through any of their other units stay; this unit simply drops out of them.
@@ -24,6 +31,7 @@ export async function setLeader(q: Q, actor: string, unitId: string, l: { name: 
   const member = await leaderAsMember(q, actor, unitId, l, old), name = member?.name ?? l.name;
   await q("INSERT INTO leadership_terms (unit_id, role, name, phone, person_id) VALUES ($1,'leader',$2,$3,$4)", [unitId, name, l.phone, member?.id ?? null]);
   const kept = keepOld && old && old.phone !== l.phone;
-  if (kept) await q("INSERT INTO leadership_terms (unit_id, role, name, phone) VALUES ($1,'assistant',$2,$3)", [unitId, old.name, old.phone]);
+  const [stays] = kept ? await q("INSERT INTO leadership_terms (unit_id, role, name, phone) VALUES ($1,'assistant',$2,$3) RETURNING id", [unitId, old.name, old.phone]) : [];
   await audit(q, actor, "leader.change", "unit", unitId, { from: old?.name ?? null, to: name, ...(kept && { kept: true }) });
+  return stays?.id as string | undefined;
 }
