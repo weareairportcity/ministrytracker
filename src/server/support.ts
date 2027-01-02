@@ -7,7 +7,7 @@ export const everyone = (q: Q) => q(`
     UNION ALL
     SELECT 'leader', (array_agg(t.id ORDER BY l.rank, t.started_at))[1], (array_agg(t.name ORDER BY l.rank, t.started_at))[1], string_agg(u.name, ', ' ORDER BY l.rank, u.name), array_agg(t.id), bool_and(COALESCE(a.must_change, true)), min(a.first_issued_at)
     FROM leadership_terms t JOIN units u ON u.id = t.unit_id AND u.archived_at IS NULL JOIN levels l ON l.id = u.level_id LEFT JOIN unit_accounts a ON a.unit_id = u.id
-    WHERE t.ended_at IS NULL GROUP BY t.phone
+    WHERE t.ended_at IS NULL AND t.phone IS NOT NULL GROUP BY t.phone
   )
   SELECT w.kind, w.id, w.name, w.place, w.fresh, w.since, x.seen "seenAt", x.device, COALESCE(x.installed, false) installed, COALESCE(x.alerts, false) alerts,
     GREATEST(x.began, (SELECT max(at) FROM audit_log g WHERE g.action = 'auth.in' AND g.entity_id = ANY(w.ids::text[]))) "lastIn"

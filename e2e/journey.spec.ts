@@ -109,6 +109,19 @@ test("a church week, from setup to totals", async ({ browser }) => {
   await shot(fel, "leader-add-cell");
   await fel.getByRole("button", { name: "Create cell" }).click();
   await fel.getByRole("button", { name: "Done" }).click();
+  // An assistant can be added before their number is known.
+  await fel.getByRole("button", { name: "Add assistant" }).click();
+  await fel.getByLabel("Name").fill("Adwoa Mensah");
+  await fel.getByRole("button", { name: "Save" }).click();
+  await expect(fel.getByText("No number, can't sign in yet")).toBeVisible();
+  await shot(fel, "leader-assistant-no-number");
+  await fel.getByRole("button", { name: "Add number for Adwoa Mensah" }).click();
+  await fel.getByLabel("Phone number").fill("0240000019");
+  await shot(fel, "leader-assistant-number");
+  await fel.getByRole("button", { name: "Save" }).click();
+  await expect(fel.getByText("No number, can't sign in yet")).toHaveCount(0);
+  await fel.getByRole("button", { name: "Remove Adwoa Mensah" }).click();
+  await expect(fel.getByRole("button", { name: "Remove Adwoa Mensah" })).toHaveCount(0);
 
   // The cell leader signs in, adds members and takes attendance.
   const [ctx, cell] = await open(browser, phone);
@@ -138,7 +151,7 @@ test("a church week, from setup to totals", async ({ browser }) => {
   await expect(cell.getByText("Needs residence, school or work, birthday, date joined, foundation school")).toHaveCount(6);
   await shot(cell, "leader-to-complete");
   await cell.goto("/#/");
-  await cell.getByRole("link", { name: "Take attendance" }).click();
+  await cell.getByRole("link", { name: /Thanksgiving service/ }).click(); // On a Saturday the meeting report is due at the same time, and the main button may offer that.
   await expect(cell.getByText("6 will be absent")).toBeVisible();
   await shot(cell, "attendance-list-empty");
 

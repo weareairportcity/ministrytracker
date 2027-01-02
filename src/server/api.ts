@@ -216,7 +216,7 @@ add("GET", "units", null, async ({ q, ctx }) => {
     units: await q(
       `SELECT u.id, u.code, u.name, u.parent_id "parentId", u.level_id "levelId", a.username,
         (SELECT count(*)::int FROM people p WHERE p.unit_id=u.id AND p.archived_at IS NULL) members,
-        COALESCE((SELECT json_agg(json_build_object('id',t.id,'code',t.code,'name',t.name,'role',t.role,'phone',CASE WHEN $2 THEN t.phone END) ORDER BY t.role DESC, t.started_at) FROM leadership_terms t WHERE t.unit_id=u.id AND t.ended_at IS NULL),'[]') leaders
+        COALESCE((SELECT json_agg(json_build_object('id',t.id,'code',t.code,'name',t.name,'role',t.role,'phone',CASE WHEN $2 THEN t.phone END,'noNumber',t.phone IS NULL) ORDER BY t.role DESC, t.started_at) FROM leadership_terms t WHERE t.unit_id=u.id AND t.ended_at IS NULL),'[]') leaders
        FROM units u LEFT JOIN unit_accounts a ON a.unit_id=u.id WHERE u.archived_at IS NULL AND u.id IN (SELECT unit_tree(r) FROM unnest($1::uuid[]) r) ORDER BY u.sort, u.name COLLATE by_number`, [roots, contacts]),
   };
 });
@@ -292,11 +292,21 @@ add("POST", "units/:id/login", z.object({ text: z.boolean() }), async ({ ctx, p,
   });
   return { login, texted: body.text ? await textLogin(login) : false };
 }, { noTx: true });
-add("POST", "units/:id/assistants", leaderIn, async ({ q, ctx, p, body }) => {
+add("POST", "units/:id/assistants", leaderIn.extend({ phone: phone.nullish() }), async ({ q, ctx, p, body }) => {
   await needManage(q, ctx, p.id, true);
   if ((await q("SELECT 1 FROM leadership_terms WHERE unit_id=$1 AND phone=$2 AND ended_at IS NULL", [p.id, body.phone])).length) throw new Oops(409, "Someone with that number already leads here.");
-  await q("INSERT INTO leadership_terms (unit_id, role, name, phone) VALUES ($1,'assistant',$2,$3)", [p.id, body.name, body.phone]);
+  await q("INSERT INTO leadership_terms (unit_id, role, name, phone) VALUES ($1,'assistant',$2,$3)", [p.id, body.name, body.phone ?? null]);
   await audit(q, ctx.actor, "assistant.add", "unit", p.id, { name: body.name });
+  return {};
+});
+/** For an assistant added without a number. A fresh row, so they take the church ID that goes with their name and number. */
+add("POST", "units/:id/assistants/:term/number", z.object({ phone }), async ({ q, ctx, p, body }) => {
+  await needManage(q, ctx, p.id, true);
+  if ((await q("SELECT 1 FROM leadership_terms WHERE unit_id=$1 AND phone=$2 AND ended_at IS NULL", [p.id, body.phone])).length) throw new Oops(409, "Someone with that number already leads here.");
+  const [t] = await q("DELETE FROM leadership_terms WHERE id=$1 AND unit_id=$2 AND role='assistant' AND phone IS NULL AND ended_at IS NULL RETURNING name", [p.term, p.id]);
+  if (!t) throw new Oops(409, "They already have a number, or were removed.");
+  await q("INSERT INTO leadership_terms (unit_id, role, name, phone) VALUES ($1,'assistant',$2,$3)", [p.id, t.name, body.phone]);
+  await audit(q, ctx.actor, "assistant.number", "unit", p.id, t);
   return {};
 });
 add("DELETE", "units/:id/assistants/:term", null, async ({ q, ctx, p }) => {
