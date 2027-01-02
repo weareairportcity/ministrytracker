@@ -105,7 +105,14 @@ test("a church week, from setup to totals", async ({ browser }) => {
   await admin.getByRole("button", { name: "Done" }).click();
   await admin.goto("/#/weeks");
   await admin.getByRole("button", { name: "New week" }).click();
+  await admin.getByRole("checkbox", { name: /Charge fees/ }).uncheck();
+  await expect(admin.getByText("Nobody pays for a missed report this week.")).toBeVisible();
+  await shot(admin, "admin-new-week");
   await admin.getByRole("button", { name: "Create draft" }).click();
+  await expect(admin.getByText("No fees this week", { exact: true })).toBeVisible();
+  await shot(admin, "admin-week-no-fees");
+  await admin.getByRole("button", { name: "Turn fees on" }).click();
+  await expect(admin.getByText("Fees are on", { exact: true }).first()).toBeVisible();
   await admin.getByRole("link", { name: "Add service" }).click();
   await admin.getByLabel("Name", { exact: true }).fill("Thanksgiving service");
   await admin.getByLabel("Date").fill(today);
@@ -299,12 +306,15 @@ test("a church week, from setup to totals", async ({ browser }) => {
     await admin.goto("/#/attendance/overview"); await admin.getByRole("button", { name: "Month", exact: true }).click(); await shot(admin, `attendance-month-${at}`);
   }
   await admin.setViewportSize(desk.viewport);
+  await expect(side.getByRole("link", { name: "Fellowship", exact: true })).toHaveCount(0); // only under the page that is open
+  await side.getByRole("link", { name: "Reports", exact: true }).click();
   await side.getByRole("link", { name: "Fellowship", exact: true }).click();
   await expect(admin.getByRole("heading", { level: 1, name: "Fellowship reports" })).toBeVisible();
   await admin.getByRole("button", { name: /^Sent/ }).click();
   await admin.getByRole("link", { name: /offering/ }).first().click();
   await expect(admin.getByAltText("Empowered meeting")).toBeVisible();
   await shot(admin, "report-open-desk");
+  await side.getByRole("link", { name: "Attendance", exact: true }).click();
   await side.getByRole("link", { name: "Services", exact: true }).click();
   await admin.getByRole("link", { name: /Thanksgiving service/ }).click();
   await ready(); await shot(admin, "service-reports-desk");
