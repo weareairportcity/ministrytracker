@@ -121,7 +121,7 @@ Roles are editable sets of permissions. These are the starting ones:
 | Reopen a closed report for a unit | Yes | Yes | Yes | No | No | No |
 | Make a unit's reports optional | Yes | Yes | Yes | No | No | No |
 | Edit fee rates, deadlines and roles | Yes | Yes | Yes | No | No | No |
-| Confirm offering received | Named recipient | Named recipient | Named recipient | No | No | No |
+| Receive and confirm offerings | Named recipient | No | Named recipient | No | No | No |
 | **Waive a fee** | No | **Yes** | No | No | No | No |
 
 Because admins and staff can edit roles, one safeguard is fixed: **only someone who already holds the waive permission can grant it**. Otherwise anyone could give it to themselves.
@@ -244,7 +244,7 @@ stateDiagram-v2
 
 ### Offering
 
-The leader picks the receiving staff member from a list. The report counts as submitted straight away, and the offering shows **Pending** until that person confirms it or disputes the amount with a note. A zero offering needs no recipient.
+The leader picks the receiving staff member from a list: the office accounts that look after their part of the church and may receive offerings. A role that can waive fees (pastors) or see the support pages can never receive offerings, so those accounts are never on the list. The report counts as submitted straight away, and the offering shows **Pending** until that person confirms it or disputes the amount with a note. A zero offering needs no recipient.
 
 ## 7. Taking attendance
 
