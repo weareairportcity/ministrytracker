@@ -81,7 +81,7 @@ describe("who can do what", () => {
   it("stops admins giving themselves the power to waive", async () => {
     const { roles, users } = await admin.api("GET", "accounts");
     const pr = roles.find((r: { name: string }) => r.name === "Pastor"), ar = roles.find((r: { name: string }) => r.name === "Admin");
-    expect((await admin.api("PATCH", `accounts/roles/${ar.id}`, { name: "Admin", permissions: [...ar.permissions, "fees.waive"] })).status).toBe(403);
+    expect((await admin.api("PATCH", `accounts/roles/${ar.id}`, { name: "Admin", permissions: [...ar.permissions.filter((x: string) => x !== "offering.receive"), "fees.waive"] })).status).toBe(403);
     expect((await admin.api("POST", "accounts/roles", { name: "Sneaky", permissions: ["fees.waive"] })).status).toBe(403);
     expect((await admin.api("POST", "accounts/users", { name: "Me", phone: "0249999999", roleId: pr.id, unitIds: null })).status).toBe(403);
     expect((await admin.api("PATCH", `accounts/users/${staff.id}`, { roleId: pr.id })).status).toBe(403);
@@ -950,6 +950,26 @@ describe("keeping the old leader as an assistant", () => {
     expect(await now()).toEqual(["Swap Third leader", "Swap Second assistant"]);
     // Nobody is counted twice as a member of the cell.
     expect((await query("SELECT name FROM people WHERE unit_id = $1 AND archived_at IS NULL ORDER BY name", [u.id])).map((p) => p.name)).toEqual(["Swap First Mensah", "Swap Second", "Swap Third"]);
+  });
+});
+
+describe("who can be given an offering", () => {
+  it("is never a pastor or support, whatever the role is called", async () => {
+    const cell = await unit(admin.api, await root(), "Cell", "Giving Cell", { name: "Giving Lead", phone: "0240000951" });
+    const names = async () => (await cell.api("GET", "bundle")).recipients.map((r: { name: string }) => r.name);
+    await user("Giving Staff", "0240000952", "Staff"); await user("Giving Pastor", "0240000953", "Pastor"); await user("Giving Support", "0240000954", "Support");
+    expect(await names()).toContain("Giving Staff");
+    expect(await names()).not.toContain("Giving Pastor");
+    expect(await names()).not.toContain("Giving Support");
+    const role = (permissions: string[]) => admin.api("POST", "accounts/roles", { name: "Helps with everything", permissions });
+    expect(await role(["view.all", "offering.receive", "support.view"])).toMatchObject({ status: 400, error: "Pastors and support can't receive offerings." });
+    expect((await role(["view.all", "offering.receive"])).status).toBe(200);
+    await user("Giving Helper", "0240000955", "Helps with everything");
+    expect(await names()).toContain("Giving Helper");
+    // The database refuses too, and giving a role the support pages takes its people off the list.
+    await expect(query("UPDATE roles SET permissions = permissions || ARRAY['support.view'] WHERE name='Helps with everything'")).rejects.toThrow("no_offerings_for_pastors_or_support");
+    await query("UPDATE roles SET permissions = ARRAY['view.all','support.view'] WHERE name='Helps with everything'");
+    expect(await names()).not.toContain("Giving Helper");
   });
 });
 
