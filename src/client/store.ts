@@ -9,7 +9,7 @@ export type Mark = "present" | "absent" | "first_timer" | "online";
 export type Contact = { id: string; code?: string; name: string; phone: string };
 export type Report = {
   id: string; unitId: string; unit: string; level: string; kind: "service" | "meeting"; title: string; venue: string | null; at: string; dueAt: string; weekId: string;
-  status: string; /** They may send it, but don't have to. */ optional: boolean; late: boolean; reopenedUntil: string | null; version: number; submittedBy: string | null; finishedAt: string | null; receivedAt: string | null; leader: string | null;
+  status: string; /** They may send it, but don't have to. */ optional: boolean; /** False: nobody pays for missing it this week. */ fines?: boolean; late: boolean; reopenedUntil: string | null; version: number; submittedBy: string | null; finishedAt: string | null; receivedAt: string | null; leader: string | null;
   noMeetingReason: string | null; offering: number | null; recipientId: string | null; recipient: string | null; offeringStatus: string | null; offeringNote: string | null;
   photoExpected: boolean; hasPhoto: boolean; reviewNote: string | null; owed: number; marks: Record<string, Mark>; visitors: Contact[];
 };

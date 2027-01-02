@@ -1,5 +1,5 @@
 "use client";
-import { Archive, ArchiveRestore, Building2, CalendarDays, CalendarX, Church, Clock, Combine, MapPin, Megaphone, MonitorPlay, PencilLine, Plus, Send, Trash2, TriangleAlert, UsersRound, Waypoints } from "lucide-react";
+import { Archive, ArchiveRestore, Building2, CalendarDays, CalendarX, Church, Clock, Combine, MapPin, Megaphone, MonitorPlay, PencilLine, Plus, ReceiptText, Send, Trash2, TriangleAlert, UsersRound, Waypoints } from "lucide-react";
 import { useState } from "react";
 import { clock, day, freeName, sameName, when } from "@/shared/rules";
 import { api, can, go, toast, useApi } from "./store";
@@ -7,7 +7,7 @@ import type { UnitsRes } from "./People";
 import { Leaving } from "./motion";
 import { Badge, Check, cx, Empty, Field, List, Loading, Page, Problem, Row, Section, Segments, Select, Sheet, Submit, Sure, Text, Tile, useAction } from "./ui";
 
-type Week = { id: string; name: string; starts_on: string; ends_on: string; published_at: string | null; archived_at: string | null; services: number };
+type Week = { id: string; name: string; starts_on: string; ends_on: string; published_at: string | null; archived_at: string | null; /** Missed reports cost a fee this week. */ fines: boolean; services: number };
 type Service = { id: string; type_id: string; type: string; name: string; starts_at: string; venue: string; mode: "onsite" | "online" | "both"; reminders: string[]; due_at: string; online_total: number | null; online_by: string | null; cancelled_at: string | null; unit_ids: string[]; /** Names of the units it is for. */ for_units: string[]; joint: boolean };
 export type ServiceType = { id: string; name: string; weekday: number; start_time: string; reminder_times: string[]; due_time: string; in_new_weeks: boolean };
 type Meeting = { id: string; level: string; enabled: boolean; due_at: string; reminders: string[] };
@@ -32,7 +32,7 @@ export function Weeks() {
   const r = useApi<Week[]>("weeks");
   const [adding, setAdding] = useState(false);
   const live = r.data?.filter((w) => !w.archived_at) ?? [], old = r.data?.filter((w) => w.archived_at) ?? [], last = live[0];
-  const row = (w: Week) => <Row key={w.id} href={`week/${w.id}`} icon={w.archived_at ? Archive : CalendarDays} hue={w.archived_at ? "violet" : undefined} title={w.name} sub={`${span(w)}, ${w.services} ${w.services === 1 ? "service" : "services"}`} end={<Badge key={String(w.published_at)} tone={w.published_at && !w.archived_at ? "good" : "soft"}>{w.archived_at ? "Archived" : w.published_at ? "Published" : "Draft"}</Badge>} />;
+  const row = (w: Week) => <Row key={w.id} href={`week/${w.id}`} icon={w.archived_at ? Archive : CalendarDays} hue={w.archived_at ? "violet" : undefined} title={w.name} sub={`${span(w)}, ${w.services} ${w.services === 1 ? "service" : "services"}${w.fines ? "" : ", no fees"}`} end={<Badge key={String(w.published_at)} tone={w.published_at && !w.archived_at ? "good" : "soft"}>{w.archived_at ? "Archived" : w.published_at ? "Published" : "Draft"}</Badge>} />;
   return (
     <Page title="Weeks" lead="Leaders see a week once you publish it." action={can("weeks.manage") && <button className="btn btn-main" onClick={() => setAdding(true)}><Plus size={18} strokeWidth={1.75} aria-hidden />New week</button>}>
       {!r.data ? <Loading error={r.error} retry={r.reload} /> : live.length ? <List>{live.map(row)}</List>
@@ -44,11 +44,12 @@ export function Weeks() {
 }
 function NewWeek({ last, onClose }: { last?: Week; onClose: () => void }) {
   const monday = () => { const d = new Date(last ? Date.parse(last.ends_on) + 864e5 : Date.now()); if (!last) d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7)); return d.toISOString().slice(0, 10); };
-  const [name, setName] = useState(last?.name.match(/\d+$/) ? last.name.replace(/\d+$/, (n) => String(Number(n) + 1)) : "Week 1"), [start, setStart] = useState(monday), [copy, setCopy] = useState(Boolean(last));
+  const [name, setName] = useState(last?.name.match(/\d+$/) ? last.name.replace(/\d+$/, (n) => String(Number(n) + 1)) : "Week 1"), [start, setStart] = useState(monday), [copy, setCopy] = useState(Boolean(last)), [fines, setFines] = useState(true);
   const a = useAction();
-  return <Sheet title="New week" icon={CalendarDays} hue="main" onClose={onClose}><form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); void a.run(async () => { const r = await api<{ id: string }>("POST", "weeks", { name, startsOn: start, copyFrom: copy ? last?.id : null }); go(`week/${r.id}`); }); }}>
+  return <Sheet title="New week" icon={CalendarDays} hue="main" onClose={onClose}><form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); void a.run(async () => { const r = await api<{ id: string }>("POST", "weeks", { name, startsOn: start, copyFrom: copy ? last?.id : null, fines }); go(`week/${r.id}`); }); }}>
     <Text label="Name" value={name} onChange={setName} required /><Text label="Starts on" type="date" hint="A week is 7 days, usually from Monday." value={start} onChange={setStart} required />
     {last && <Check label={`Copy ${last.name}`} hint="Same services, places and deadlines." checked={copy} onChange={setCopy} />}
+    <Check label="Charge fees" hint={fines ? "Leaders pay for reports they miss." : "Nobody pays for a missed report this week."} checked={fines} onChange={setFines} />
     <Problem error={a.error} /><Submit busy={a.busy}>Create draft</Submit>
   </form></Sheet>;
 }
@@ -57,7 +58,7 @@ export function WeekPage({ id }: { id: string }) {
   const r = useApi<Detail>(`weeks/${id}`);
   const [editing, setEditing] = useState(false), [sure, setSure] = useState(false), [away, setAway] = useState(false);
   const [online, setOnline] = useState<Service | null>(null);
-  const a = useAction(), x = useAction();
+  const a = useAction(), x = useAction(), f = useAction();
   const w = r.data;
   if (!w) return <Page title="Week" back="weeks"><Loading error={r.error} retry={r.reload} rows={6} /></Page>;
   const manage = can("weeks.manage"), edit = manage && !w.archived_at;
@@ -87,10 +88,12 @@ export function WeekPage({ id }: { id: string }) {
       <Section title="Meetings" hint="One report each week" action={edit && w.meetings.length > 0 && <button className="link" onClick={() => setEditing(true)}>Edit meetings</button>}>
         <List>{w.meetings.map((m) => <Row key={m.id} icon={UsersRound} hue="teal" title={`${m.level} meetings`} sub={m.enabled ? `Due ${when(m.due_at)}` : "Not this week"} end={<Badge tone={m.enabled ? "good" : "soft"}>{m.enabled ? "On" : "Off"}</Badge>} />)}</List>
       </Section>
+      <div className="flex flex-col gap-3"><List><Row icon={ReceiptText} hue={w.fines ? "yellow" : "green"} title={w.fines ? "Fees are on" : "No fees this week"} sub={w.fines ? "Leaders pay for reports they miss." : "A missed report still shows as missed, but nobody pays."}
+        end={edit ? <button type="button" className="btn btn-line !min-h-11" aria-label={`Turn fees ${w.fines ? "off" : "on"}`} disabled={f.busy} onClick={() => f.run(async () => { await api("PATCH", `weeks/${id}`, { fines: !w.fines }); toast(w.fines ? "No fees this week" : "Fees are on", false, { sub: w.fines ? "Fees already charged stay" : "For reports not due yet" }); await r.reload(); })}>{w.fines ? "Turn off" : "Turn on"}</button> : undefined} /></List><Problem error={f.error} /></div>
       {manage && (w.archived_at ? <div className="flex flex-col items-start gap-3"><Problem error={x.error} /><button type="button" className="btn btn-line max-sm:w-full" disabled={x.busy} onClick={() => x.run(async () => { await api("POST", `weeks/${id}/restore`); toast(`${w.name} is back`); await r.reload(); })}><ArchiveRestore size={18} strokeWidth={1.75} aria-hidden />Bring {w.name} back</button></div>
         : <button type="button" className={cx("btn self-start max-sm:w-full", w.keep ? "btn-line" : "btn-danger")} onClick={() => setAway(true)}>{w.keep ? <Archive size={18} strokeWidth={1.75} aria-hidden /> : <Trash2 size={18} strokeWidth={1.75} aria-hidden />}{w.keep ? "Archive" : "Delete"} {w.name}</button>)}
       <Leaving>{away && <Sure key="away" title={`${w.keep ? "Archive" : "Delete"} ${w.name}?`} icon={w.keep ? Archive : Trash2} yes={w.keep ? "Archive week" : "Delete week"} no="Keep it" busy={x.busy} error={x.error} onClose={() => { setAway(false); x.clear(); void r.reload(); }} onYes={() => x.run(async () => { await api(w.keep ? "POST" : "DELETE", w.keep ? `weeks/${id}/archive` : `weeks/${id}`); toast(w.keep ? `${w.name} is archived` : `${w.name} is deleted`); go("weeks"); })}>{w.keep ? "Reports and fees stay. Reports not sent yet and not due yet are no longer needed. You can bring it back." : <>{w.published_at && "No one has sent a report, so nothing is lost. Leaders stop seeing it. "}You can&rsquo;t undo this.</>}</Sure>}</Leaving>
-      <Leaving>{sure && <Sheet key="sure" title={`Publish ${w.name}?`} icon={Megaphone} hue="main" onClose={() => setSure(false)}><p className="lead mb-5">Leaders will see it now. Missed reports will cost them a fee.</p><Problem error={a.error} /><div className="mt-4 grid grid-cols-2 gap-2.5"><button type="button" className="btn btn-line" onClick={() => setSure(false)}>Not yet</button><Submit busy={a.busy} type="button" onClick={() => a.run(async () => { await api("PATCH", `weeks/${id}`, { publish: true }); setSure(false); toast(`${w.name} is published`); await r.reload(); })}>Publish now</Submit></div></Sheet>}</Leaving>
+      <Leaving>{sure && <Sheet key="sure" title={`Publish ${w.name}?`} icon={Megaphone} hue="main" onClose={() => setSure(false)}><p className="lead mb-5">Leaders will see it now. {w.fines ? "Missed reports will cost them a fee." : "There are no fees this week."}</p><Problem error={a.error} /><div className="mt-4 grid grid-cols-2 gap-2.5"><button type="button" className="btn btn-line" onClick={() => setSure(false)}>Not yet</button><Submit busy={a.busy} type="button" onClick={() => a.run(async () => { await api("PATCH", `weeks/${id}`, { publish: true }); setSure(false); toast(`${w.name} is published`); await r.reload(); })}>Publish now</Submit></div></Sheet>}</Leaving>
       <Leaving>{editing && <Meetings key="meetings" week={w} onClose={() => setEditing(false)} onDone={async () => { setEditing(false); toast("Saved"); await r.reload(); }} />}
       {online && <Online key="online" s={online} onClose={() => setOnline(null)} onDone={async () => { setOnline(null); toast("Saved"); await r.reload(); }} />}</Leaving>
     </Page>

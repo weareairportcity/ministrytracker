@@ -26,7 +26,7 @@ import { UnitPage } from "./Units";
 import { ServicePage, WeekPage, Weeks } from "./Weeks";
 import { cx, Empty, List, Page, Row, Section, Tile } from "./ui";
 
-type Item = { to: string; label: string; icon: LucideIcon; count?: number; /** Shown under it at the side. On a phone they are buttons on the page itself. */ subs?: { to: string; label: string }[] };
+type Item = { to: string; label: string; icon: LucideIcon; count?: number; /** Shown under it at the side while it is open. On a phone they are buttons on the page itself. */ subs?: { to: string; label: string }[] };
 function itemsFor(b: Bundle): Item[] {
   const p = new Set(b.me.perms), c = b.counts;
   if (b.me.kind === "leader") {
@@ -100,7 +100,7 @@ function Shell() {
   const tabs = [...small, ...(small.length < items.length ? [{ to: "more", label: "More", icon: Ellipsis }] : [])];
   const found = small.findIndex((i) => i.to === section);
   const tab = found >= 0 ? found : ["notices", "me"].includes(section) ? -1 : tabs.length - 1;
-  const flat = items.flatMap((i) => [i, ...(i.subs ?? []).map((x) => ({ ...x, icon: null }))]), subs = items.find((i) => i.to === section)?.subs;
+  const flat = items.flatMap((i) => [i, ...(i.to === section ? i.subs ?? [] : []).map((x) => ({ ...x, icon: null }))]), subs = items.find((i) => i.to === section)?.subs;
   const at = !subs ? section : here === "view" ? section : here === "event" ? "attendance/services" : subs.find((x) => x.to === route.slice(0, 2).join("/"))?.to ?? subs[0]?.to ?? section;
   const side = flat.findIndex((i) => i.to === at);
   const help = support.findIndex((i) => i.to === section);

@@ -227,6 +227,34 @@ describe("deadlines and fees", () => {
   });
 });
 
+describe("a week without fees", () => {
+  it("charges nobody in a week without fees, and keeps what was already charged", async () => {
+    await week();
+    const a = await ob(cell.id, "service"), b = await ob(cell2.id, "service"), c = await ob(cell.id, "meeting");
+    await expire(a.id); await tx(closeDue);
+    expect(await fees(a.id)).toHaveLength(1);
+    expect((await cell.api("PATCH", `weeks/${weekId}`, { fines: false })).status).toBe(403);
+    expect((await admin.api("PATCH", `weeks/${weekId}`, { fines: false })).status).toBe(200);
+    await expire(b.id); await tx(closeDue);
+    expect(await fees(b.id)).toEqual([]);
+    expect((await query("SELECT status FROM obligations WHERE id=$1", [b.id]))[0].status).toBe("missed");
+    expect(await query("SELECT 1 FROM notifications WHERE dedupe_key = $1", [`fee:${b.id}`])).toEqual([]);
+    expect(await fees(a.id)).toHaveLength(1);
+    expect((await cell.api("GET", "bundle")).units[0].obligations.every((o: { fines: boolean }) => !o.fines)).toBe(true);
+    // A reason the office doesn't accept costs nothing either.
+    expect((await cell.api("POST", `reports/${c.id}/submit`, report({ noMeetingReason: "Everyone travelled" }))).status).toBe(200);
+    expect((await admin.api("POST", `reviews/${c.id}`, { approve: false, note: "Please meet" })).status).toBe(200);
+    expect(await fees(c.id)).toEqual([]);
+    // Back on: for deadlines still to come, not for the one that has passed.
+    await admin.api("PATCH", `weeks/${weekId}`, { fines: true }); await tx(closeDue);
+    expect(await fees(b.id)).toEqual([]);
+    const d = await ob(cell2.id, "meeting");
+    await expire(d.id); await tx(closeDue);
+    expect(await fees(d.id)).toHaveLength(1);
+    await week(); await tx(syncObligations);
+  });
+});
+
 describe("units whose reports are optional", () => {
   const set = (api: typeof admin.api, id: string, optional: boolean) => api("POST", `units/${id}/optional`, { optional });
   const flags = async () => (await query("SELECT u.name, bool_and(o.optional) optional FROM obligations o JOIN units u ON u.id=o.unit_id GROUP BY 1 ORDER BY 1")).map((r) => r.optional);

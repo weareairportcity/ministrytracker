@@ -7,7 +7,7 @@ import { Deck } from "./Deck";
 import { keepWay, wayKept } from "./First";
 import { Leaving } from "./motion";
 import { readyPhotos, shrink, typeOf } from "./photo";
-import { early, isOpen, StatusBadge } from "./status";
+import { early, isOpen, noFee, StatusBadge } from "./status";
 import { api, discard, dropDraft, flush, go, loadDraft, saveDraft, send, toast, useStore, type Draft, type LedUnit, type Mark, type Report } from "./store";
 import { Badge, Bar, cx, Empty, Fact, Find, Hole, Kpi, Kpis, line, List, Loading, Moment, Page, Problem, Row, Section, Segments, Select, Sheet, Submit, Text, Tick, Tile, Tip, useAction } from "./ui";
 import { MarkWait } from "./art";
@@ -201,7 +201,7 @@ function NoMeeting({ report, draft, onClose }: { report: Report; draft: Draft; o
         await send({ reportId: report.id, title: report.title, photo: null, body: { baseVersion: draft.baseVersion, finishedAt: new Date().toISOString(), noMeetingReason: reason.trim(), marks: [], newPeople: [], visitors: [] } });
         go(`report/${report.id}/sent`);
       }); }}>
-        <p className="lead">{report.optional ? "The office will see your reason. There is no fee." : "The office will read your reason. If they say no, you pay the fee."}</p>
+        <p className="lead">{report.optional ? "The office will see your reason. There is no fee." : noFee(report) ? "The office will read your reason. There is no fee this week." : "The office will read your reason. If they say no, you pay the fee."}</p>
         <Text label="Reason" value={reason} onChange={setReason} maxLength={500} error={a.error?.message} />
         <Submit busy={a.busy} icon={Send} className="min-h-[52px]">Send reason</Submit>
       </form>
@@ -239,7 +239,7 @@ function Review(p: Step) {
         <Kpi icon={UserCheck} hue="yellow" label="Visitors" value={c.visitors} note="For the day" />
         {report.optional && <Watched n={c.online} />}
       </Kpis>
-      {new Date(report.dueAt) < new Date() && <Tip icon={Clock} hue="yellow">This report is late. You still pay the fee.</Tip>}
+      {new Date(report.dueAt) < new Date() && <Tip icon={Clock} hue="yellow">This report is late.{!noFee(report) && " You still pay the fee."}</Tip>}
       {names("Online", marked("online"))}{names("Absent", marked("absent"))}
       <Problem error={a.error} />
     </Page>
@@ -358,10 +358,10 @@ function Standing({ report, unit }: { report: Report; unit: LedUnit }) {
   );
   if (!has && !open && report.status !== "excused") return (
     <Page title="This report is late" bar={report.title} crumb={unit.name} back="" lead={`It was due ${when(report.dueAt)}.`}
-      foot={<div className="flex flex-col gap-3 md:flex-row">{!asked && <Submit busy={a.busy} icon={MessageSquareText} type="button" className="min-h-[52px]" onClick={() => a.run(async () => { await api("POST", `reports/${report.id}/ask`, {}); setAsked(true); })}>Ask to reopen</Submit>}<a className="btn btn-line min-h-[52px]" href={`#/fees/${unit.id}`}>See my fees</a></div>}>
-      <List><Fact label="Fee"><span className={cx(report.owed > 0 && "text-danger")}>{report.owed > 0 ? cedis(report.owed) : "None yet"}</span></Fact><Fact label="Who pays">{line(unit.leader, `${unit.level.toLowerCase()} leader`)}</Fact><Fact label="Mark"><Badge tone="bad">Missed</Badge></Fact></List>
+      foot={<div className="flex flex-col gap-3 md:flex-row">{!asked && <Submit busy={a.busy} icon={MessageSquareText} type="button" className="min-h-[52px]" onClick={() => a.run(async () => { await api("POST", `reports/${report.id}/ask`, {}); setAsked(true); })}>Ask to reopen</Submit>}{!noFee(report) && <a className="btn btn-line min-h-[52px]" href={`#/fees/${unit.id}`}>See my fees</a>}</div>}>
+      <List><Fact label="Fee"><span className={cx(report.owed > 0 && "text-danger")}>{report.owed > 0 ? cedis(report.owed) : noFee(report) ? "None this week" : "None yet"}</span></Fact>{!noFee(report) && <Fact label="Who pays">{line(unit.leader, `${unit.level.toLowerCase()} leader`)}</Fact>}<Fact label="Mark"><Badge tone="bad">Missed</Badge></Fact></List>
       {report.reviewNote && <Tip icon={MessageCircle}>The office says: {report.reviewNote}</Tip>}
-      {asked ? <div role="status"><Tip icon={Check} hue="green">We asked the office. You will see it in Notices when it is open.</Tip></div> : <Tip>Only an admin can open it. You still pay the fee.</Tip>}
+      {asked ? <div role="status"><Tip icon={Check} hue="green">We asked the office. You will see it in Notices when it is open.</Tip></div> : <Tip>Only an admin can open it.{!noFee(report) && " You still pay the fee."}</Tip>}
       <Problem error={a.error} />
     </Page>
   );
