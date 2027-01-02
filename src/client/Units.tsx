@@ -4,16 +4,16 @@ import { useState } from "react";
 import { api, can, go, refresh, toast, useApi, useStore } from "./store";
 import { Members, type UnitsRes } from "./People";
 import { Avatar } from "./avatars";
-import { LoginSheet, NumberSheet, PersonSheet, type Login } from "./leaders";
+import { LoginSheet, NumberSheet, PersonSheet, WhoFields, type Login, type Member, type Who } from "./leaders";
 import { Leaving } from "./motion";
 import { Badge, Check, Code, Empty, line, List, Loading, Page, Problem, Row, Section, Select, Sheet, Submit, Sure, Text, Tile, useAction, type Hue } from "./ui";
 
 const COLS = "lg:grid lg:grid-cols-[minmax(0,1.6fr)_110px_160px_minmax(0,1.2fr)_80px]";
 const HUES: Hue[] = ["wine", "main", "violet", "yellow", "teal", "green"];
-export function UnitPage({ id }: { id?: string }) {
+export function UnitPage({ id, start }: { id?: string; /** A member who will lead a new cell here. */ start?: string }) {
   const { bundle } = useStore();
   const r = useApi<UnitsRes>("units");
-  const [open, setOpen] = useState<"add" | "leader" | "assistant" | "edit" | "optional" | null>(null);
+  const [open, setOpen] = useState<"add" | "leader" | "assistant" | "edit" | "optional" | null>(start ? "add" : null);
   const [ask, setAsk] = useState<{ id: string; name: string } | null>(null);
   const [shown, setShown] = useState<{ login: Login; texted: boolean; name: string }[]>([]); // one sheet after another
   const a = useAction();
@@ -83,7 +83,7 @@ export function UnitPage({ id }: { id?: string }) {
       {full && unit.parentId && <button className="btn btn-line md:self-start" onClick={() => setOpen("edit")}><PencilLine size={18} strokeWidth={1.75} aria-hidden />Rename or move</button>}
 
       <Leaving>
-      {open === "add" && <AddUnit key="add" parent={unit} levels={lower} onClose={() => setOpen(null)} onDone={got} />}
+      {open === "add" && <AddUnit key="add" parent={unit} levels={lower} start={start} onClose={() => { setOpen(null); if (start) go(`unit/${unit.id}`); }} onDone={async (res, name) => { await got(res, name); if (start) go(`unit/${unit.id}`); }} />}
       {open === "leader" && <PersonSheet key="leader" unit={unit.id} skip={[head?.phone ?? null]} title={head ? "Change leader" : "Add leader"} note={head ? `${head.name} is signed out and the password changes. Reports and fees stay with ${unit.name}.` : undefined} keep={head?.name} onClose={() => setOpen(null)} onSave={async (b) => got(await api("POST", `units/${unit.id}/leader`, b), unit.name)} />}
       {open === "assistant" && <PersonSheet key="assistant" unit={unit.id} skip={unit.leaders.map((l) => l.phone)} title="Add assistant" note={`They sign in with ${unit.name}'s username and a password of their own.`} later onClose={() => setOpen(null)} onSave={async ({ name, phone, text }) => { const res = await api<{ login: Login | null; texted: boolean }>("POST", `units/${unit.id}/assistants`, { name, phone: phone.trim() || null, text }); await got(res, name); if (!res.login) toast(`${name} added`); }} />}
       {ask && <NumberSheet key="number" name={ask.name} onClose={() => setAsk(null)} onSave={async (phone) => got(await api("POST", `units/${unit.id}/assistants/${ask.id}/number`, { phone }), ask.name)} />}
@@ -95,22 +95,23 @@ export function UnitPage({ id }: { id?: string }) {
   );
 }
 
-function AddUnit({ parent, levels, onClose, onDone }: { parent: { id: string; name: string }; levels: UnitsRes["levels"]; onClose: () => void; onDone: (r: { login: Login | null; texted: boolean }, name: string) => Promise<void> }) {
-  const [levelId, setLevel] = useState(levels[0].id), [name, setName] = useState(""), [leader, setLeader] = useState(""), [phone, setPhone] = useState(""), [text, setText] = useState(true);
+function AddUnit({ parent, levels, start, onClose, onDone }: { parent: { id: string; name: string }; levels: UnitsRes["levels"]; /** The member who will lead it. */ start?: string; onClose: () => void; onDone: (r: { login: Login | null; texted: boolean }, name: string) => Promise<void> }) {
+  const [levelId, setLevel] = useState(((start && levels.find((l) => l.holdsMembers)) || levels[0]).id), [name, setName] = useState(""), [who, setWho] = useState<Who>({ name: "", phone: "" }), [member, setMember] = useState<Member | null>(null), [text, setText] = useState(true);
   const a = useAction();
-  const kind = levels.find((l) => l.id === levelId)!.name;
+  const level = levels.find((l) => l.id === levelId)!, kind = level.name.toLowerCase(), first = member?.name.split(" ")[0];
   return (
     <Sheet title={`Add under ${parent.name}`} icon={Network} hue="main" onClose={onClose}>
       <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); void a.run(async () => {
-        if (Boolean(leader.trim()) !== Boolean(phone.trim())) throw new Error("Enter the leader's name and number, or leave both empty.");
-        await onDone(await api("POST", "units", { parentId: parent.id, levelId, name, leader: leader.trim() ? { name: leader, phone } : null, text: text && Boolean(leader.trim()) }), name);
+        if (Boolean(who.name.trim()) !== Boolean(who.phone.trim())) throw new Error("Enter the leader's name and number, or leave both empty.");
+        await onDone(await api("POST", "units", { parentId: parent.id, levelId, name, leader: who.name.trim() ? who : null, text: text && Boolean(who.name.trim()) }), name);
       }); }}>
         {levels.length > 1 && <Select label="Kind" value={levelId} onChange={setLevel}>{levels.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</Select>}
-        <Text label={`${kind} name`} value={name} onChange={setName} autoComplete="off" required />
-        <Text label="Leader's name" hint="You can add the leader later." value={leader} onChange={setLeader} autoCapitalize="words" autoComplete="off" />
-        <Text label="Leader's phone number" type="tel" inputMode="tel" value={phone} onChange={setPhone} autoComplete="off" />
-        {leader.trim() && <Check label="Send them the login by SMS" checked={text} onChange={setText} />}
-        <Problem error={a.error} /><Submit busy={a.busy}>Create {kind.toLowerCase()}</Submit>
+        <Text label={`${level.name} name`} value={name} onChange={setName} autoComplete="off" required />
+        <div className="flex flex-col gap-3"><div><p className="text-[14px] font-medium">Leader</p>{!member && <p className="sub">You can add the leader later.</p>}</div>
+          <WhoFields unit={parent.id} skip={[]} first={start} who={who} label="Leader's " onChange={(w, m) => { setWho(w); setMember(m); a.clear(); }} /></div>
+        {member && <p className="rounded-2xl bg-soft px-4 py-3.5 text-[15px]">{!level.holdsMembers ? `${first} stays a member of ${member.cell} and leads this ${kind} too.` : member.leads ? `${first} leads ${member.cell}, so they stay there and lead both. They are still counted once, in ${member.cell}.` : `${first} moves from ${member.cell} to the new ${kind}. Past reports stay as they are.`}</p>}
+        {who.name.trim() && <Check label="Send them the login by SMS" checked={text} onChange={setText} />}
+        <Problem error={a.error} /><Submit busy={a.busy}>Create {kind}</Submit>
       </form>
     </Sheet>
   );

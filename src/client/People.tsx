@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { CheckCheck, Pencil, Phone, Plus, SearchX, Trash2, UserCheck, UserPlus, UserRoundPen, UserRoundX, UsersRound } from "lucide-react";
+import { CheckCheck, Network, Pencil, Phone, Plus, SearchX, Trash2, UserCheck, UserPlus, UserRoundPen, UserRoundX, UsersRound } from "lucide-react";
 import { Avatar } from "./avatars";
 import { Leaving } from "./motion";
 import { api, can, go, refresh, toast, useApi, useStore, type ApiError } from "./store";
@@ -85,7 +85,7 @@ export function MemberPage({ id, edit }: { id: string; edit?: boolean }) {
   if (!list.data || !units.data) return <Page title={fresh ? "Add member" : "Member"} back="people"><Loading error={list.error ?? units.error} retry={() => { void list.reload(); void units.reload(); }} rows={6} /></Page>;
   const canEdit = bundle!.me.kind === "leader" || can("people.manage");
   if (!fresh && !person) return <FindPerson id={id} units={units.data} edit={edit} />;
-  if (person && !(edit && canEdit)) return <Profile p={person} canEdit={canEdit} />;
+  if (person && !(edit && canEdit)) return <Profile p={person} canEdit={canEdit} units={units.data} />;
   return <Form key={id} person={person ?? null} designations={list.data.designations} units={units.data} canEdit={canEdit} />;
 }
 /** Someone led through another unit, or beyond the first 500, isn't in the first list. */
@@ -103,17 +103,21 @@ function FindPerson({ id, units, edit }: { id: string; units: UnitsRes; edit?: b
   if (hit === undefined) return <Page title="Member" back="people"><Loading rows={6} /></Page>;
   if (!hit) return <Page title="Member" back="people"><Empty art icon={UserRoundX} hue="yellow" title="Person not found"><p>They may have moved.</p></Empty></Page>;
   const canEdit = bundle!.me.kind === "leader" || can("people.manage");
-  return edit && canEdit ? <Form person={hit.p} designations={hit.d} units={units} canEdit /> : <Profile p={hit.p} canEdit={canEdit} />;
+  return edit && canEdit ? <Form person={hit.p} designations={hit.d} units={units} canEdit /> : <Profile p={hit.p} canEdit={canEdit} units={units} />;
 }
 
 const FOUNDATION: Record<string, string> = { not_started: "Not started", in_progress: "In progress", completed: "Completed" };
-function Profile({ p, canEdit }: { p: Person; canEdit: boolean }) {
+function Profile({ p, canEdit, units }: { p: Person; canEdit: boolean; units: UnitsRes }) {
+  const { bundle } = useStore();
+  // A new cell goes beside theirs, so only somebody over both can start it.
+  const cell = units.units.find((u) => u.id === p.unitId), over = units.units.find((u) => u.id === cell?.parentId && (bundle!.me.kind === "leader" || can("structure.manage")));
   const none = <span className="font-normal text-mute">Not added</span>, m = missing(p);
   const pencil = <><Pencil size={20} strokeWidth={1.75} aria-hidden /><span className="sr-only">Edit {p.name}</span></>;
   return (
     <Page title={p.name} bar="Member" crumb="People" back="people" lead={p.cell} face={<Avatar name={p.name} size={72} />} right={canEdit && <a className="btn btn-icon" href={`#/member/${p.id}/edit`}>{pencil}</a>}>
       <CopyId code={p.code} />
-      <a className="btn btn-main md:self-start" href={`tel:${p.phone}`}><Phone size={18} strokeWidth={1.75} aria-hidden />Call {p.phone.replace(/^(\d{3})(\d{3})/, "$1 $2 ")}</a>
+      <div className="flex flex-wrap gap-3 max-sm:[&>.btn]:w-full"><a className="btn btn-main" href={`tel:${p.phone}`}><Phone size={18} strokeWidth={1.75} aria-hidden />Call {p.phone.replace(/^(\d{3})(\d{3})/, "$1 $2 ")}</a>
+        {over && <a className="btn btn-line" href={`#/unit/${over.id}/new/${p.id}`}><Network size={18} strokeWidth={1.75} aria-hidden />Start a new {units.levels.find((l) => l.holdsMembers)!.name.toLowerCase()}</a>}</div>
       <Section title="Details" action={canEdit && m.length > 0 && <a className="link" href={`#/member/${p.id}/edit`}>Add {m.length} missing</a>}><List>
         <Fact label="Birthday">{p.birthDay && p.birthMonth ? line(`${p.birthDay} ${MONTHS[p.birthMonth - 1]}`) : none}</Fact>
         <Fact label="Residence">{p.residence ?? none}</Fact><Fact label="School or work">{p.schoolWork ?? none}</Fact>

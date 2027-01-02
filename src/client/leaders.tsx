@@ -23,15 +23,17 @@ export function LoginSheet({ login, texted, name, onClose }: { login: Login; tex
 }
 
 export type Who = { name: string; phone: string };
-type Member = PeopleRes["people"][number];
+export type Member = PeopleRes["people"][number];
 /** Who it is: a member picked from the list, so nobody is typed twice, or somebody new. */
-export function WhoFields({ unit, skip, who, onChange, later, label = "", hint }: { /** Its members, and those of the cells under it. */ unit: string; /** Numbers of people who can't be chosen. */ skip: (string | null)[]; who: Who; onChange: (w: Who, member: Member | null) => void; /** The number can wait. */ later?: boolean; /** Put before each label. */ label?: string; hint?: string }) {
+export function WhoFields({ unit, skip, who, onChange, first, later, label = "", hint }: { /** Its members, and those of the cells under it. */ unit: string; /** Numbers of people who can't be chosen. */ skip: (string | null)[]; who: Who; onChange: (w: Who, member: Member | null) => void; /** The id of somebody already chosen. */ first?: string; /** The number can wait. */ later?: boolean; /** Put before each label. */ label?: string; hint?: string }) {
   const [typing, setTyping] = useState(false), [picked, setPicked] = useState<Member | null>(null), [q, setQ] = useState(""), [find, setFind] = useState("");
   useEffect(() => { const t = setTimeout(() => setFind(q.trim()), 250); return () => clearTimeout(t); }, [q]);
   const r = useApi<PeopleRes>(`people?unit=${unit}&q=${encodeURIComponent(find)}`);
   const list = (r.data?.people ?? []).filter((p) => !skip.includes(p.phone));
   const name = (s: string) => (label ? `${label}${s}` : `${s[0].toUpperCase()}${s.slice(1)}`);
   const choose = (p: Member | null) => { setPicked(p); onChange(p ? { name: p.name, phone: p.phone } : { name: "", phone: "" }, p); };
+  const [start, setStart] = useState(first), chosen = start ? list.find((p) => p.id === start) : undefined;
+  useEffect(() => { if (chosen) { setStart(undefined); choose(chosen); } }); // once, when the list arrives
   // Nobody to pick from, or the list can't be had: type them.
   const none = Boolean(r.data && !find && !list.length) || Boolean(r.error && !r.data);
   if (typing || none) return <>
