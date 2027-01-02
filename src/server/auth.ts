@@ -73,7 +73,7 @@ export async function startLogin(username: string, password: string, ip: string)
   const [c] = await query("INSERT INTO login_challenges (user_id, unit_id) VALUES ($1,$2) RETURNING id", [user?.id ?? null, unit?.unit_id ?? null]);
   const people = user
     ? [{ id: user.id, name: user.name, role: "", phone: mask(user.phone) }]
-    : (await query("SELECT id, name, role, phone FROM leadership_terms WHERE unit_id = $1 AND ended_at IS NULL ORDER BY role DESC, started_at", [unit.unit_id])).map((t) => ({ id: t.id, name: t.name, role: t.role, phone: mask(t.phone) }));
+    : (await query("SELECT id, name, role, phone FROM leadership_terms WHERE unit_id = $1 AND phone IS NOT NULL AND ended_at IS NULL ORDER BY role DESC, started_at", [unit.unit_id])).map((t) => ({ id: t.id, name: t.name, role: t.role, phone: mask(t.phone) }));
   if (!people.length) throw new Oops(409, "This login has no leader yet. Ask the leader above you to add one.");
   return { challenge: c.id as string, people };
 }
@@ -84,7 +84,7 @@ export async function sendCode(challenge: string, personId: string) {
   if (!c) throw new Oops(410, "This sign-in has expired. Start again.");
   const [p] = c.user_id
     ? await query("SELECT phone FROM users WHERE id = $1 AND id = $2 AND active", [c.user_id, personId])
-    : await query("SELECT phone FROM leadership_terms WHERE id = $1 AND unit_id = $2 AND ended_at IS NULL", [personId, c.unit_id]);
+    : await query("SELECT phone FROM leadership_terms WHERE id = $1 AND unit_id = $2 AND phone IS NOT NULL AND ended_at IS NULL", [personId, c.unit_id]);
   if (!p) throw new Oops(404, "Choose who you are from the list.");
   if (c.sends >= 3) throw new Oops(429, "Three codes were already sent. Start again in a few minutes.");
   await limit(`code:${p.phone}`, 6, 60);
