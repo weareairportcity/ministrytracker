@@ -68,7 +68,7 @@ export function SignIn() {
         if (l.passkey) setStep("passkey");
         else if (l.people.length === 1) await sendTo(l.challenge, l.people[0]); else setStep("who");
       }); }}>
-        <Text label="Username" hint="Office staff: use your phone number." value={username} onChange={(v) => { setUser(v); a.clear(); }} autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} required />
+        <Text label="Username" value={username} onChange={(v) => { setUser(v); a.clear(); }} autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} required />
         <Text label="Password" type="password" value={password} onChange={(v) => { setPass(v); a.clear(); }} error={wrong ? a.error!.message : undefined} autoComplete="current-password" required />
         {!wrong && <Problem error={a.error} />}
         <div className="-mx-6 mt-1 border-t border-line px-6 pt-5 md:mx-0 md:border-0 md:px-0 md:pt-0"><Submit pill busy={a.busy}>Continue</Submit><p className="lead mt-3.5 text-center">Forgot it? Ask your leader.</p></div>
