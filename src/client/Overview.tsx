@@ -6,14 +6,14 @@ import { Avatar } from "./avatars";
 import { greeting, longDay } from "./Home";
 import { Leaving } from "./motion";
 import type { UnitsRes } from "./People";
-import { OfferingBadge } from "./ReportFlow";
-import { statusOf } from "./status";
+import { OfferingBadge, Watched } from "./ReportFlow";
+import { isMissing, statusOf } from "./status";
 import { api, can, refresh, toast, useApi, useStore, type Report } from "./store";
 import { Badge, Bar, cx, Empty, Fact, Hole, Kpi, Kpis, line, List, Loading, Page, Problem, Row, Section, Segments, Select, Sheet, Submit, Text, Tick, Tile, Tip, useAction, type Hue } from "./ui";
 
-type Ev = { id: string; title: string; startsAt: string | null; venue: string | null; service: boolean; mode?: string; online: number | null; dueAt: string; expected: number; submitted: number; present: number; first: number; visitors: number; offering: number; below: { id: string; name: string; expected: number; submitted: number; total: number }[] };
+type Ev = { id: string; title: string; startsAt: string | null; venue: string | null; service: boolean; mode?: string; online: number | null; dueAt: string; expected: number; submitted: number; present: number; /** Marked online in reports. `online` is the church's own total. */ watched: number; first: number; visitors: number; offering: number; below: { id: string; name: string; expected: number; submitted: number; total: number }[] };
 type Data = { unit: { id: string; name: string; level: string; parent_id: string | null }; weeks: { id: string; name: string }[]; week: { id: string; name: string } | null; events: Ev[] };
-type Line = Report & { trail: string[]; total: number; phone: string | null };
+type Line = Report & { trail: string[]; total: number; watched: number; phone: string | null };
 const Status = ({ o }: { o: Report }) => { const s = statusOf(o); return <span className="shrink-0"><Badge key={s.text} tone={s.tone}>{s.text}</Badge></span>; };
 const reports = (n: number) => `${n} ${n === 1 ? "report" : "reports"}`;
 
@@ -34,9 +34,11 @@ export function Overview({ unit }: { unit?: string }) {
   if (!d.week && office) return <Setup />;
   const due = d.events.reduce((n, e) => n + e.expected, 0), sent = d.events.reduce((n, e) => n + e.submitted, 0);
   const up = !own && (d.unit.parent_id && !led.some((u) => u.id === d.unit.id) ? `overview/${d.unit.parent_id}` : leader ? "overview" : "");
-  const gone = (missing.data ?? []).filter((o) => ["expected", "missed"].includes(o.status));
+  const gone = (missing.data ?? []).filter(isMissing);
   const mineToConfirm = (offerings.data ?? []).filter((o) => o.recipientId === bundle!.me.id && o.offeringStatus === "pending");
   const total = (e: Ev) => e.present + e.first + e.visitors;
+  // The church's own total may already count those marked in reports, so the two are never added up.
+  const counted = (e: Ev) => e.watched > 0 && (Boolean(d.unit.parent_id) || e.online === null), online = (e: Ev) => (counted(e) ? e.watched : e.online);
   const need: ReactNode[] = [
     ...(reviews.data ?? []).slice(0, 3).map((o) => <Need key={`r${o.id}`} o={o} icon={o.status === "review_no_meeting" ? CalendarX : Clock} hue="yellow" sub={o.status === "review_no_meeting" ? o.noMeetingReason : `${o.title}, came late`} end={<a className="btn btn-line !min-h-11" href="#/reviews">Review</a>} />),
     ...mineToConfirm.slice(0, 3).map((o) => <Need key={`o${o.id}`} o={o} icon={HandCoins} hue="green" sub={`${o.leader ?? "The leader"} gave you ${cedis(o.offering!)}`} end={<a className="btn btn-line !min-h-11" href="#/offerings">Confirm</a>} />),
@@ -52,7 +54,7 @@ export function Overview({ unit }: { unit?: string }) {
         {d.weeks.length > 1 && <Select label="Week" value={d.week!.id} onChange={setWeek}>{d.weeks.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}</Select>}</div>}
       {focus && <Kpis four>
         <Kpi icon={Church} hue="main" label={focus.service ? "At church" : "Here"} value={total(focus)} note={`From ${reports(focus.submitted)}`} />
-        <Kpi icon={MonitorPlay} hue="violet" label="Online" value={focus.online ?? 0} note={focus.mode === "onsite" || !focus.mode ? "Not online" : focus.online === null ? "Not entered yet" : focus.title} />
+        <Kpi icon={MonitorPlay} hue="violet" label="Online" value={online(focus) ?? 0} note={counted(focus) ? "Marked in reports" : focus.mode === "onsite" || !focus.mode ? "Not online" : focus.online === null ? "Not entered yet" : focus.title} />
         <Kpi icon={UserPlus} hue="teal" label="First timers" value={focus.first} note="Joining a cell" />
         <Kpi icon={Send} hue="yellow" label="Reports in" value={focus.submitted} of={focus.expected} note={focus.title} />
       </Kpis>}
@@ -62,7 +64,7 @@ export function Overview({ unit }: { unit?: string }) {
       </div>
       {!d.week ? <div className="card"><Empty art icon={Inbox} title="No reports yet"><p>They show here once a week is published.</p></Empty></div>
         : <Section title="This week" hint="Tap one to see every report"><List>{d.events.map((e) => { const wait = e.startsAt && +new Date(e.startsAt) > Date.now() && !e.submitted; return <Row key={e.id} href={e.expected ? `event/${e.id}/${d.unit.id}` : undefined} icon={e.service ? Church : UsersRound} hue={e.service ? "main" : "teal"} title={e.title}
-            sub={<>{line(e.startsAt ? when(e.startsAt) : `Due ${when(e.dueAt)}`, e.venue)}{!wait && <span className="block">{line(e.expected > 0 && `${total(e)} here`, e.online !== null && `${e.online} online`, e.first > 0 && `${e.first} first ${e.first === 1 ? "timer" : "timers"}`, e.offering > 0 && `${cedis(e.offering)} offering`)}</span>}</>}
+            sub={<>{line(e.startsAt ? when(e.startsAt) : `Due ${when(e.dueAt)}`, e.venue)}{!wait && <span className="block">{line(e.expected > 0 && `${total(e)} here`, online(e) !== null && `${online(e)} online`, e.first > 0 && `${e.first} first ${e.first === 1 ? "timer" : "timers"}`, e.offering > 0 && `${cedis(e.offering)} offering`)}</span>}</>}
             end={wait ? <Badge>Coming up</Badge> : e.expected ? <span className="shrink-0 text-right text-[15px] tabular-nums"><span className="font-semibold">{e.submitted} of {e.expected}</span><span className="sub block">reports in</span></span> : undefined} />; })}</List></Section>}
     </Page>
   );
@@ -96,7 +98,7 @@ export function EventReports({ id, unit }: { id: string; unit?: string }) {
   const [open, setOpen] = useState(false);
   const back = bundle!.me.kind === "leader" ? "overview" : unit ? `overview/${unit}` : "";
   if (!r.data) return <Page title="Reports" back={back}><Loading error={r.error} retry={r.reload} rows={8} /></Page>;
-  const missing = r.data.filter((o) => ["expected", "missed"].includes(o.status));
+  const missing = r.data.filter(isMissing);
   const list = show === "missing" ? missing : r.data;
   const canOpen = can("reports.reopen"), missed = missing.filter((o) => o.status === "missed");
   return (
@@ -104,12 +106,12 @@ export function EventReports({ id, unit }: { id: string; unit?: string }) {
       action={canOpen && show === "missing" && missed.length > 0 && <><button className="btn btn-line" onClick={() => setPicked(picked.size === missed.length ? new Set() : new Set(missed.map((o) => o.id)))}>{picked.size === missed.length ? "Choose none" : `Choose all ${missed.length} missed`}</button><button className="btn btn-main" disabled={!picked.size} onClick={() => setOpen(true)}><LockOpen size={18} strokeWidth={1.75} aria-hidden />Reopen {picked.size || ""}</button></>}>
       <Segments label="Show" value={show} onChange={setShow} options={[["missing", `Not sent (${missing.length})`], ["all", `All (${r.data.length})`]]} />
       {list.length ? <List>{list.map((o) => {
-        const inner = <><span className="flex min-w-0 flex-1 flex-col gap-0.5"><span className="leading-[1.4] font-medium break-words">{o.unit}</span><span className="sub">{line(o.trail.slice(-1)[0], o.leader ?? "no leader yet")}</span></span>{o.version > 0 && !o.noMeetingReason && <span className="font-semibold tabular-nums">{o.total}</span>}<Status o={o} /></>;
-        const call = o.phone && ["expected", "missed"].includes(o.status) && <a className="btn btn-icon mr-2" href={`tel:${o.phone}`} aria-label={`Call ${o.leader}`}><Phone size={20} strokeWidth={1.75} aria-hidden /></a>;
+        const inner = <><span className="flex min-w-0 flex-1 flex-col gap-0.5"><span className="leading-[1.4] font-medium break-words">{o.unit}</span><span className="sub">{line(o.trail.slice(-1)[0], o.leader ?? "no leader yet", o.watched > 0 && `${o.watched} online`)}</span></span>{o.version > 0 && !o.noMeetingReason && <span className="font-semibold tabular-nums">{o.total}</span>}<Status o={o} /></>;
+        const call = o.phone && isMissing(o) && <a className="btn btn-icon mr-2" href={`tel:${o.phone}`} aria-label={`Call ${o.leader}`}><Phone size={20} strokeWidth={1.75} aria-hidden /></a>;
         return <div key={o.id} className="flex items-center">{canOpen && show === "missing" && o.status === "missed"
           ? <label className="row min-w-0 flex-1 cursor-pointer"><input type="checkbox" className="tickbox" checked={picked.has(o.id)} onChange={(e) => setPicked((p) => { const n = new Set(p); if (e.target.checked) n.add(o.id); else n.delete(o.id); return n; })} />{inner}</label>
           : <a className="row min-w-0 flex-1" href={`#/view/${o.id}`}>{inner}</a>}{call}</div>;
-      })}</List> : <div className="card"><Empty art icon={r.data.length ? CheckCheck : Inbox} hue={r.data.length ? "green" : "main"} title={r.data.length ? "Every report is in" : "No reports are due here"} /></div>}
+      })}</List> : <div className="card"><Empty art icon={r.data.length ? CheckCheck : Inbox} hue={r.data.length ? "green" : "main"} title={r.data.some((o) => !o.optional) ? "Every report is in" : "No reports are due here"} /></div>}
       <Leaving>{open && <Reopen key="open" ids={[...picked]} onClose={() => setOpen(false)} onDone={async () => { setOpen(false); setPicked(new Set()); await r.reload(); }} />}</Leaving>
     </Page>
   );
@@ -120,7 +122,7 @@ function Reopen({ ids, onClose, onDone }: { ids: string[]; onClose: () => void; 
   return <Sheet title={`Reopen ${reports(ids.length)}`} icon={LockOpen} hue="teal" onClose={onClose}><form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); void a.run(async () => { const r = await api<{ reopened: number }>("POST", "reopen", { ids, until: `${until}:00.000Z` }); toast(`${r.reopened} reopened`, false, { sub: "Their leaders can send them now" }); await onDone(); }); }}><p className="lead">They can send it until the time you choose. It still counts as late, and they still pay the fee.</p><Text label="Close again at" type="datetime-local" value={until} onChange={setUntil} required /><Problem error={a.error} /><Submit busy={a.busy}>Reopen</Submit></form></Sheet>;
 }
 
-type Full = Omit<Report, "marks"> & { reviewedBy: string | null; counts: { present: number; absent: number; firstTimers: number; visitors: number }; marks: { name: string; mark: string; cell: string }[]; visitorNames: { name: string; phone: string }[] };
+type Full = Omit<Report, "marks"> & { reviewedBy: string | null; counts: { present: number; absent: number; online: number; firstTimers: number; visitors: number }; marks: { name: string; mark: string; cell: string }[]; visitorNames: { name: string; phone: string }[] };
 export function ReportView({ id }: { id: string }) {
   const { bundle } = useStore();
   const r = useApi<Full>(`reports/${id}`);
@@ -135,14 +137,14 @@ export function ReportView({ id }: { id: string }) {
       {o.version ? <>
         {o.noMeetingReason ? <Tip icon={CalendarX} hue="yellow"><span className="font-medium">No meeting.</span> {o.noMeetingReason}</Tip> : <Kpis four>
           <Kpi icon={UsersRound} hue="main" label={o.kind === "meeting" ? "Here" : "At church"} value={c.present + c.visitors + c.firstTimers} note={`${c.present} ${c.present === 1 ? "member" : "members"}`} /><Kpi icon={CalendarX} hue="wine" label="Absent" value={c.absent} note="Members" />
-          <Kpi icon={UserPlus} hue="teal" label="First timers" value={c.firstTimers} note="New that day" /><Kpi icon={UsersRound} hue="yellow" label="Visitors" value={c.visitors} note="For the day" /></Kpis>}
+          <Kpi icon={UserPlus} hue="teal" label="First timers" value={c.firstTimers} note="New that day" /><Kpi icon={UsersRound} hue="yellow" label="Visitors" value={c.visitors} note="For the day" />{o.optional && <Watched n={c.online} />}</Kpis>}
         <List><Fact label="Sent">{line(when(o.receivedAt!), o.submittedBy)}</Fact>{o.reviewedBy && <Fact label="Reviewed by">{o.reviewedBy}</Fact>}
           {o.kind === "meeting" && !o.noMeetingReason && <Fact label="Offering">{cedis(o.offering ?? 0)}{o.offeringStatus && <OfferingBadge status={o.offeringStatus} />}</Fact>}{o.recipient && <Fact label="Given to">{o.recipient}</Fact>}
           {o.owed > 0 && <Fact label="Fee"><span className="text-danger">{cedis(o.owed)}</span></Fact>}</List>
         {/* eslint-disable-next-line @next/next/no-img-element */}
         {o.hasPhoto ? <img src={`/api/v1/reports/${id}/photo`} alt={`${o.unit} meeting`} className="w-full max-w-[720px] rounded-[20px] bg-soft object-cover" /> : o.photoExpected && !o.noMeetingReason && <Tip icon={ImageOff} hue="yellow">The photo hasn&rsquo;t come yet.</Tip>}
-        {block("Here", names("present"))}{block("First timers", names("first_timer"))}{block("Absent", names("absent"))}{block("Visitors", o.visitorNames.map((v) => v.name))}
-      </> : <><div className="card"><Empty art icon={Hourglass} hue="yellow" title="Not sent yet"><p>Due {when(o.dueAt)}.</p></Empty></div>{o.owed > 0 && <List><Fact label="Fee"><span className="text-danger">{cedis(o.owed)}</span></Fact></List>}</>}
+        {block("Here", names("present"))}{block("First timers", names("first_timer"))}{block("Online", names("online"))}{block("Absent", names("absent"))}{block("Visitors", o.visitorNames.map((v) => v.name))}
+      </> : <><div className="card"><Empty art icon={Hourglass} hue="yellow" title={o.optional ? "Not sent" : "Not sent yet"}><p>{o.optional ? "This report is optional." : `Due ${when(o.dueAt)}.`}</p></Empty></div>{o.owed > 0 && <List><Fact label="Fee"><span className="text-danger">{cedis(o.owed)}</span></Fact></List>}</>}
     </Page>
   );
 }

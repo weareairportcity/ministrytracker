@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sendCode, startLogin, verifyCode } from "@/server/auth";
 import { pool, query } from "@/server/db";
 import { askPasskey, checkPasskey } from "@/server/passkeys";
-import { client, codeFor, fresh, root, signIn, unit, user } from "./helpers";
+import { client, codeFor, fresh, named, root, signIn, unit, user } from "./helpers";
 
 /** A phone with a passkey, made by hand: just enough CBOR for a key with no attestation. */
 function device(origin = "http://localhost", rpId = "localhost") {
@@ -30,7 +30,7 @@ function device(origin = "http://localhost", rpId = "localhost") {
 type U = Awaited<ReturnType<typeof user>>;
 let admin: U, pastor: U;
 const PHONE = "0240000401", phone = device();
-const start = async () => startLogin(PHONE, "password1", randomUUID());
+const start = async () => startLogin(await named(PHONE), "password1", randomUUID());
 beforeAll(async () => { await fresh(); admin = await user("Ada Admin", PHONE, "Admin"); pastor = await user("Pastor P", "0240000402", "Pastor"); });
 afterAll(() => pool.end());
 
@@ -84,7 +84,7 @@ describe("passkeys", () => {
       const s = await start();
       await expect(checkPasskey(s.challenge, bad((await askPasskey(s.challenge)).challenge))).rejects.toThrow("didn't work");
     }
-    const other = await startLogin("0240000402", "password1", randomUUID());
+    const other = await startLogin(await named("0240000402"), "password1", randomUUID());
     await expect(checkPasskey(other.challenge, phone.sign((await askPasskey(other.challenge)).challenge))).rejects.toThrow("didn't work");
   });
   it("close the SMS door, even for a code sent before", async () => {

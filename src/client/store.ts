@@ -2,12 +2,13 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { Permission } from "@/shared/rules";
 
-export type Mark = "present" | "absent" | "first_timer";
+/** `online` is only on optional reports: they watched, so they are neither here nor absent. */
+export type Mark = "present" | "absent" | "first_timer" | "online";
 /** `code` is the church ID, such as TACCP02142027. Someone added offline has none until the server gives it. */
 export type Contact = { id: string; code?: string; name: string; phone: string };
 export type Report = {
   id: string; unitId: string; unit: string; level: string; kind: "service" | "meeting"; title: string; venue: string | null; at: string; dueAt: string; weekId: string;
-  status: string; late: boolean; reopenedUntil: string | null; version: number; submittedBy: string | null; finishedAt: string | null; receivedAt: string | null; leader: string | null;
+  status: string; /** They may send it, but don't have to. */ optional: boolean; late: boolean; reopenedUntil: string | null; version: number; submittedBy: string | null; finishedAt: string | null; receivedAt: string | null; leader: string | null;
   noMeetingReason: string | null; offering: number | null; recipientId: string | null; recipient: string | null; offeringStatus: string | null; offeringNote: string | null;
   photoExpected: boolean; hasPhoto: boolean; reviewNote: string | null; owed: number; marks: Record<string, Mark>; visitors: Contact[];
 };
@@ -19,7 +20,7 @@ export type LedUnit = {
 /** `kind` and `about` say what it is for; `todo`, whether it still waits for somebody. */
 export type Notice = { id: number; title: string; body: string; link: string | null; created_at: string; read_at: string | null; kind: string; about: string; todo: boolean };
 export type Bundle = {
-  now: string; me: { kind: "user" | "leader"; id: string; code: string; name: string; role: string; perms: Permission[]; mustChange: boolean; /** Should add a passkey, and has none. */ askPasskey?: boolean; /** The only units an office account looks after. None: the whole church. */ scope?: { id: string; name: string }[] | null };
+  now: string; me: { kind: "user" | "leader"; id: string; /** Office accounts only. */ username?: string; code: string; name: string; role: string; perms: Permission[]; mustChange: boolean; /** Should add a passkey, and has none. */ askPasskey?: boolean; /** The only units an office account looks after. None: the whole church. */ scope?: { id: string; name: string }[] | null };
   units: LedUnit[]; recipients: { id: string; name: string }[]; paymentsReady: boolean;
   counts: { people: number; units: number; reviews: number; offerings: number } | null;
   notifications: Notice[];

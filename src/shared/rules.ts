@@ -74,13 +74,14 @@ function ordinal(d: Date) {
 export type Counts = { members: number; visitors: number; firstTimers: number };
 
 /** The message leaders already send on WhatsApp. */
-export function reportText(r: Counts & { title: string; date: string; level: string; unit: string; leader: string; offering?: number | null; recipient?: string | null }) {
+export function reportText(r: Counts & { title: string; date: string; level: string; unit: string; leader: string; /** Left out where watching online is not marked. */ online?: number; offering?: number | null; recipient?: string | null }) {
   const lines = [
     `${r.title.toUpperCase()} ATTENDANCE`, ordinal(new Date(r.date)), "",
     `${r.level}: ${r.unit}`, `${r.level} leader: ${r.leader}`,
     `No. of members in service: ${r.members}`, `No. of visitors: ${r.visitors}`, `No. of first timers: ${r.firstTimers}`, "",
     `Total attendance: ${r.members + r.visitors + r.firstTimers}`,
   ];
+  if (r.online !== undefined) lines.push(`Watched online: ${r.online}`);
   if (r.offering != null) lines.push(`Offering: ${cedis(r.offering)}${r.recipient ? `, given to ${r.recipient}` : ""}`);
   return lines.join("\n");
 }
