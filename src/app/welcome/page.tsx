@@ -15,7 +15,7 @@ const Open = ({ children = "Open Docket" }: { children?: string }) => <a href="/
 const Step = ({ ticked, note, tone }: { ticked: number; note: string; tone?: "wait" | "done" }) => (
   <div data-ui className={`${s.slip} ${s.mini}`}>
     <p className="font-semibold">Sunday service</p>
-    <ul className="my-3 flex flex-col gap-2.5">{["Ama Mensah", "Kofi Boateng", "Esi Quaye"].map((n, i) => <li key={n} className="flex items-center gap-2.5 text-[15px]"><i aria-hidden className={i < ticked ? s.tick : s.hole} />{n}<span className="sr-only">{i < ticked ? ", here" : ", not marked"}</span></li>)}</ul>
+    <ul className="my-3 flex flex-col gap-2.5">{["Ama Mensah", "Kofi Boateng", "Esi Quaye"].map((n, i) => <li key={n} className="flex items-center gap-2.5 text-[15px]"><i aria-hidden className={i < ticked ? s.tick : s.hole} />{n}<span className="sr-only">{i < ticked ? ", present" : ", not marked"}</span></li>)}</ul>
     <p className={`${s.note} ${tone ? s[tone] : ""}`}>{note}</p>
   </div>
 );
@@ -51,7 +51,7 @@ export default function Welcome() {
 
         <section id="how" aria-labelledby="how-h" className={s.steps}>
           <div><Step ticked={0} note="Due Sun, 11:59pm" /><div><h2 id="how-h">How it works</h2><p>First, a report is due.</p></div></div>
-          <div><Step ticked={2} note="2 here, 1 to mark" /><p>Then you tick who came.</p></div>
+          <div><Step ticked={2} note="2 present, 1 to mark" /><p>Then you tick who came.</p></div>
           <div><Step ticked={3} note="Saved on this phone" tone="wait" /><p>No signal? It waits.</p></div>
           <div><Step ticked={3} note="Sent, on time" tone="done" /><p>Back online? It sends.</p></div>
         </section>

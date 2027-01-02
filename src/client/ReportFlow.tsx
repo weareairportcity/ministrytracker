@@ -93,7 +93,7 @@ const count = (roll: { id: string }[], d: Draft) => ({
 
 const people = (n: number) => `${n} ${n === 1 ? "person" : "people"}`;
 /** Those who watched: on optional reports only, on its own row under the four. */
-export const Watched = ({ n }: { n: number }) => <div className="col-span-full grid"><Kpi icon={MonitorPlay} hue="violet" label="Online" value={n} note="Not counted as here or absent" /></div>;
+export const Watched = ({ n }: { n: number }) => <div className="col-span-full grid"><Kpi icon={MonitorPlay} hue="violet" label="Online" value={n} note="Not counted as present or absent" /></div>;
 const place = (r: Report) => (r.kind === "meeting" ? "at the meeting" : "at church");
 
 function Marking({ report, unit, draft, change }: Step) {
@@ -113,9 +113,9 @@ function Marking({ report, unit, draft, change }: Step) {
   const list = mode === "list" || !roll.length;
   const all = () => { navigator.vibrate?.(12); change((d) => ({ marks: Object.fromEntries(roll.map((p) => [p.id, d.marks[p.id] === "first_timer" ? "first_timer" : full ? "absent" : d.marks[p.id] === "online" ? "online" : "present"] as [string, Mark])) })); };
   return (
-    <Page title="Who is here?" bar={report.title} crumb={unit.name} back="" quiet tight
+    <Page title="Who is present?" bar={report.title} crumb={unit.name} back="" quiet tight
       right={<><span ref={setUndo} className="contents" /><button type="button" className="btn btn-icon" aria-label="Add person" onClick={() => setAdding(true)}><UserPlus size={20} strokeWidth={1.75} aria-hidden /></button></>}
-      foot={list ? <div className="flex items-center gap-4"><p className="flex-1 pl-1 tabular-nums" aria-live="polite"><span className="block text-[22px] leading-tight font-semibold tracking-[-0.015em]"><span key={here} className="pop inline-block">{here}</span> here</span><span className="sub">{full && !c.online ? "Everyone is here" : line(c.online > 0 && `${c.online} online`, `${away} will be absent`)}</span></p><button type="button" className="btn btn-main min-h-[52px] min-w-40" disabled={!roll.length && !draft.visitors.length} onClick={next}>Continue</button></div> : <div ref={setKeys} />}>
+      foot={list ? <div className="flex items-center gap-4"><p className="flex-1 pl-1 tabular-nums" aria-live="polite"><span className="block text-[22px] leading-tight font-semibold tracking-[-0.015em]"><span key={here} className="pop inline-block">{here}</span> present</span><span className="sub">{full && !c.online ? "Everyone is present" : line(c.online > 0 && `${c.online} online`, `${away} will be absent`)}</span></p><button type="button" className="btn btn-main min-h-[52px] min-w-40" disabled={!roll.length && !draft.visitors.length} onClick={next}>Continue</button></div> : <div ref={setKeys} />}>
       <Segments label="How to mark" value={mode} onChange={(m) => { setMode(m); keepWay(m); }} options={[["list", "List", ListChecks], ["swipe", "Swipe", GalleryHorizontalEnd]]} />
       {report.kind === "meeting" && <button type="button" className="btn btn-line md:self-start" onClick={() => setNoMeeting(true)}><CalendarOff size={18} strokeWidth={1.75} aria-hidden />No meeting this week</button>}
 
@@ -124,7 +124,7 @@ function Marking({ report, unit, draft, change }: Step) {
       {!list && <Deck watching={report.optional} people={roll.map((p) => ({ id: p.id, name: p.name, sub: line(p.role, unit.cells.length > 1 && p.cell) || (p.isNew ? "New today" : "Member") }))} marks={draft.marks} onMark={mark} onDone={next} undoAt={undo} keysAt={keys} />}
 
       {list && roll.length > 0 && <div className="card">
-        <div className="flex min-h-[62px] items-center justify-between gap-3 border-b border-line pr-2 pl-[18px]"><h2 className="!text-[20px] !tracking-[-0.015em]">Who is here?</h2><button type="button" className="link px-2.5" onClick={all}>{full ? "Clear all" : c.online ? "The rest are here" : "Everyone is here"}</button></div>
+        <div className="flex min-h-[62px] items-center justify-between gap-3 border-b border-line pr-2 pl-[18px]"><h2 className="!text-[20px] !tracking-[-0.015em]">Who is present?</h2><button type="button" className="link px-2.5" onClick={all}>{full ? "Clear all" : c.online ? "The rest are present" : "Everyone is present"}</button></div>
         {roll.length > 12 && <div className="border-b border-line p-3"><Find label="Find a person" placeholder="Find a name" value={q} onChange={setQ} /></div>}
         {groups.map((g) => (
           <div key={g.name} role="group" aria-label={g.name || "People"} className="border-line [&+&]:border-t">
@@ -250,7 +250,7 @@ function PhotoPreview({ photo, reportId }: { photo: ArrayBuffer | null; reportId
   const [url, setUrl] = useState<string | null>(null);
   useEffect(() => { if (!photo) return setUrl(null); const u = URL.createObjectURL(new Blob([photo], { type: typeOf(photo) })); setUrl(u); return () => URL.revokeObjectURL(u); }, [photo]);
   // eslint-disable-next-line @next/next/no-img-element
-  return <img src={url ?? `/api/v1/reports/${reportId}/photo`} alt="Meeting photo" className="pop block aspect-[4/3] w-full rounded-[20px] bg-soft object-cover" />;
+  return <img src={url ?? `/api/v1/reports/${reportId}/photo`} alt="Meeting photo" className="pop block aspect-[4/3] h-28 shrink-0 rounded-2xl bg-soft object-cover" />;
 }
 
 function Details(p: Step) {
@@ -282,8 +282,8 @@ function Details(p: Step) {
         </div>
         <div className="flex flex-col gap-2">
           <input ref={input} type="file" accept="image/*" className="sr-only" tabIndex={-1} aria-label="Meeting photo" onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) try { setBusy(true); const photo = await shrink(f); change(() => ({ photo })); setErr((x) => ({ ...x, photo: "" })); } catch (x) { setErr((o) => ({ ...o, photo: (x as Error).message })); } finally { setBusy(false); } }} />
-          {has ? <div className="relative"><PhotoPreview photo={draft.photo} reportId={report.id} /><button type="button" disabled={busy} className="btn press absolute right-3 bottom-3 !min-h-11 bg-card text-[15px]" onClick={() => input.current?.click()}><Camera size={18} strokeWidth={1.75} aria-hidden />{busy ? "Getting it ready" : "Change photo"}</button></div>
-            : <button type="button" disabled={busy} className={cx("press flex min-h-44 flex-col items-center justify-center gap-2 rounded-[20px] border bg-soft p-4", err.photo ? "border-2 border-danger" : "border-control")} onClick={() => input.current?.click()}><Tile icon={Camera} hue="teal" size={40} /><span className="font-medium">{busy ? "Getting it ready" : "Add photo"}</span><span className="sub">One picture of the meeting</span></button>}
+          {has ? <div className="flex items-center gap-4"><PhotoPreview photo={draft.photo} reportId={report.id} /><button type="button" disabled={busy} className="btn btn-line" onClick={() => input.current?.click()}><Camera size={18} strokeWidth={1.75} aria-hidden />{busy ? "Getting it ready" : "Change photo"}</button></div>
+            : <button type="button" disabled={busy} className={cx("press flex min-h-32 flex-col items-center justify-center gap-2 rounded-[20px] border bg-soft p-4", err.photo ? "border-2 border-danger" : "border-control")} onClick={() => input.current?.click()}><Tile icon={Camera} hue="teal" size={40} /><span className="font-medium">{busy ? "Getting it ready" : "Add photo"}</span><span className="sub">One picture of the meeting</span></button>}
           {err.photo && <Problem error={new Error(err.photo)} />}
         </div>
       </div>
@@ -327,7 +327,7 @@ function Sent({ report, unit }: { report: Report; unit: LedUnit }) {
     <Moment key="landed" title="Report sent" sub={`Well done, ${firstName(bundle!.me.name)}.${at}`} {...(i.names.length ? { names: i.names } : { icon: Check })}
       foot={<>{done}{!i.reason && <button type="button" className="quiet gap-2" onClick={() => share(textFor(report, unit, i.c, i.money, report.recipient))}><Share2 size={18} strokeWidth={1.75} aria-hidden />Share to WhatsApp</button>}</>}>
       <div role="status" className="flex justify-center">{report.status.startsWith("review") ? <Badge tone="info">The office will check it</Badge> : <Badge tone={report.late ? "warn" : "good"}>{report.late ? "Late" : "On time"}</Badge>}</div>
-      {!i.reason && <dl className={cx("grid gap-2", report.optional ? "grid-cols-2" : "grid-cols-3")}>{([[report.kind === "meeting" ? "Here" : "At church", i.here, "#fff0e8"], ...(report.optional ? [["Online", i.c.online, "#f0edfe"] as const] : []), ["Absent", i.c.absent, "#fbecf1"], ["First timers", i.c.firstTimers, "#def5f2"]] as const).map(([label, n, bg]) => <div key={label} className="flex flex-col-reverse items-center rounded-[18px] px-1 py-3 text-center" style={{ background: bg }}><dt className="text-[14px] text-note">{label}</dt><dd className="digit text-[26px] leading-[1.2] font-bold tracking-[-0.02em] tabular-nums">{n}</dd></div>)}</dl>}
+      {!i.reason && <dl className={cx("grid gap-2", report.optional ? "grid-cols-2" : "grid-cols-3")}>{([[report.kind === "meeting" ? "Present" : "At church", i.here, "#fff0e8"], ...(report.optional ? [["Online", i.c.online, "#f0edfe"] as const] : []), ["Absent", i.c.absent, "#fbecf1"], ["First timers", i.c.firstTimers, "#def5f2"]] as const).map(([label, n, bg]) => <div key={label} className="flex flex-col-reverse items-center rounded-[18px] px-1 py-3 text-center" style={{ background: bg }}><dt className="text-[14px] text-note">{label}</dt><dd className="digit text-[26px] leading-[1.2] font-bold tracking-[-0.02em] tabular-nums">{n}</dd></div>)}</dl>}
       <PhotoGoing reportId={report.id} />
     </Moment>
   );
@@ -378,7 +378,7 @@ function Standing({ report, unit }: { report: Report; unit: LedUnit }) {
       {out && !out.problem && !out.sent && <Tip icon={online ? Send : WifiOff} hue="yellow">{online ? "Sending it now." : "Saved on this phone. It will send when you have signal."}</Tip>}
       <PhotoGoing reportId={report.id} />
       {has && !i.reason && <Kpis four>
-        <Kpi icon={UsersRound} hue="main" label={report.kind === "meeting" ? "Here" : "At church"} value={i.here} note={`${people(i.c.members)} from the ${unit.level === "Cell" ? "cell" : "cells"}`} />
+        <Kpi icon={UsersRound} hue="main" label={report.kind === "meeting" ? "Present" : "At church"} value={i.here} note={`${people(i.c.members)} from the ${unit.level === "Cell" ? "cell" : "cells"}`} />
         <Kpi icon={CalendarX} hue="wine" label="Absent" value={i.c.absent} note={i.c.absent ? "Call to check on them" : i.c.online ? "Nobody" : "Everyone came"} />
         <Kpi icon={UserPlus} hue="teal" label="First timers" value={i.c.firstTimers} note="New that day" /><Kpi icon={UserCheck} hue="yellow" label="Visitors" value={i.c.visitors} note="For the day" />
         {report.optional && <Watched n={i.c.online} />}

@@ -17,6 +17,8 @@ export const PERMISSIONS = {
   "support.view": "See the support pages: users and logs",
 } as const;
 export type Permission = keyof typeof PERMISSIONS;
+/** Pastors (who can waive fees) and support are never given offerings, whatever their role is called. The database holds to this too. */
+export const NO_OFFERINGS: readonly Permission[] = ["fees.waive", "support.view"];
 /** These change or show things for everyone, so an account that looks after only part of the church never has them, whatever its role says. */
 export const sameName = (a: string, b: string) => { const k = (s: string) => s.trim().replace(/\s+/g, " ").toLowerCase(); return k(a) === k(b); };
 /** "Sunday service", or "Sunday service 2" when that is taken. */

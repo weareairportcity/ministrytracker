@@ -13,7 +13,7 @@ import { Badge, Bar, cx, Empty, Fact, Find, Hole, Kpi, Kpis, line, List, Loading
 
 type Ev = { id: string; title: string; startsAt: string | null; venue: string | null; service: boolean; /** Services only: when its totals go at the top. */ totalsAt: string | null; mode?: string; online: number | null; dueAt: string; expected: number; submitted: number; present: number; /** Marked online in reports. `online` is the church's own total. */ watched: number; first: number; visitors: number; offering: number; below: { id: string; name: string; expected: number; submitted: number; total: number }[] };
 type Data = { unit: { id: string; name: string; level: string; parent_id: string | null }; weeks: { id: string; name: string; archived: boolean }[]; week: { id: string; name: string } | null; events: Ev[] };
-export type Line = Report & { trail: string[]; total: number; watched: number; phone: string | null };
+export type Line = Report & { trail: string[]; /** Everyone who came: members, first timers and visitors. */ total: number; absent: number; first: number; visitors: number; watched: number; phone: string | null };
 const Status = ({ o }: { o: Report }) => { const s = statusOf(o); return <span className="shrink-0"><Badge key={s.text} tone={s.tone}>{s.text}</Badge></span>; };
 const reports = (n: number) => `${n} ${n === 1 ? "report" : "reports"}`;
 
@@ -54,7 +54,7 @@ export function Overview({ unit }: { unit?: string }) {
       {(own && led.length > 1 || d.weeks.length > 1) && <div className="grid gap-3 sm:grid-cols-2 lg:max-w-[600px]">{own && led.length > 1 && <Select label="Unit" value={mine} onChange={setMine}>{led.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</Select>}
         {d.weeks.length > 1 && <Select label="Week" value={d.week!.id} onChange={setWeek}>{d.weeks.map((w) => <option key={w.id} value={w.id}>{w.archived ? `${w.name} (archived)` : w.name}</option>)}</Select>}</div>}
       {focus && <Kpis four>
-        <Kpi icon={Church} hue="main" label={focus.service ? "At church" : "Here"} value={total(focus)} note={`From ${reports(focus.submitted)}`} />
+        <Kpi icon={Church} hue="main" label={focus.service ? "At church" : "Present"} value={total(focus)} note={`From ${reports(focus.submitted)}`} />
         <Kpi icon={MonitorPlay} hue="violet" label="Online" value={online(focus) ?? 0} note={counted(focus) ? "Marked in reports" : focus.mode === "onsite" || !focus.mode ? "Not online" : focus.online === null ? "Not entered yet" : focus.title} />
         <Kpi icon={UserPlus} hue="teal" label="First timers" value={focus.first} note="Joining a cell" />
         <Kpi icon={Send} hue="yellow" label="Reports in" value={focus.submitted} of={focus.expected} note={focus.title} />
@@ -68,7 +68,7 @@ export function Overview({ unit }: { unit?: string }) {
       </div>
       {!d.week ? <div className="card"><Empty art icon={Inbox} title="No reports yet"><p>They show here once a week is published.</p></Empty></div>
         : <Section title="This week" hint="Tap one to see every report"><List>{d.events.map((e) => { const wait = e.startsAt && +new Date(e.startsAt) > Date.now() && !e.submitted; return <Row key={e.id} href={e.expected ? `event/${e.id}/${d.unit.id}` : undefined} icon={e.service ? Church : UsersRound} hue={e.service ? "main" : "teal"} title={e.title}
-            sub={<>{line(e.startsAt ? when(e.startsAt) : `Due ${when(e.dueAt)}`, e.venue)}{!wait && <span className="block">{line(e.expected > 0 && `${total(e)} here`, online(e) !== null && `${online(e)} online`, e.first > 0 && `${e.first} first ${e.first === 1 ? "timer" : "timers"}`, e.offering > 0 && `${cedis(e.offering)} offering`)}</span>}</>}
+            sub={<>{line(e.startsAt ? when(e.startsAt) : `Due ${when(e.dueAt)}`, e.venue)}{!wait && <span className="block">{line(e.expected > 0 && `${total(e)} present`, online(e) !== null && `${online(e)} online`, e.first > 0 && `${e.first} first ${e.first === 1 ? "timer" : "timers"}`, e.offering > 0 && `${cedis(e.offering)} offering`)}</span>}</>}
             end={wait ? <Badge>Coming up</Badge> : e.expected ? <span className="shrink-0 text-right text-[15px] tabular-nums"><span className="font-semibold">{e.submitted} of {e.expected}</span><span className="sub block">reports in</span></span> : undefined} />; })}</List></Section>}
     </Page>
   );
@@ -105,13 +105,15 @@ export function EventReports({ id, unit }: { id: string; unit?: string }) {
     </Page>
   );
 }
-/** Who sent a report and who didn't, with a way to reopen the missed ones. */
+const COUNTS = [["Present", "total"], ["Absent", "absent"], ["First timers", "first"], ["Visitors", "visitors"]] as const;
+/** Who sent a report and who didn't, with a way to reopen the missed ones. Sent ones show their numbers: in columns on a wide screen, under the name on a phone. */
 export function ReportList({ rows, reload, money }: { rows: Line[]; reload: () => Promise<void>; money?: boolean }) {
   const [show, setShow] = useState<"missing" | "sent" | "all">("missing");
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [open, setOpen] = useState(false), [q, setQ] = useState("");
   const missing = rows.filter(isMissing), sent = rows.filter((o) => o.version > 0);
   const want = q.trim().toLowerCase(), list = { missing, sent, all: rows }[show].filter((o) => !want || `${o.unit} ${o.leader ?? ""} ${o.trail.join(" ")}`.toLowerCase().includes(want));
+  const table = show !== "missing" && list.some((o) => o.version > 0 && !o.noMeetingReason), calls = list.some((o) => o.phone && isMissing(o));
   const canOpen = can("reports.reopen"), missed = missing.filter((o) => o.status === "missed");
   return (
     <>
@@ -120,12 +122,15 @@ export function ReportList({ rows, reload, money }: { rows: Line[]; reload: () =
         {rows.length > 8 && <div className="lg:w-72"><Find label="Find a report" placeholder="Unit or leader" value={q} onChange={setQ} /></div>}
       </div>
       {canOpen && show === "missing" && missed.length > 0 && <div className="flex flex-wrap gap-2.5 max-sm:[&>.btn]:flex-1"><button type="button" className="btn btn-line" onClick={() => setPicked(picked.size === missed.length ? new Set() : new Set(missed.map((o) => o.id)))}>{picked.size === missed.length ? "Choose none" : `Choose all ${missed.length} missed`}</button><button type="button" className="btn btn-main" disabled={!picked.size} onClick={() => setOpen(true)}><LockOpen size={18} strokeWidth={1.75} aria-hidden />Reopen {picked.size || ""}</button></div>}
-      {list.length ? <List>{list.map((o) => {
-        const inner = <><span className="flex min-w-0 flex-1 flex-col gap-0.5"><span className="leading-[1.4] font-medium break-words">{o.unit}</span><span className="sub">{line(o.trail.slice(-1)[0], o.leader ?? "no leader yet", o.watched > 0 && `${o.watched} online`, money && o.version > 0 && o.offering ? `${cedis(o.offering)} offering` : "")}</span></span>{o.version > 0 && !o.noMeetingReason && <span className="font-semibold tabular-nums"><span className="sr-only">Here: </span>{o.total}</span>}<Status o={o} /></>;
+      {list.length ? <List>
+        {table && <div aria-hidden className="hidden items-center lg:flex"><div className="row !min-h-11 min-w-0 flex-1 text-[14px] font-medium text-mute"><span className="min-w-0 flex-1">Unit</span>{COUNTS.map(([label]) => <span key={label} className="w-[84px] shrink-0 text-right">{label}</span>)}<span className="w-[150px] shrink-0 pl-5">Report</span></div>{calls && <span className="w-[52px] shrink-0" />}</div>}
+        {list.map((o) => {
+        const counted = table && o.version > 0 && !o.noMeetingReason;
+        const inner = <><span className="flex min-w-0 flex-1 flex-col gap-0.5"><span className="leading-[1.4] font-medium break-words">{o.unit}</span><span className="sub">{line(o.trail.slice(-1)[0], o.leader ?? "no leader yet", o.watched > 0 && `${o.watched} online`, money && o.version > 0 && o.offering ? `${cedis(o.offering)} offering` : "")}</span></span>{table && <span className={cx("order-last w-full grid-cols-4 gap-2 lg:order-none lg:flex lg:w-auto lg:gap-3", counted ? "grid" : "hidden")}>{COUNTS.map(([label, key]) => <span key={key} className="flex flex-col-reverse justify-end lg:w-[84px] lg:shrink-0 lg:text-right"><span className="sub lg:sr-only">{label}</span>{counted ? <span className={cx("tabular-nums", key === "total" ? "font-semibold" : !o[key] && "text-mute")}>{o[key]}</span> : <span aria-hidden className="text-mute">–</span>}</span>)}</span>}<span className={cx("shrink-0", table && "lg:w-[150px] lg:pl-5")}><Status o={o} /></span></>;
         const call = o.phone && isMissing(o) && <a className="btn btn-icon mr-2" href={`tel:${o.phone}`} aria-label={`Call ${o.leader}`}><Phone size={20} strokeWidth={1.75} aria-hidden /></a>;
         return <div key={o.id} className="flex items-center">{canOpen && show === "missing" && o.status === "missed"
           ? <label className="row min-w-0 flex-1 cursor-pointer"><input type="checkbox" className="tickbox" checked={picked.has(o.id)} onChange={(e) => setPicked((p) => { const n = new Set(p); if (e.target.checked) n.add(o.id); else n.delete(o.id); return n; })} />{inner}</label>
-          : <a className="row min-w-0 flex-1" href={`#/view/${o.id}`}>{inner}</a>}{call}</div>;
+          : <a className={cx("row min-w-0 flex-1", table && "flex-wrap lg:flex-nowrap")} href={`#/view/${o.id}`}>{inner}</a>}{call || (table && calls && <span className="hidden w-[52px] shrink-0 lg:block" />)}</div>;
       })}</List> : want ? <div className="card"><Empty icon={Inbox} title={`Nothing for ${q.trim()}`} /></div>
         : <div className="card"><Empty art icon={show === "missing" && rows.length ? CheckCheck : Inbox} hue={show === "missing" && rows.length ? "green" : "main"} title={show === "sent" && rows.length ? "No reports yet" : rows.some((o) => !o.optional) ? "Every report is in" : "No reports are due here"} /></div>}
       <Leaving>{open && <Reopen key="open" ids={[...picked]} onClose={() => setOpen(false)} onDone={async () => { setOpen(false); setPicked(new Set()); await reload(); }} />}</Leaving>
@@ -152,17 +157,29 @@ export function ReportView({ id }: { id: string }) {
     <Page title={o.unit} bar="Report" crumb={o.title} back={back} lead={`${o.title}, ${day(o.at)}`} action={<Status o={o as unknown as Report} />}>
       {o.version ? <>
         {o.noMeetingReason ? <Tip icon={CalendarX} hue="yellow"><span className="font-medium">No meeting.</span> {o.noMeetingReason}</Tip> : <Kpis four>
-          <Kpi icon={UsersRound} hue="main" label={o.kind === "meeting" ? "Here" : "At church"} value={c.present + c.visitors + c.firstTimers} note={`${c.present} ${c.present === 1 ? "member" : "members"}`} /><Kpi icon={CalendarX} hue="wine" label="Absent" value={c.absent} note="Members" />
+          <Kpi icon={UsersRound} hue="main" label={o.kind === "meeting" ? "Present" : "At church"} value={c.present + c.visitors + c.firstTimers} note={`${c.present} ${c.present === 1 ? "member" : "members"}`} /><Kpi icon={CalendarX} hue="wine" label="Absent" value={c.absent} note="Members" />
           <Kpi icon={UserPlus} hue="teal" label="First timers" value={c.firstTimers} note="New that day" /><Kpi icon={UsersRound} hue="yellow" label="Visitors" value={c.visitors} note="For the day" />{o.optional && <Watched n={c.online} />}</Kpis>}
         <List><Fact label="Sent">{line(when(o.receivedAt!), o.submittedBy)}</Fact>{o.reviewedBy && <Fact label="Reviewed by">{o.reviewedBy}</Fact>}
           {o.kind === "meeting" && !o.noMeetingReason && <Fact label="Offering">{cedis(o.offering ?? 0)}{o.offeringStatus && <OfferingBadge status={o.offeringStatus} />}</Fact>}{o.recipient && <Fact label="Given to">{o.recipient}</Fact>}
           {o.owed > 0 && <Fact label="Fee"><span className="text-danger">{cedis(o.owed)}</span></Fact>}</List>
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        {o.hasPhoto ? <img src={`/api/v1/reports/${id}/photo`} alt={`${o.unit} meeting`} className="w-full max-w-[720px] rounded-[20px] bg-soft object-cover" /> : o.photoExpected && !o.noMeetingReason && <Tip icon={ImageOff} hue="yellow">The photo hasn&rsquo;t come yet.</Tip>}
-        {block("Here", names("present"))}{block("First timers", names("first_timer"))}{block("Online", names("online"))}{block("Absent", names("absent"))}{block("Visitors", o.visitorNames.map((v) => v.name))}
+        {block("Present", names("present"))}{block("First timers", names("first_timer"))}{block("Online", names("online"))}{block("Absent", names("absent"))}{block("Visitors", o.visitorNames.map((v) => v.name))}
+        {o.hasPhoto ? <MeetingPhoto src={`/api/v1/reports/${id}/photo`} alt={`${o.unit} meeting`} /> : o.photoExpected && !o.noMeetingReason && <Tip icon={ImageOff} hue="yellow">The photo hasn&rsquo;t come yet.</Tip>}
       </> : <><div className="card"><Empty art icon={Hourglass} hue="yellow" title={o.optional ? "Not sent" : "Not sent yet"}><p>{o.optional ? "This report is optional." : `Due ${when(o.dueAt)}.`}</p></Empty></div>{o.owed > 0 && <List><Fact label="Fee"><span className="text-danger">{cedis(o.owed)}</span></Fact></List>}</>}
     </Page>
   );
+}
+
+/** Small, at the end of the report. Tap it to see it properly. */
+function MeetingPhoto({ src, alt }: { src: string; alt: string }) {
+  const [open, setOpen] = useState(false);
+  return <Section title="Photo" hint="Tap to see it bigger">
+    <div className="p-[18px]"><button type="button" aria-label={`See the photo of ${alt}`} className="press block max-w-full" onClick={() => setOpen(true)}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={src} alt={alt} className="h-40 w-auto max-w-full rounded-2xl bg-soft object-cover md:h-52" /></button></div>
+    <Leaving>{open && <Sheet key="photo" title={alt} onClose={() => setOpen(false)}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={src} alt={alt} className="mx-auto max-h-[70dvh] w-auto max-w-full rounded-2xl bg-soft object-contain" /></Sheet>}</Leaving>
+  </Section>;
 }
 
 const short = (o: Report) => (o.status === "review_no_meeting" ? o.noMeetingReason : o.status === "review_late" ? `${o.title}, no signal` : `${o.title}, the app was down`);
