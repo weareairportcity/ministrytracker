@@ -2,7 +2,7 @@
 import { Archive, CalendarCheck, CalendarClock, Copy, KeyRound, Network, PencilLine, Plus, UserPlus, UserRoundCog, UserRoundX, UsersRound } from "lucide-react";
 import { useState } from "react";
 import { api, can, go, refresh, toast, useApi, useStore } from "./store";
-import type { UnitsRes } from "./People";
+import { Members, type UnitsRes } from "./People";
 import { Avatar } from "./avatars";
 import { Leaving } from "./motion";
 import { Badge, Check, Code, Empty, line, List, Loading, Page, Problem, Row, Section, Select, Sheet, Submit, Sure, Text, Tile, useAction, type Hue } from "./ui";
@@ -49,6 +49,7 @@ export function UnitPage({ id }: { id?: string }) {
   // Set here, or on a unit above, which covers everything under it.
   const from = (u?: (typeof units)[number]): (typeof units)[number] | undefined => (!u || u.optional ? u : from(units.find((x) => x.id === u.parentId)));
   const free = from(unit);
+  const seen = leader || can("view.contacts"); // who may see names and numbers
   const head = unit.leaders.find((l) => l.role === "leader");
   const total = (uid: string): number => (units.find((u) => u.id === uid)?.members ?? 0) + units.filter((u) => u.parentId === uid).reduce((n, u) => n + total(u.id), 0);
   const people = (n: number) => `${n} ${n === 1 ? "member" : "members"}`;
@@ -73,6 +74,7 @@ export function UnitPage({ id }: { id?: string }) {
           </List>
         </Section>
       )}
+      {unit.parentId && level.get(unit.levelId)!.holdsMembers && seen && <Members key={unit.id} unit={unit.id} cells={false} />}
       {unit.parentId && (can("settings.manage") || free) && <Section title="Reports"><List>
         <Row icon={free ? CalendarCheck : CalendarClock} hue={free ? "teal" : "yellow"} title={free ? "Reports are optional" : "Reports are needed"}
           sub={free && free.id !== unit.id ? `Because ${free.name}'s are.` : free ? "No reminders, no fees." : "Reminders and fees apply."}
@@ -91,6 +93,7 @@ export function UnitPage({ id }: { id?: string }) {
         </div>
           : <Empty art icon={UsersRound} hue="teal" title={`No ${lower[lower.length === 1 ? 0 : 0].name.toLowerCase()} yet`}><p>{own ? "Add the first one, with its leader." : "They show here once added."}</p></Empty>}
       </Section>}
+      {unit.parentId && !level.get(unit.levelId)!.holdsMembers && seen && total(unit.id) > 0 && <Members key={unit.id} unit={unit.id} cells />}
       {full && unit.parentId && <button className="btn btn-line md:self-start" onClick={() => setOpen("edit")}><PencilLine size={18} strokeWidth={1.75} aria-hidden />Rename or move</button>}
 
       <Leaving>

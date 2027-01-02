@@ -57,6 +57,21 @@ export function People({ incomplete, find: first = "", start }: { incomplete: bo
 }
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+/** Everyone in a unit and the cells under it, on the unit's own page. */
+export function Members({ unit, cells }: { unit: string; /** Say which cell each one is in. */ cells: boolean }) {
+  const r = useApi<Res>(`people?unit=${unit}&q=`), [all, setAll] = useState(false);
+  const list = r.data?.people ?? [], shown = all ? list : list.slice(0, 20);
+  return (
+    <Section title="Members" count={r.data?.totals.members}>
+      {!r.data ? <Loading error={r.error} retry={r.reload} /> : !list.length ? <Empty icon={UsersRound} hue="teal" title="No members yet" /> : <List>
+        {shown.map((p) => <Row key={p.id} href={`member/${p.id}`} lead={<Avatar name={p.name} />} title={p.name} sub={<span className="tabular-nums">{line(p.code, p.phone, cells && p.cell)}</span>} end={kindOf(p) !== "Member" ? <Badge tone="info" sign="star">{kindOf(p)}</Badge> : undefined} />)}
+        {list.length > shown.length && <div className="p-3 text-center"><button type="button" className="btn btn-line" onClick={() => setAll(true)}>Show all {list.length}</button></div>}
+        {all && list.length === 500 && <p className="sub px-[18px] py-3">Showing the first 500. Search in People to find someone.</p>}
+      </List>}
+    </Section>
+  );
+}
+
 const s = (v: unknown) => (v == null ? "" : String(v));
 const n = (v: string) => (v.trim() ? Number(v) : null);
 
