@@ -208,6 +208,9 @@ add("GET", "overview", null, async ({ q, ctx, search }) => {
     events.set(r.event, e);
   }
   const list = [...events.values()].filter((e) => e.expected || e.mode !== "onsite").sort((a, b) => +new Date(a.startsAt ?? a.dueAt) - +new Date(b.startsAt ?? b.dueAt));
+  // A service's totals mean something once most reports are in: from its second reminder, or its deadline if it has only one.
+  const ripe = new Map((await q("SELECT id, COALESCE((SELECT r FROM unnest(reminders) r ORDER BY r OFFSET 1 LIMIT 1), due_at) at FROM services WHERE week_id=$1", [week.id])).map((s) => [s.id, s.at]));
+  for (const e of list) e.totalsAt = ripe.get(e.id) ?? null;
   for (const e of list) e.below.sort((a: Row, b: Row) => a.name.localeCompare(b.name, "en", { numeric: true }));
   return { unit: head, weeks, week, events: list };
 });
