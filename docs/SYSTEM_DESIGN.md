@@ -229,6 +229,7 @@ stateDiagram-v2
 - **Reopening:** Admin, Pastor or Staff can reopen it for one unit, several chosen units, or everyone under a unit such as a whole group. They set when it closes again.
 - A report sent after reopening is marked **Late** permanently. The fee still applies, and it is not charged a second time.
 - If the Pastor waives the fee, the report **still shows as Late**.
+- A unit's page lists its members, and a unit with cells under it lists everyone in them with their cell. Only those who may see contacts see it.
 - **Optional reports:** the office can say that a unit, and everything under it, doesn't have to report (Online Fellowship, for example). It can be turned on or off for any unit at any time, on the unit's page or in Settings.
   - They can still send reports until the deadline, and these count in the totals. They get no reminders and no fees, and never show as missing. "No meeting" needs no approval.
   - Turning it on covers reports that are still open. Fees already charged stay, as only the Pastor can waive them.
