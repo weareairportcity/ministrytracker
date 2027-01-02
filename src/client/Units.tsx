@@ -29,6 +29,7 @@ export function UnitPage({ id }: { id?: string }) {
   const { bundle } = useStore();
   const r = useApi<UnitsRes>("units");
   const [open, setOpen] = useState<"add" | "leader" | "assistant" | "edit" | null>(null);
+  const [ask, setAsk] = useState<{ id: string; name: string } | null>(null);
   const [shown, setShown] = useState<{ login: Login; texted: boolean; name: string } | null>(null);
   const a = useAction();
   if (!r.data) return <Page title="Units" back={id ? "units" : undefined}><Loading error={r.error} retry={r.reload} /></Page>;
@@ -50,7 +51,7 @@ export function UnitPage({ id }: { id?: string }) {
   const people = (n: number) => `${n} ${n === 1 ? "member" : "members"}`;
   const under = (u: { parentId: string | null }): boolean => u.parentId === unit.id || Boolean(u.parentId && under(units.find((x) => x.id === u.parentId) ?? { parentId: null }));
   const tree = (of: string, depth: number): { u: (typeof units)[number]; depth: number }[] => units.filter((u) => u.parentId === of).flatMap((u) => [{ u, depth }, ...tree(u.id, depth + 1)]);
-  const after = async (msg?: string) => { setOpen(null); await r.reload(); void refresh().catch(() => {}); if (msg) toast(msg); };
+  const after = async (msg?: string) => { setOpen(null); setAsk(null); await r.reload(); void refresh().catch(() => {}); if (msg) toast(msg); };
   const got = async (res: { login: Login | null; texted: boolean }, name: string) => { await after(); if (res.login) setShown({ login: res.login, texted: res.texted, name }); };
   return (
     <Page title={unit.name} bar="Units" back={id ? (parent ? `unit/${parent.id}` : "units") : undefined} lead={<span className="flex flex-wrap items-center gap-x-2 gap-y-1">{level.get(unit.levelId)!.name}, {people(total(unit.id))} <Code>{unit.code}</Code></span>}
@@ -59,8 +60,8 @@ export function UnitPage({ id }: { id?: string }) {
         <Section title="Leaders" hint={unit.username && full ? <>Username: <span className="font-medium text-ink">{unit.username}</span></> : undefined}>
           <List>
             {!head && <Row icon={UserRoundX} hue="yellow" title="No leader yet" sub="Nobody can sign in for this unit." />}
-            {unit.leaders.map((l) => <Row key={l.id} lead={<Avatar name={l.name} />} title={l.name} sub={<span className="tabular-nums">{line(l.code, l.phone)}</span>}
-              end={l.role === "assistant" && own ? <button className="btn btn-danger !min-h-11" disabled={a.busy} aria-label={`Remove ${l.name}`} onClick={() => a.run(async () => { await api("DELETE", `units/${unit.id}/assistants/${l.id}`); await after(`${l.name} removed`); })}>Remove</button> : <Badge tone={l.role === "leader" ? "info" : "soft"} sign="star">{l.role === "leader" ? "Leader" : "Assistant"}</Badge>} />)}
+            {unit.leaders.map((l) => <Row key={l.id} lead={<Avatar name={l.name} />} title={l.name} sub={<span className="tabular-nums">{l.noNumber ? "No number, can't sign in yet" : line(l.code, l.phone)}</span>}
+              end={l.role === "assistant" && own ? <span className="flex shrink-0 flex-col gap-2 sm:flex-row">{l.noNumber && <button className="btn btn-line !min-h-11" aria-label={`Add number for ${l.name}`} onClick={() => setAsk(l)}>Add number</button>}<button className="btn btn-danger !min-h-11" disabled={a.busy} aria-label={`Remove ${l.name}`} onClick={() => a.run(async () => { await api("DELETE", `units/${unit.id}/assistants/${l.id}`); await after(`${l.name} removed`); })}>Remove</button></span> : <Badge tone={l.role === "leader" ? "info" : "soft"} sign="star">{l.role === "leader" ? "Leader" : "Assistant"}</Badge>} />)}
             {own && <div className="flex flex-wrap gap-2 px-[18px] py-3.5">
               {full && <button className="btn btn-line" onClick={() => setOpen("leader")}><UserRoundCog size={18} strokeWidth={1.75} aria-hidden />{head ? "Change leader" : "Add leader"}</button>}
               {head && <button className="btn btn-line" onClick={() => setOpen("assistant")}><UserPlus size={18} strokeWidth={1.75} aria-hidden />Add assistant</button>}
@@ -87,7 +88,8 @@ export function UnitPage({ id }: { id?: string }) {
       <Leaving>
       {open === "add" && <AddUnit key="add" parent={unit} levels={lower} onClose={() => setOpen(null)} onDone={got} />}
       {open === "leader" && <PersonSheet key="leader" title={head ? "Change leader" : "Add leader"} note={head ? `${head.name} is signed out and the password changes. Reports and fees stay with ${unit.name}.` : undefined} canText onClose={() => setOpen(null)} onSave={async (b) => got(await api("POST", `units/${unit.id}/leader`, b), unit.name)} />}
-      {open === "assistant" && <PersonSheet key="assistant" title="Add assistant" note={`They sign in with ${unit.name}'s username and password. The code goes to their own phone.`} onClose={() => setOpen(null)} onSave={async ({ name, phone }) => { await api("POST", `units/${unit.id}/assistants`, { name, phone }); await after(`${name} added`); }} />}
+      {open === "assistant" && <PersonSheet key="assistant" title="Add assistant" note={`They sign in with ${unit.name}'s username and password. The code goes to their own phone.`} later onClose={() => setOpen(null)} onSave={async ({ name, phone }) => { await api("POST", `units/${unit.id}/assistants`, { name, phone: phone.trim() || null }); await after(`${name} added`); }} />}
+      {ask && <NumberSheet key="number" name={ask.name} onClose={() => setAsk(null)} onSave={async (phone) => { await api("POST", `units/${unit.id}/assistants/${ask.id}/number`, { phone }); await after("Number added"); }} />}
       {open === "edit" && <EditUnit key="edit" unit={unit} units={units} levels={levels} onClose={() => setOpen(null)} onDone={after} />}
       {shown && <LoginSheet key="login" {...shown} onClose={() => setShown(null)} />}
       </Leaving>
@@ -95,14 +97,23 @@ export function UnitPage({ id }: { id?: string }) {
   );
 }
 
-function PersonSheet({ title, note, canText, onClose, onSave }: { title: string; note?: string; canText?: boolean; onClose: () => void; onSave: (b: { name: string; phone: string; text: boolean }) => Promise<void> }) {
+function PersonSheet({ title, note, canText, later, onClose, onSave }: { title: string; note?: string; canText?: boolean; later?: boolean; onClose: () => void; onSave: (b: { name: string; phone: string; text: boolean }) => Promise<void> }) {
   const [name, setName] = useState(""), [phone, setPhone] = useState(""), [text, setText] = useState(true);
   const a = useAction();
   return <Sheet title={title} icon={UserPlus} hue="teal" onClose={onClose}><form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); void a.run(() => onSave({ name, phone, text })); }}>
     {note && <p className="text-mute">{note}</p>}
     <Text label="Name" value={name} onChange={setName} autoCapitalize="words" autoComplete="off" required />
-    <Text label="Phone number" type="tel" inputMode="tel" hint="Sign-in codes go to this number." value={phone} onChange={setPhone} autoComplete="off" required />
+    <Text label="Phone number" type="tel" inputMode="tel" hint={later ? "Sign-in codes go to this number. You can add it later." : "Sign-in codes go to this number."} value={phone} onChange={setPhone} autoComplete="off" required={!later} />
     {canText && <Check label="Send them the login by SMS" checked={text} onChange={setText} />}
+    <Problem error={a.error} /><Submit busy={a.busy}>Save</Submit>
+  </form></Sheet>;
+}
+
+function NumberSheet({ name, onClose, onSave }: { name: string; onClose: () => void; onSave: (phone: string) => Promise<void> }) {
+  const [phone, setPhone] = useState("");
+  const a = useAction();
+  return <Sheet title={`Number for ${name}`} icon={UserPlus} hue="teal" onClose={onClose}><form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); void a.run(() => onSave(phone)); }}>
+    <Text label="Phone number" type="tel" inputMode="tel" hint="Sign-in codes go to this number." value={phone} onChange={setPhone} autoComplete="off" required />
     <Problem error={a.error} /><Submit busy={a.busy}>Save</Submit>
   </form></Sheet>;
 }
