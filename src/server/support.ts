@@ -17,7 +17,7 @@ export const everyone = (q: Q) => q(`
     FROM sessions s WHERE s.expires_at > now() AND (s.user_id = ANY(w.ids) OR s.term_id = ANY(w.ids))
   ) x ON true ORDER BY "lastIn" DESC NULLS LAST, w.name`);
 
-const PROBLEMS = "('auth.wrong','auth.code','auth.blocked','text.failed')";
+const PROBLEMS = "('auth.wrong','auth.code','auth.passkey','auth.blocked','text.failed')";
 const KINDS: Record<string, string> = {
   all: "true", signins: "g.action LIKE 'auth.%'", reports: "g.action LIKE 'report.%'", texts: "g.action LIKE 'text.%'", problems: `g.action IN ${PROBLEMS}`,
   changes: "g.action NOT LIKE 'auth.%' AND g.action NOT LIKE 'report.%' AND g.action NOT LIKE 'text.%'",

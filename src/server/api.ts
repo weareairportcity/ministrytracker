@@ -7,6 +7,7 @@ import { issueLogin, setLeader } from "./leaders";
 import { checkPayment, paymentsReady, sendPaymentCode, startPayment } from "./moolre";
 import { readPhoto, savePhoto } from "./photos";
 import { INCOMPLETE, addPerson, askToReopen, cancelService, decide, movePerson, notify, OB, place, reopen, submit, syncObligations, waive } from "./reports";
+import * as passkeys from "./passkeys";
 import { goodEndpoint, pushKey } from "./push";
 import { everyone, logs } from "./support";
 import { createWeek, saveService, weekWarnings } from "./weeks";
@@ -31,13 +32,21 @@ export const ipOf = (req: Request) => req.headers.get("x-forwarded-for")?.split(
 add("GET", "health", null, async () => { await query("SELECT 1"); return { ok: true }; }, { open: true, noTx: true });
 add("POST", "auth/start", z.object({ username: text(60), password: z.string().min(1).max(200) }), ({ body, req }) => auth.startLogin(body.username, body.password, ipOf(req)), { open: true, noTx: true });
 add("POST", "auth/send", z.object({ challenge: id, personId: id }), ({ body }) => auth.sendCode(body.challenge, body.personId), { open: true, noTx: true });
+add("POST", "auth/passkey", z.object({ challenge: id }), ({ body }) => passkeys.askPasskey(body.challenge), { open: true, noTx: true });
 add("POST", "auth/password", z.object({ password: z.string().max(200) }), async ({ ctx, body }) => { await auth.changePassword(ctx, body.password); return {}; }, { noTx: true });
 add("POST", "auth/logout", null, async ({ q, ctx }) => { await audit(q, ctx.actor, "auth.out", ctx.kind, ctx.id); await q("DELETE FROM sessions WHERE token_hash = $1", [ctx.tokenHash]); return {}; });
 
+// Passkeys, for office accounts -----------------------------------------------
+const own = z.object({ password: z.string().max(200).optional() });
+add("GET", "passkeys", null, ({ ctx }) => passkeys.myPasskeys(ctx), { noTx: true });
+add("POST", "passkeys/new", own, ({ ctx, body }) => passkeys.newPasskey(ctx, body.password), { noTx: true });
+add("POST", "passkeys", z.object({ response: auth.signed }), ({ ctx, body, req }) => passkeys.keepPasskey(ctx, body.response as never, auth.deviceOf(req.headers.get("user-agent"))), { noTx: true });
+add("POST", "passkeys/:id/remove", own, ({ ctx, p, body }) => passkeys.dropPasskey(ctx, p.id, body.password), { noTx: true });
+
 // Everything a signed-in phone keeps for offline use -------------------------
 add("GET", "bundle", null, async ({ q, ctx, search, req }) => {
-  // Using the app keeps you signed in: 90 days from the last time, not from the first. The cookie is renewed beside it.
-  await q("UPDATE sessions SET expires_at = GREATEST(expires_at, now() + interval '90 days'), seen_at = now(), device = COALESCE($2, device), installed = installed OR $3 WHERE token_hash = $1", [ctx.tokenHash, auth.deviceOf(req.headers.get("user-agent")), search.get("installed") === "1"]);
+  // Using the app keeps a leader signed in: 90 days from the last time, not from the first. The cookie is renewed beside it. An office sign-in is not made longer.
+  await q("UPDATE sessions SET expires_at = CASE WHEN user_id IS NULL THEN GREATEST(expires_at, now() + interval '90 days') ELSE expires_at END, seen_at = now(), device = COALESCE($2, device), installed = installed OR $3 WHERE token_hash = $1", [ctx.tokenHash, auth.deviceOf(req.headers.get("user-agent")), search.get("installed") === "1"]);
   const units = [];
   for (const u of ctx.units) {
     const [info] = await q(
@@ -64,6 +73,8 @@ add("GET", "bundle", null, async ({ q, ctx, search, req }) => {
   const mine = ctx.kind === "user" ? ["user_id = $1", ctx.id] : ["unit_id = ANY($1::uuid[])", ctx.units.map((u) => u.id)];
   return {
     now: new Date(), me: { kind: ctx.kind, id: ctx.id, code: ctx.code, name: ctx.name, role: ctx.roleName, perms: [...ctx.perms], mustChange: ctx.mustChange,
+      // Those who can change accounts or waive fees are asked to add one.
+      askPasskey: (ctx.perms.has("accounts.manage") || ctx.perms.has("fees.waive")) && !(await q("SELECT 1 FROM passkeys WHERE user_id = $1 LIMIT 1", [ctx.id])).length,
       scope: ctx.scope && (await q("SELECT id, name FROM units WHERE id = ANY($1) AND archived_at IS NULL ORDER BY sort, name COLLATE by_number", [ctx.scope])) },
     units, paymentsReady: paymentsReady(), pushKey: pushKey(),
     counts: ctx.kind === "leader" ? null : (await q(
@@ -547,7 +558,7 @@ async function guardWaive(q: Q, ctx: Ctx, o: { perms?: string[]; roleId?: string
 }
 add("GET", "accounts", null, async ({ q, ctx }) => {
   need(ctx, "accounts.manage");
-  return { users: await q('SELECT u.id, u.code, u.name, u.phone, u.active, u.role_id "roleId", r.name role, u.unit_ids "unitIds", ARRAY(SELECT x.name FROM units x WHERE x.id = ANY(u.unit_ids) ORDER BY x.sort, x.name COLLATE by_number) "unitNames" FROM users u JOIN roles r ON r.id=u.role_id ORDER BY u.active DESC, u.name'), roles: await q("SELECT r.*, (SELECT count(*)::int FROM users u WHERE u.role_id=r.id AND active) users FROM roles r ORDER BY name") };
+  return { users: await q('SELECT u.id, u.code, u.name, u.phone, u.active, u.role_id "roleId", r.name role, u.unit_ids "unitIds", (SELECT count(*)::int FROM passkeys k WHERE k.user_id = u.id) passkeys, ARRAY(SELECT x.name FROM units x WHERE x.id = ANY(u.unit_ids) ORDER BY x.sort, x.name COLLATE by_number) "unitNames" FROM users u JOIN roles r ON r.id=u.role_id ORDER BY u.active DESC, u.name'), roles: await q("SELECT r.*, (SELECT count(*)::int FROM users u WHERE u.role_id=r.id AND active) users FROM roles r ORDER BY name") };
 });
 /** null is the whole church, and has to be said: leaving it out must not give somebody everything. */
 const scopeIn = z.array(id).min(1, "Choose at least one unit").max(200).nullable();
@@ -562,17 +573,19 @@ add("POST", "accounts/users", z.object({ ...person, roleId: id, unitIds: scopeIn
   await audit(q, ctx.actor, "user.create", "user", u.id, { name: body.name, roleId: body.roleId, unitIds: body.unitIds });
   return { login: { username: body.phone, password } };
 });
-add("PATCH", "accounts/users/:id", z.object({ name: text().optional(), phone: phone.optional(), roleId: id.optional(), unitIds: scopeIn.optional(), active: z.boolean().optional(), resetPassword: z.literal(true).optional() }), async ({ q, ctx, p, body }) => {
+add("PATCH", "accounts/users/:id", z.object({ name: text().optional(), phone: phone.optional(), roleId: id.optional(), unitIds: scopeIn.optional(), active: z.boolean().optional(), resetPassword: z.literal(true).optional(), removePasskeys: z.literal(true).optional() }), async ({ q, ctx, p, body }) => {
   need(ctx, "accounts.manage");
   await guardWaive(q, ctx, { userId: p.id, roleId: body.roleId });
   if (p.id === ctx.id && (body.active === false || body.roleId || body.unitIds !== undefined)) throw new Oops(400, "You can't change your own role or units, or switch yourself off.");
+  if (p.id === ctx.id && body.removePasskeys) throw new Oops(400, "Remove your own passkeys in your profile.");
   const password = body.resetPassword ? auth.tempPassword() : null;
-  const [u] = await q("UPDATE users SET name=COALESCE($2,name), phone=COALESCE($3,phone), role_id=COALESCE($4,role_id), active=COALESCE($5,active), password_hash=COALESCE($6,password_hash), must_change=must_change OR $6::text IS NOT NULL WHERE id=$1 RETURNING phone",
+  const [u] = await q("UPDATE users SET name=COALESCE($2,name), phone=COALESCE($3,phone), role_id=COALESCE($4,role_id), active=COALESCE($5,active), password_hash=COALESCE($6,password_hash), must_change=must_change OR $6::text IS NOT NULL WHERE id=$1 RETURNING phone, name",
     [p.id, body.name ?? null, body.phone ?? null, body.roleId ?? null, body.active ?? null, password && (await auth.hashPassword(password))]);
   if (!u) throw new Oops(404, "This account no longer exists.");
   if (body.unitIds !== undefined) { await realUnits(q, body.unitIds); await q("UPDATE users SET unit_ids = $2 WHERE id = $1", [p.id, body.unitIds]); }
-  if (body.active === false || body.phone || password) await q("DELETE FROM sessions WHERE user_id=$1 AND token_hash<>$2", [p.id, ctx.tokenHash]);
-  await audit(q, ctx.actor, "user.change", "user", p.id, { ...body });
+  if (body.removePasskeys) await q("DELETE FROM passkeys WHERE user_id = $1", [p.id]);
+  if (body.active === false || body.phone || password || body.removePasskeys) await q("DELETE FROM sessions WHERE user_id=$1 AND token_hash<>$2", [p.id, ctx.tokenHash]);
+  await audit(q, ctx.actor, body.removePasskeys ? "passkey.reset" : "user.change", "user", p.id, body.removePasskeys ? { name: u.name } : { ...body });
   return { login: password ? { username: u.phone, password } : null };
 });
 const roleIn = z.object({ name: text(40), permissions: z.array(z.enum(Object.keys(PERMISSIONS) as [Permission, ...Permission[]])) });

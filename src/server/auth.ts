@@ -1,8 +1,9 @@
 import { createHash, randomBytes, randomInt, scrypt, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
+import { z } from "zod";
 import type { Permission } from "@/shared/rules";
 import { CHURCH_WIDE, ghanaPhone } from "@/shared/rules";
-import { audit, Oops, query, tx, type Q } from "./db";
+import { audit, Oops, query, tx, type Q, type Row } from "./db";
 import { text } from "./sms";
 
 const kdf = promisify(scrypt) as (p: string, s: Buffer, n: number) => Promise<Buffer>;
@@ -14,9 +15,14 @@ async function checkPassword(p: string, stored: string) {
   const [salt, hash] = stored.split(":");
   return timingSafeEqual(await kdf(p.normalize("NFKC"), Buffer.from(salt, "hex"), 64), Buffer.from(hash, "hex"));
 }
+/** Whether this is the office account's own password. */
+export const samePassword = async (userId: string, p: string) => { const [u] = await query("SELECT password_hash FROM users WHERE id = $1", [userId]); return Boolean(u) && checkPassword(p, u.password_hash); };
 const sha = (s: string) => createHash("sha256").update(s).digest("hex");
 const ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789"; // no look-alikes: it gets read out and typed
 export const tempPassword = () => Array.from({ length: 10 }, () => ALPHABET[randomInt(ALPHABET.length)]).join("");
+
+/** What a passkey signed, as the browser sends it. Checked properly by the passkey library. */
+export const signed = z.looseObject({ id: z.string().min(1).max(1400), rawId: z.string().max(1400), type: z.literal("public-key"), response: z.record(z.string(), z.unknown()) });
 
 export type LedUnit = { id: string; code: string; name: string; level: string; role: "leader" | "assistant"; termId: string };
 export type Ctx = {
@@ -48,6 +54,8 @@ export async function limit(key: string, max: number, minutes: number) {
   return () => query("DELETE FROM rate_hits WHERE key = $1 AND at = $2::timestamptz", [key, at]);
 }
 
+/** Once an office account has a passkey, an SMS code no longer opens it: a stolen SIM would get round the passkey. */
+const hasPasskey = async (userId: string) => (await query("SELECT 1 FROM passkeys WHERE user_id = $1 LIMIT 1", [userId])).length > 0;
 const mask = (p: string) => `${p.slice(0, 3)} ••• ••${p.slice(-2)}`;
 let dummy: Promise<string> | undefined;
 
@@ -75,13 +83,14 @@ export async function startLogin(username: string, password: string, ip: string)
     ? [{ id: user.id, name: user.name, role: "", phone: mask(user.phone) }]
     : (await query("SELECT id, name, role, phone FROM leadership_terms WHERE unit_id = $1 AND phone IS NOT NULL AND ended_at IS NULL ORDER BY role DESC, started_at", [unit.unit_id])).map((t) => ({ id: t.id, name: t.name, role: t.role, phone: mask(t.phone) }));
   if (!people.length) throw new Oops(409, "This login has no leader yet. Ask the leader above you to add one.");
-  return { challenge: c.id as string, people };
+  return { challenge: c.id as string, people, passkey: Boolean(user) && (await hasPasskey(user.id)) };
 }
 
 /** Step 2: text a code to the person chosen. */
 export async function sendCode(challenge: string, personId: string) {
   const [c] = await query("SELECT * FROM login_challenges WHERE id = $1 AND used_at IS NULL AND expires_at > now()", [challenge]);
   if (!c) throw new Oops(410, "This sign-in has expired. Start again.");
+  if (c.user_id && (await hasPasskey(c.user_id))) throw new Oops(409, "This account signs in with a passkey.");
   const [p] = c.user_id
     ? await query("SELECT phone FROM users WHERE id = $1 AND id = $2 AND active", [c.user_id, personId])
     : await query("SELECT phone FROM leadership_terms WHERE id = $1 AND unit_id = $2 AND phone IS NOT NULL AND ended_at IS NULL", [personId, c.unit_id]);
@@ -108,18 +117,28 @@ export async function verifyCode(challenge: string, code: string, device: string
   // Counted first, in its own statement, so parallel guesses can't share one attempt.
   const [c] = await query("UPDATE login_challenges SET attempts = attempts + 1 WHERE id = $1 AND used_at IS NULL AND code_hash IS NOT NULL AND code_expires_at > now() AND attempts < 5 RETURNING *", [challenge]);
   if (!c) throw new Oops(410, "This code has expired. Send a new one.");
-  const [who] = c.user_id ? await query("SELECT u.name, r.name place FROM users u JOIN roles r ON r.id = u.role_id WHERE u.id = $1", [c.user_id]) : await query("SELECT t.name, u.name place FROM leadership_terms t JOIN units u ON u.id = t.unit_id WHERE t.id = $1", [c.term_id]);
-  const note = (q: Q, action: string) => audit(q, `${who.name} (${who.place})`, action, c.user_id ? "user" : "leader", c.user_id ?? c.term_id, { device });
+  if (c.user_id && (await hasPasskey(c.user_id))) throw new Oops(409, "This account signs in with a passkey.");
   if (c.code_hash !== sha(challenge + code.trim())) {
-    await note(query, "auth.code");
+    await noteSignIn(query, c, "auth.code", device);
     throw new Oops(401, c.attempts >= 5 ? "Wrong code too many times. Send a new one." : "Wrong code. Check your SMS.");
   }
+  return enter(c, device);
+}
+
+/** Writes down a sign-in, or one that failed. */
+export async function noteSignIn(q: Q, c: Row, action: string, device: string | null) {
+  const [who] = c.user_id ? await q("SELECT u.name, r.name place FROM users u JOIN roles r ON r.id = u.role_id WHERE u.id = $1", [c.user_id]) : await q("SELECT t.name, u.name place FROM leadership_terms t JOIN units u ON u.id = t.unit_id WHERE t.id = $1", [c.term_id]);
+  await audit(q, `${who.name} (${who.place})`, action, c.user_id ? "user" : "leader", c.user_id ?? c.term_id, { device });
+}
+/** The last step, once the code or passkey is right. Office accounts reach the whole church, so theirs ends after 7 days; a leader's lasts 90 from the last visit. */
+export async function enter(c: Row, device: string | null, also?: (q: Q) => Promise<unknown>) {
   const token = randomBytes(32).toString("base64url");
   await tx(async (q) => {
-    const [won] = await q("UPDATE login_challenges SET used_at = now() WHERE id = $1 AND used_at IS NULL RETURNING id", [challenge]);
-    if (!won) throw new Oops(410, "This code was already used.");
-    await q("INSERT INTO sessions (token_hash, user_id, term_id, device, seen_at, expires_at) VALUES ($1,$2,$3,$4, now(), now() + interval '90 days')", [sha(token), c.user_id, c.user_id ? null : c.term_id, device]);
-    await note(q, "auth.in");
+    const [won] = await q("UPDATE login_challenges SET used_at = now() WHERE id = $1 AND used_at IS NULL RETURNING id", [c.id]);
+    if (!won) throw new Oops(410, "This sign-in was already used. Start again.");
+    await q("INSERT INTO sessions (token_hash, user_id, term_id, device, seen_at, expires_at) VALUES ($1,$2,$3,$4, now(), now() + make_interval(days => $5))", [sha(token), c.user_id, c.user_id ? null : c.term_id, device, c.user_id ? 7 : 90]);
+    await also?.(q);
+    await noteSignIn(q, c, "auth.in", device);
   });
   return token;
 }

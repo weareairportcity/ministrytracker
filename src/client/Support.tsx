@@ -84,7 +84,7 @@ export function SupportUsers({ want = "all" }: { want?: string }) {
 type Log = { id: number; at: string; action: string; who: string; place: string | null; about: string | null; why: string | null; problem: boolean };
 const KINDS = [["all", "All"], ["signins", "Sign-ins"], ["reports", "Reports"], ["changes", "Changes"], ["texts", "Texts"], ["problems", "Problems"]] as const;
 type Kind = (typeof KINDS)[number][0];
-const SAY: Record<string, string> = { ...WORDS, "auth.in": "signed in", "auth.out": "signed out", "auth.wrong": "wrong password", "auth.code": "wrong sign-in code", "auth.blocked": "too many wrong passwords", "text.sent": "sent a text", "text.failed": "could not send a text" };
+const SAY: Record<string, string> = { ...WORDS, "auth.in": "signed in", "auth.out": "signed out", "auth.wrong": "wrong password", "auth.code": "wrong sign-in code", "auth.passkey": "passkey didn't work", "auth.blocked": "too many wrong passwords", "text.sent": "sent a text", "text.failed": "could not send a text" };
 const say = (a: string) => { const s = SAY[a] ?? a; return s[0].toUpperCase() + s.slice(1); };
 const face = (l: Log): [LucideIcon, Hue] => { const k = l.action.split(".")[0]; return l.problem ? [k === "text" ? MessageSquareX : CircleAlert, "wine"] : k === "auth" ? [LogIn, "teal"] : k === "text" ? [MessageSquareText, "green"] : k === "report" ? [Send, "main"] : [Pencil, "violet"]; };
 const LCOLS = "lg:grid-cols-[minmax(0,2.2fr)_minmax(0,1.5fr)_minmax(0,1.2fr)_90px]";
