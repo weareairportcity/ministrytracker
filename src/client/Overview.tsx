@@ -12,7 +12,7 @@ import { api, can, refresh, toast, useApi, useStore, type Report } from "./store
 import { Badge, Bar, cx, Empty, Fact, Hole, Kpi, Kpis, line, List, Loading, Page, Problem, Row, Section, Segments, Select, Sheet, Submit, Text, Tick, Tile, Tip, useAction, type Hue } from "./ui";
 
 type Ev = { id: string; title: string; startsAt: string | null; venue: string | null; service: boolean; mode?: string; online: number | null; dueAt: string; expected: number; submitted: number; present: number; /** Marked online in reports. `online` is the church's own total. */ watched: number; first: number; visitors: number; offering: number; below: { id: string; name: string; expected: number; submitted: number; total: number }[] };
-type Data = { unit: { id: string; name: string; level: string; parent_id: string | null }; weeks: { id: string; name: string }[]; week: { id: string; name: string } | null; events: Ev[] };
+type Data = { unit: { id: string; name: string; level: string; parent_id: string | null }; weeks: { id: string; name: string; archived: boolean }[]; week: { id: string; name: string } | null; events: Ev[] };
 type Line = Report & { trail: string[]; total: number; watched: number; phone: string | null };
 const Status = ({ o }: { o: Report }) => { const s = statusOf(o); return <span className="shrink-0"><Badge key={s.text} tone={s.tone}>{s.text}</Badge></span>; };
 const reports = (n: number) => `${n} ${n === 1 ? "report" : "reports"}`;
@@ -51,7 +51,7 @@ export function Overview({ unit }: { unit?: string }) {
       lead={!d.week ? "No week yet." : due === 0 ? "No reports are due." : sent === due ? "Every report is in." : late ? `${late.title}: ${reports(late.expected - late.submitted)} not sent. Due ${when(late.dueAt)}.` : `${sent} of ${reports(due)} in so far.`}
       action={late && <a className="btn btn-main" href={`#/event/${late.id}/${d.unit.id}`}>See the {late.expected - late.submitted} not sent</a>}>
       {(own && led.length > 1 || d.weeks.length > 1) && <div className="grid gap-3 sm:grid-cols-2 lg:max-w-[600px]">{own && led.length > 1 && <Select label="Unit" value={mine} onChange={setMine}>{led.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</Select>}
-        {d.weeks.length > 1 && <Select label="Week" value={d.week!.id} onChange={setWeek}>{d.weeks.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}</Select>}</div>}
+        {d.weeks.length > 1 && <Select label="Week" value={d.week!.id} onChange={setWeek}>{d.weeks.map((w) => <option key={w.id} value={w.id}>{w.archived ? `${w.name} (archived)` : w.name}</option>)}</Select>}</div>}
       {focus && <Kpis four>
         <Kpi icon={Church} hue="main" label={focus.service ? "At church" : "Here"} value={total(focus)} note={`From ${reports(focus.submitted)}`} />
         <Kpi icon={MonitorPlay} hue="violet" label="Online" value={online(focus) ?? 0} note={counted(focus) ? "Marked in reports" : focus.mode === "onsite" || !focus.mode ? "Not online" : focus.online === null ? "Not entered yet" : focus.title} />
@@ -74,8 +74,8 @@ const Need = ({ o, icon, hue, sub, end }: { o: Report; icon: LucideIcon; hue: Hu
 /** The first days, before any week is published. */
 function Setup() {
   const { bundle } = useStore();
-  const units = useApi<UnitsRes>("units"), weeks = useApi<{ id: string; name: string }[]>(can("weeks.manage") ? "weeks" : null);
-  const n = bundle!.counts?.units ?? 0, led = units.data?.units.filter((u) => u.parentId && u.leaders.some((l) => l.role === "leader")).length ?? 0, w = weeks.data?.[0];
+  const units = useApi<UnitsRes>("units"), weeks = useApi<{ id: string; name: string; archived_at: string | null }[]>(can("weeks.manage") ? "weeks" : null);
+  const n = bundle!.counts?.units ?? 0, led = units.data?.units.filter((u) => u.parentId && u.leaders.some((l) => l.role === "leader")).length ?? 0, w = weeks.data?.find((x) => !x.archived_at);
   const steps = [
     { done: n > 1, title: "Add your units", sub: n > 1 ? `${n} added` : "From church to cell", act: can("structure.manage"), href: "units", go: "Add units" },
     { done: led > 0, title: "Add the leaders", sub: led ? `${led} added` : "Each one gets a login by SMS", act: can("structure.manage"), href: "units", go: "Add leaders" },
