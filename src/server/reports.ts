@@ -227,7 +227,7 @@ export async function movePerson(q: Q, personId: string, unitId: string) {
 
 const words = (n: string) => n.toLowerCase().trim().split(/\s+/);
 /** "Yaa" and "Yaa Osei" on one phone in one cell are one person; a child on a parent's phone has another name. */
-const sameName = (a: string, b: string) => { const [s, l] = [words(a), words(b)].sort((x, y) => x.length - y.length); return s.every((w) => l.includes(w)); };
+export const sameName = (a: string, b: string) => { const [s, l] = [words(a), words(b)].sort((x, y) => x.length - y.length); return s.every((w) => l.includes(w)); };
 /**
  * A cell's leader is one of its members, so they are on the list to mark. Finds them or adds them, and
  * returns which member they are. Somebody who already leads another cell stays a member there: nobody is counted twice.

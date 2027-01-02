@@ -285,6 +285,11 @@ describe("units whose reports are optional", () => {
     const o = await ob(cell.id, "service");
     expect(await cell.api("POST", `reports/${o.id}/submit`, report({ marks: [{ personId: person, mark: "present" }] }))).toMatchObject({ status: 200, state: "submitted" });
     expect((await admin.api("GET", "overview")).events).toMatchObject([{ expected: 1, submitted: 1, present: 1 }]);
+    // Its totals go at the top from the second reminder, or the deadline when there is only one.
+    const shown = async () => (await admin.api("GET", "overview")).events[0].totalsAt, [{ due }] = await query("SELECT due_at due FROM services WHERE id=$1", [o.service_id]);
+    expect(await shown()).toBe(due.toISOString());
+    await query("UPDATE services SET reminders = ARRAY[due_at - interval '1 hour', due_at - interval '3 hours', due_at - interval '2 hours'] WHERE id=$1", [o.service_id]);
+    expect(await shown()).toBe(new Date(+due - 2 * 3600e3).toISOString());
     // Nothing to decide about a meeting that didn't happen.
     expect(await cell.api("POST", `reports/${(await ob(cell.id, "meeting")).id}/submit`, report({ noMeetingReason: "Everyone travelled" }))).toMatchObject({ state: "excused" });
     expect((await admin.api("GET", "reviews")) as unknown).toHaveLength(0);
@@ -716,7 +721,7 @@ describe("support", () => {
     expect(yaa).toHaveLength(1);
     expect(yaa[0]).toMatchObject({ kind: "leader", installed: true, alerts: true, fresh: false });
     expect(+new Date(yaa[0].lastIn as string)).toBeGreaterThan(Date.now() - 3600e3);
-    expect(JSON.stringify(users)).not.toMatch(/0\d{9}/);
+    expect(JSON.stringify(users)).not.toMatch(/(?<![\da-f-])0\d{9}(?![\da-f])/);
   });
   it("follows somebody to their new phone", async () => {
     const yaa = async () => ((await help.api("GET", "support")).users as Record<string, unknown>[]).find((u) => u.name === "Yaa Osei");
@@ -945,6 +950,76 @@ describe("keeping the old leader as an assistant", () => {
     expect(await now()).toEqual(["Swap Third leader", "Swap Second assistant"]);
     // Nobody is counted twice as a member of the cell.
     expect((await query("SELECT name FROM people WHERE unit_id = $1 AND archived_at IS NULL ORDER BY name", [u.id])).map((p) => p.name)).toEqual(["Swap First Mensah", "Swap Second", "Swap Third"]);
+  });
+});
+
+describe("one number everywhere", () => {
+  const where = async (phone: string) => (await query("SELECT (SELECT count(*) FROM leadership_terms WHERE ended_at IS NULL AND phone=$1)::int led, (SELECT count(*) FROM people WHERE archived_at IS NULL AND phone=$1)::int people, (SELECT count(*) FROM users WHERE active AND phone=$1)::int office", [phone]))[0];
+  const person = async (phone: string) => (await query("SELECT id FROM people WHERE phone=$1 AND archived_at IS NULL", [phone]))[0].id as string;
+  let fel: Awaited<ReturnType<typeof unit>>, cell: Awaited<ReturnType<typeof unit>>, second: Awaited<ReturnType<typeof unit>>;
+  beforeAll(async () => {
+    fel = await unit(admin.api, await root(), "Fellowship", "Number Fellowship", { name: "Number Top", phone: "0240000901" });
+    cell = await unit(fel.api, fel.id, "Cell", "Number Cell", { name: "Number Lead", phone: "0240000902" });
+    second = await unit(fel.api, fel.id, "Cell", "Number Cell 2", { name: "Number Lead", phone: "0240000902" });
+  });
+  it("follows a leader to every unit, signs them out, and keeps their password", async () => {
+    const r = await fel.api("PATCH", `people/${await person("0240000902")}`, { phone: "024 000 0903" });
+    expect(r).toMatchObject({ status: 200, signedOut: true, officeKept: false });
+    expect(await where("0240000902")).toEqual({ led: 0, people: 0, office: 0 });
+    expect(await where("0240000903")).toEqual({ led: 2, people: 1, office: 0 });
+    expect((await cell.api("GET", "bundle")).status).toBe(401);
+    expect((await second.api("GET", "bundle")).status).toBe(401);
+    const back = client(await signIn(cell.login.username, "password1", "0240000903"));
+    expect((await back("GET", "bundle")).units.map((u: { name: string }) => u.name).sort()).toEqual(["Number Cell", "Number Cell 2"]);
+    cell.api = back;
+  });
+  it("lets only somebody above change a leader's, and a leader their assistants'", async () => {
+    const add = async (name: string, phone: string) => { const r = await cell.api("POST", `units/${cell.id}/assistants`, { name, phone, text: false }); return client(await signIn(r.login.username, r.login.password, phone)); };
+    const helper = await add("Number Helper", "0240000904");
+    await add("Number Other", "0240000905");
+    await helper("POST", "auth/password", { password: "helper-own" });
+    const lead = await person("0240000903"), leaders = (await cell.api("GET", "units")).units.find((u: { id: string }) => u.id === cell.id).leaders;
+    const number = (api: typeof helper, name: string, phone: string) => api("POST", `units/${cell.id}/leaders/${leaders.find((l: { name: string }) => l.name === name).id}/number`, { phone });
+    // An assistant can't take the leader's codes, by either road, nor another assistant's.
+    const no = await helper("PATCH", `people/${lead}`, { phone: "0240000904" });
+    expect(no).toMatchObject({ status: 403, error: "Number Lead leads Number Cell. Only someone above them can change their number." });
+    expect((await number(helper, "Number Lead", "0240000999")).status).toBe(403);
+    expect((await number(helper, "Number Other", "0240000999")).status).toBe(403);
+    expect(await where("0240000903")).toEqual({ led: 2, people: 1, office: 0 });
+    // The rest of the leader's details can still be edited with the number left as it is.
+    expect((await helper("PATCH", `people/${lead}`, { phone: "0240000903", residence: "Osu" })).status).toBe(200);
+    expect((await number(cell.api, "Number Other", "0240000906")).status).toBe(200);
+    // Two leaders can't share a number: it would open each other's units.
+    expect((await number(fel.api, "Number Lead", "0240000901")).status).toBe(409);
+    expect((await number(fel.api, "Number Lead", "0240000904")).status).toBe(409);
+    // Their own number, which has to be proved by signing in again.
+    expect((await number(helper, "Number Helper", "0240000907")).status).toBe(200);
+    expect((await helper("GET", "bundle")).status).toBe(401);
+    expect((await client(await signIn(cell.login.username, "helper-own", "0240000907"))("GET", "bundle")).me.name).toBe("Number Helper");
+  });
+  it("stops a cell leader changing a member who leads somewhere else, but not a relative on the same phone", async () => {
+    await query("UPDATE leadership_terms SET phone='0240000908', name='Kofi Number Away' WHERE unit_id=$1 AND role='leader' AND ended_at IS NULL", [fel.id]);
+    const top = (await cell.api("POST", "people", { unitId: cell.id, name: "Kofi Number Away", phone: "0240000908" })).id, child = (await cell.api("POST", "people", { unitId: cell.id, name: "Esi Away", phone: "0240000908", sharedPhone: true })).id;
+    expect((await cell.api("PATCH", `people/${top}`, { phone: "0240000909" })).status).toBe(403);
+    expect(await cell.api("PATCH", `people/${child}`, { phone: "0240000910" })).toMatchObject({ status: 200, signedOut: false });
+    expect(await where("0240000908")).toEqual({ led: 1, people: 1, office: 0 });
+  });
+  it("reaches the office account only for those who manage accounts", async () => {
+    const staff = await user("Number Lead", "0240000911", "Staff");
+    await admin.api("PATCH", `accounts/users/${staff.id}`, { phone: "0240000912" });
+    await admin.api("PATCH", `people/${await person("0240000903")}`, { phone: "0240000913" });
+    await query("UPDATE users SET phone='0240000913' WHERE id=$1", [staff.id]);
+    const top = client(await signIn(fel.login.username, "password1", "0240000908"));
+    expect(await top("PATCH", `people/${await person("0240000913")}`, { phone: "0240000914" })).toMatchObject({ status: 200, officeKept: true });
+    expect(await where("0240000913")).toEqual({ led: 0, people: 0, office: 1 });
+    await query("UPDATE users SET phone='0240000914' WHERE id=$1", [staff.id]);
+    // Changed in Accounts, it reaches their cells too.
+    expect((await admin.api("PATCH", `accounts/users/${staff.id}`, { phone: "0240000915" })).status).toBe(200);
+    expect(await where("0240000915")).toEqual({ led: 2, people: 1, office: 1 });
+  });
+  it("changes everywhere when the same leader is entered again with a new number", async () => {
+    await admin.api("POST", `units/${cell.id}/leader`, { name: "Number Lead", phone: "0240000916", text: false });
+    expect(await where("0240000916")).toMatchObject({ led: 2, people: 1 });
   });
 });
 

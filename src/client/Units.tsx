@@ -1,8 +1,8 @@
 "use client";
-import { Archive, CalendarCheck, CalendarClock, KeyRound, Network, PencilLine, Plus, UserPlus, UserRoundCog, UserRoundX, UsersRound } from "lucide-react";
+import { Archive, CalendarCheck, CalendarClock, KeyRound, Network, PencilLine, Phone, Plus, UserPlus, UserRoundCog, UserRoundX, UsersRound } from "lucide-react";
 import { useState } from "react";
 import { api, can, go, refresh, toast, useApi, useStore } from "./store";
-import { Members, type UnitsRes } from "./People";
+import { Members, numberNote, type Numbered, type UnitsRes } from "./People";
 import { Avatar } from "./avatars";
 import { LoginSheet, NumberSheet, PersonSheet, WhoFields, type Login, type Member, type Who } from "./leaders";
 import { Leaving } from "./motion";
@@ -15,6 +15,7 @@ export function UnitPage({ id, start }: { id?: string; /** A member who will lea
   const r = useApi<UnitsRes>("units");
   const [open, setOpen] = useState<"add" | "leader" | "assistant" | "edit" | "optional" | null>(start ? "add" : null);
   const [ask, setAsk] = useState<{ id: string; name: string } | null>(null);
+  const [edit, setEdit] = useState<UnitsRes["units"][number]["leaders"][number] | null>(null);
   const [shown, setShown] = useState<{ login: Login; texted: boolean; name: string }[]>([]); // one sheet after another
   const a = useAction();
   if (!r.data) return <Page title="Units" back={id ? "units" : undefined}><Loading error={r.error} retry={r.reload} /></Page>;
@@ -40,9 +41,10 @@ export function UnitPage({ id, start }: { id?: string; /** A member who will lea
   const people = (n: number) => `${n} ${n === 1 ? "member" : "members"}`;
   const under = (u: { parentId: string | null }): boolean => u.parentId === unit.id || Boolean(u.parentId && under(units.find((x) => x.id === u.parentId) ?? { parentId: null }));
   const tree = (of: string, depth: number): { u: (typeof units)[number]; depth: number }[] => units.filter((u) => u.parentId === of).flatMap((u) => [{ u, depth }, ...tree(u.id, depth + 1)]);
-  const after = async (msg?: string) => { setOpen(null); setAsk(null); await r.reload(); void refresh().catch(() => {}); if (msg) toast(msg); };
+  const after = async (msg?: string) => { setOpen(null); setAsk(null); setEdit(null); await r.reload(); void refresh().catch(() => {}); if (msg) toast(msg); };
   type Sent = { login: Login | null; texted: boolean };
   const got = async (res: Sent & { old?: (Sent & { name: string }) | null }, name: string) => { await after(); setShown([{ ...res, name }, ...(res.old ? [res.old] : [])].flatMap((s) => (s.login ? [{ login: s.login, texted: s.texted, name: s.name }] : []))); };
+  const remove = (l: { id: string; name: string }) => a.run(async () => { await api("DELETE", `units/${unit.id}/assistants/${l.id}`); await after(`${l.name} removed`); });
   return (
     <Page title={unit.name} bar="Units" back={id ? (parent ? `unit/${parent.id}` : "units") : undefined} lead={<span className="flex flex-wrap items-center gap-x-2 gap-y-1">{level.get(unit.levelId)!.name}, {people(total(unit.id))} <Code>{unit.code}</Code></span>}
       action={own && lower.length > 0 && <button className="btn btn-main" onClick={() => setOpen("add")}><Plus size={18} strokeWidth={1.75} aria-hidden />Add {lower.length === 1 ? lower[0].name.toLowerCase() : "unit"}</button>}>
@@ -51,16 +53,17 @@ export function UnitPage({ id, start }: { id?: string; /** A member who will lea
           <List>
             {!head && <Row icon={UserRoundX} hue="yellow" title="No leader yet" sub="Nobody can sign in for this unit." />}
             {unit.leaders.map((l) => <Row key={l.id} lead={<Avatar name={l.name} />} title={l.name} sub={<span className="tabular-nums">{l.role === "assistant" && own ? <>Assistant, {l.noNumber ? "no number, can't sign in yet" : <><span className="max-sm:hidden">{l.code}, </span>{l.phone}</>}</> : line(l.code, l.phone)}</span>}
-              end={l.role === "assistant" && own ? <span className="flex shrink-0 flex-col gap-2 sm:flex-row">{l.noNumber && <button className="btn btn-line !min-h-11" aria-label={`Add number for ${l.name}`} onClick={() => setAsk(l)}>Add number</button>}{!l.noNumber && <button className="btn btn-line !min-h-11" disabled={a.busy} aria-label={`${l.ownPassword ? "New password" : "Send password"} for ${l.name}`} onClick={() => a.run(async () => got(await api("POST", `units/${unit.id}/assistants/${l.id}/login`, { text: true }), l.name))}>{l.ownPassword ? "New password" : "Send password"}</button>}<button className="btn btn-danger !min-h-11" disabled={a.busy} aria-label={`Remove ${l.name}`} onClick={() => a.run(async () => { await api("DELETE", `units/${unit.id}/assistants/${l.id}`); await after(`${l.name} removed`); })}>Remove</button></span> : <Badge tone={l.role === "leader" ? "info" : "soft"} sign="star">{l.role === "leader" ? "Leader" : "Assistant"}</Badge>} />)}
+              end={l.role === "assistant" && own ? <span className="flex shrink-0 flex-col gap-2 sm:flex-row">{l.noNumber && <button className="btn btn-line !min-h-11" aria-label={`Add number for ${l.name}`} onClick={() => setAsk(l)}>Add number</button>}{l.noNumber ? <button className="btn btn-danger !min-h-11" disabled={a.busy} aria-label={`Remove ${l.name}`} onClick={() => remove(l)}>Remove</button> : <button className="btn btn-line !min-h-11" aria-label={`Edit ${l.name}`} onClick={() => setEdit(l)}>Edit</button>}</span> : <Badge tone={l.role === "leader" ? "info" : "soft"} sign="star">{l.role === "leader" ? "Leader" : "Assistant"}</Badge>} />)}
             {own && <div className="flex flex-wrap gap-2 px-[18px] py-3.5">
               {full && <button className="btn btn-line" onClick={() => setOpen("leader")}><UserRoundCog size={18} strokeWidth={1.75} aria-hidden />{head ? "Change leader" : "Add leader"}</button>}
+              {head && (full || bundle!.units.some((x) => x.termId === head.id)) && <button className="btn btn-line" onClick={() => setEdit(head)}><Phone size={18} strokeWidth={1.75} aria-hidden />Change number</button>}
               {head && <button className="btn btn-line" onClick={() => setOpen("assistant")}><UserPlus size={18} strokeWidth={1.75} aria-hidden />Add assistant</button>}
               {full && head && <button className="btn btn-line" disabled={a.busy} onClick={() => a.run(async () => got(await api("POST", `units/${unit.id}/login`, { text: true }), unit.name))}><KeyRound size={18} strokeWidth={1.75} aria-hidden />Reset password</button>}
             </div>}
           </List>
         </Section>
       )}
-      {unit.parentId && level.get(unit.levelId)!.holdsMembers && seen && <Members key={`${unit.id} ${total(unit.id)} ${head?.id}`} unit={unit.id} cells={false} />}
+      {unit.parentId && level.get(unit.levelId)!.holdsMembers && seen && <Members key={`${unit.id} ${total(unit.id)} ${unit.leaders.map((l) => l.id + l.phone)}`} unit={unit.id} cells={false} />}
       {unit.parentId && (can("settings.manage") || free) && <Section title="Reports"><List>
         <Row icon={free ? CalendarCheck : CalendarClock} hue={free ? "teal" : "yellow"} title={free ? "Reports are optional" : "Reports are needed"}
           sub={free && free.id !== unit.id ? `Because ${free.name}'s are.` : free ? "No reminders, no fees." : "Reminders and fees apply."}
@@ -79,7 +82,7 @@ export function UnitPage({ id, start }: { id?: string; /** A member who will lea
         </div>
           : <Empty art icon={UsersRound} hue="teal" title={`No ${lower[lower.length === 1 ? 0 : 0].name.toLowerCase()} yet`}><p>{own ? "Add the first one, with its leader." : "They show here once added."}</p></Empty>}
       </Section>}
-      {unit.parentId && !level.get(unit.levelId)!.holdsMembers && seen && total(unit.id) > 0 && <Members key={`${unit.id} ${total(unit.id)} ${head?.id}`} unit={unit.id} cells />}
+      {unit.parentId && !level.get(unit.levelId)!.holdsMembers && seen && total(unit.id) > 0 && <Members key={`${unit.id} ${total(unit.id)} ${unit.leaders.map((l) => l.id + l.phone)}`} unit={unit.id} cells />}
       {full && unit.parentId && <button className="btn btn-line md:self-start" onClick={() => setOpen("edit")}><PencilLine size={18} strokeWidth={1.75} aria-hidden />Rename or move</button>}
 
       <Leaving>
@@ -87,6 +90,12 @@ export function UnitPage({ id, start }: { id?: string; /** A member who will lea
       {open === "leader" && <PersonSheet key="leader" unit={unit.id} skip={[head?.phone ?? null]} title={head ? "Change leader" : "Add leader"} note={head ? `${head.name} is signed out and the password changes. Reports and fees stay with ${unit.name}.` : undefined} keep={head?.name} onClose={() => setOpen(null)} onSave={async (b) => got(await api("POST", `units/${unit.id}/leader`, b), unit.name)} />}
       {open === "assistant" && <PersonSheet key="assistant" unit={unit.id} skip={unit.leaders.map((l) => l.phone)} title="Add assistant" note={`They sign in with ${unit.name}'s username and a password of their own.`} later onClose={() => setOpen(null)} onSave={async ({ name, phone, text }) => { const res = await api<{ login: Login | null; texted: boolean }>("POST", `units/${unit.id}/assistants`, { name, phone: phone.trim() || null, text }); await got(res, name); if (!res.login) toast(`${name} added`); }} />}
       {ask && <NumberSheet key="number" name={ask.name} onClose={() => setAsk(null)} onSave={async (phone) => got(await api("POST", `units/${unit.id}/assistants/${ask.id}/number`, { phone }), ask.name)} />}
+      {edit && <NumberSheet key="edit-number" name={edit.name} now={edit.phone ?? ""} note="A new number changes everywhere they are listed. They sign in again with it, and keep their password." onClose={() => setEdit(null)} onSave={async (phone) => { const done = await api<Numbered>("POST", `units/${unit.id}/leaders/${edit.id}/number`, { phone }); await after(); toast("Number changed", false, { sub: numberNote(done) }); }}>
+        {edit.role === "assistant" && <div className="grid grid-cols-2 gap-2.5 border-t border-line pt-4">
+          <button type="button" className="btn btn-line" disabled={a.busy} onClick={() => a.run(async () => got(await api("POST", `units/${unit.id}/assistants/${edit.id}/login`, { text: true }), edit.name))}>{edit.ownPassword ? "New password" : "Send password"}</button>
+          <button type="button" className="btn btn-danger" disabled={a.busy} onClick={() => remove(edit)}>Remove</button></div>}
+        {edit.role === "assistant" && <Problem error={a.error} />}
+      </NumberSheet>}
       {open === "edit" && <EditUnit key="edit" unit={unit} units={units} levels={levels} onClose={() => setOpen(null)} onDone={after} />}
       {open === "optional" && <Optional key="optional" unit={unit} below={kids.length > 0} onClose={() => setOpen(null)} onDone={after} />}
       {shown[0] && <LoginSheet key={shown[0].login.password} {...shown[0]} onClose={() => setShown((s) => s.slice(1))} />}
