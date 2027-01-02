@@ -315,7 +315,15 @@ test("a church week, from setup to totals", async ({ browser }) => {
   await expect(admin.getByRole("heading", { level: 1, name: "Fellowship reports" })).toBeVisible();
   await admin.getByRole("button", { name: /^Sent/ }).click();
   await admin.getByRole("link", { name: /offering/ }).first().click();
-  await expect(admin.getByAltText("Empowered meeting")).toBeVisible();
+  // The photo is small and comes after everything else. Tapping it opens it.
+  const pic = admin.getByAltText("Empowered meeting"), last = admin.getByRole("heading", { level: 2 }).last();
+  await expect(pic).toBeVisible();
+  expect((await pic.boundingBox())!.height).toBeLessThan(230);
+  await expect(last).toHaveText("Photo");
+  await admin.getByRole("button", { name: "See the photo of Empowered meeting" }).click();
+  await expect(admin.getByRole("dialog", { name: "Empowered meeting" })).toBeVisible();
+  await admin.getByRole("button", { name: "Close" }).click();
+  await expect(admin.getByRole("dialog")).toHaveCount(0);
   await shot(admin, "report-open-desk");
   await side.getByRole("link", { name: "Attendance", exact: true }).click();
   await side.getByRole("link", { name: "Services", exact: true }).click();
