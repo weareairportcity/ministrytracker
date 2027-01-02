@@ -68,7 +68,7 @@ Every unit and every person has one short ID, given by the database. It is never
 |---|---|---|
 | For | Any unit with a leader | Admin, Pastor, Staff, External |
 | Belongs to | The unit, so it survives a change of leader | The person |
-| Sign in | Unit username + password, then SMS code | Phone + password, then a passkey, or an SMS code if they have none |
+| Sign in | Unit username + password, then SMS code | Own username + password, then a passkey, or an SMS code if they have none |
 
 ### Unit sign-in
 
@@ -84,6 +84,7 @@ This keeps the shared login you asked for, while every action still records **wh
 
 ### Office sign-in
 
+- **Everyone in the office has a username**, made from their first and last name (Pastor Ama Mensah is `amamensah`). It can be changed in Accounts. Their phone number is only for the code. No username can belong to both a person and a unit.
 - **An office sign-in ends after 7 days**, however often it is used. These accounts reach the whole church.
 - **A passkey (fingerprint, face or screen lock) takes the place of the SMS code.** Anyone in the office can add one in their profile. Those who can change accounts or waive fees are asked to, and asked again a week after "Not now".
 - **Once an account has a passkey, SMS codes no longer open it.** Otherwise a stolen SIM would get round the passkey.
@@ -108,6 +109,7 @@ Roles are editable sets of permissions. These are the starting ones:
 | Enter online totals | Yes | Yes | Yes | No | No | No |
 | Review "no meeting" and late-sync cases | Yes | Yes | Yes | No | No | No |
 | Reopen a closed report for a unit | Yes | Yes | Yes | No | No | No |
+| Make a unit's reports optional | Yes | Yes | Yes | No | No | No |
 | Edit fee rates, deadlines and roles | Yes | Yes | Yes | No | No | No |
 | Confirm offering received | Named recipient | Named recipient | Named recipient | No | No | No |
 | **Waive a fee** | No | **Yes** | No | No | No | No |
@@ -169,7 +171,8 @@ An admin publishes a **week** before leaders can report. A week has a name ("Wee
 - **Split services:** first service for PFCC 1, second for PFCC 2, or any other units, chosen each time.
 - The app warns if a unit is assigned to no service, or to two of the same type on one day.
 - **Online:** staff enter one overall total. It is shown separately from onsite, since the same person could be in both.
-- **Watching online counts as absent** in the cell's attendance, because cells report onsite services. If a unit such as Online Fellowship is not expected onsite, leave it off that service and its members are not marked absent.
+- **Watching online counts as absent** in the cell's attendance, because cells report onsite services. The exception is a unit whose reports are optional, such as Online Fellowship: its leader can mark people as online.
+- The church's online total and those marked online in reports are never added up, since the total may already count them. The church sees its own total once it is entered; a unit sees those marked in its reports.
 - If someone attends a different service from their cell's, the leader can still mark them present and pick which one.
 
 **So a forgotten week does not stop everyone:** the next week is drafted automatically from the last one, and admins are reminded until it is published.
@@ -197,6 +200,7 @@ stateDiagram-v2
   NoMeeting --> Excused: approved
   NoMeeting --> Missed: rejected
   Expected --> Missed: due time passes, fee charged
+  Expected --> Skipped: due time passes, optional unit, no fee
   Expected --> LateSync: finished on time, arrived late
   LateSync --> Submitted: approved, no fee
   LateSync --> Missed: rejected
@@ -211,6 +215,12 @@ stateDiagram-v2
 - **Reopening:** Admin, Pastor or Staff can reopen it for one unit, several chosen units, or everyone under a unit such as a whole group. They set when it closes again.
 - A report sent after reopening is marked **Late** permanently. The fee still applies, and it is not charged a second time.
 - If the Pastor waives the fee, the report **still shows as Late**.
+- **Optional reports:** the office can say that a unit, and everything under it, doesn't have to report (Online Fellowship, for example). It can be turned on or off for any unit at any time, on the unit's page or in Settings.
+  - They can still send reports until the deadline, and these count in the totals. They get no reminders and no fees, and never show as missing. "No meeting" needs no approval.
+  - Turning it on covers reports that are still open. Fees already charged stay, as only the Pastor can waive them.
+  - Turning it off starts with the next report whose reminders haven't begun, so nobody is charged by surprise.
+  - Leaders can't change it, for themselves or for units under them.
+  - Their attendance has a third answer, **Online**. Someone marked online is not absent, and is shown apart from those who were here. Anyone not marked is still absent.
 - "No meeting" applies to cell and fellowship meetings, not services.
 
 ### Offering
@@ -224,10 +234,12 @@ One screen, two modes. Switching modes keeps every mark.
 **List (default)**
 - Tap whoever is here, or "Everyone is here" and then tap whoever is not. Anyone not tapped counts as absent; the foot of the screen says how many.
 - Search appears for larger cells.
+- On an optional report each person also has an Online button.
 
 **Swipe**
 - Right is here, left is absent. Undo brings the last card back.
 - Visible Absent and Here buttons. Arrow keys on a laptop.
+- On an optional report there is an Online button between them, and the up arrow.
 
 **Both**
 - "Add person" opens a short form: first timer, visitor or member.
@@ -430,7 +442,7 @@ The look approved on 1 January 2027. The tokens are in `src/app/globals.css`. In
 
 ### Decided on 31 December
 
-- Watching online counts as absent.
+- Watching online counts as absent, except in units whose reports are optional (changed on 2 January).
 - The fellowship leader submits the whole fellowship meeting report.
 - Reports close at the deadline; admin users can reopen them. The fee and Late mark stay, and only the Pastor can waive the fee.
 - Fees start on launch day at GHS 100 per missed submission.
