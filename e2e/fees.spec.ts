@@ -221,7 +221,13 @@ test("a missed report: fee, reopening, waiver, and the office screens", async ({
   await swap.getByRole("button", { name: "Save" }).click();
   await expect(pastor.getByRole("dialog", { name: "Login for Abena Owusu" })).toBeVisible();
   await pastor.getByRole("button", { name: "Done" }).click();
-  await expect(pastor.getByRole("button", { name: "New password for Abena Owusu" })).toBeVisible();
+  await pastor.getByRole("button", { name: "Edit Abena Owusu" }).click();
+  await expect(swap.getByRole("button", { name: "New password" })).toBeVisible();
+  await shot(pastor, "pastor-edit-assistant");
+  await swap.getByLabel("Phone number").fill("0240000299");
+  await swap.getByRole("button", { name: "Save number" }).click();
+  await expect(pastor.getByText("Number changed")).toBeVisible();
+  await expect(members.getByText(/0240000299/)).toBeVisible(); // their member record too
   await shot(pastor, "pastor-two-assistants");
   // A member starts a new cell, and moves to it.
   await pastor.goto("/#/people");
