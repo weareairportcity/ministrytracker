@@ -1,11 +1,11 @@
 "use client";
-import { Bell, BellOff, CalendarClock, CalendarDays, CircleCheck, ClipboardCheck, HandCoins, KeyRound, LockOpen, ReceiptText, UserRoundPen, type LucideIcon } from "lucide-react";
+import { Bell, BellOff, CalendarCheck, CalendarClock, CalendarDays, CircleCheck, ClipboardCheck, HandCoins, KeyRound, LockOpen, ReceiptText, UserRoundPen, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { clock, day } from "@/shared/rules";
 import { api, refresh, useStore, type Notice } from "./store";
 import { cx, Empty, Page, Tile, type Hue } from "./ui";
 
-const LOOK: Record<string, [LucideIcon, Hue]> = { rem: [CalendarClock, "yellow"], reopen: [LockOpen, "teal"], ask: [LockOpen, "teal"], details: [UserRoundPen, "main"], offering: [HandCoins, "green"], off: [HandCoins, "green"], paid: [HandCoins, "green"], publish: [CalendarDays, "yellow"], fee: [ReceiptText, "wine"], waive: [CircleCheck, "green"], decided: [ClipboardCheck, "violet"], login: [KeyRound, "main"] };
+const LOOK: Record<string, [LucideIcon, Hue]> = { rem: [CalendarClock, "yellow"], reopen: [LockOpen, "teal"], ask: [LockOpen, "teal"], details: [UserRoundPen, "main"], offering: [HandCoins, "green"], off: [HandCoins, "green"], paid: [HandCoins, "green"], publish: [CalendarDays, "yellow"], fee: [ReceiptText, "wine"], waive: [CircleCheck, "green"], decided: [ClipboardCheck, "violet"], optional: [CalendarCheck, "teal"], login: [KeyRound, "main"] };
 export const look = (n: { kind: string }) => LOOK[n.kind] ?? [Bell, "main"];
 const ago = (d: string) => (day(d) === day(new Date()) ? clock(d) : day(d) === day(new Date(Date.now() - 864e5)) ? "Yesterday" : day(d));
 const read = () => void api("POST", "notifications/read", {}).then(refresh).catch(() => {});
