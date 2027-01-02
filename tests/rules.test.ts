@@ -1,9 +1,10 @@
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { remindDetails, sendReminders } from "@/server/jobs";
 import { pool, query, tx } from "@/server/db";
+import { draftNextWeek } from "@/server/weeks";
 import { sendPushes } from "@/server/push";
 import { closeDue, syncObligations } from "@/server/reports";
 import { sendCode, startLogin } from "@/server/auth";
@@ -695,7 +696,8 @@ describe("support", () => {
     expect(all[0]).toMatchObject({ action: "text.sent", about: "Sign-in code to 024 ••• 0011" });
     expect(all[1]).toMatchObject({ action: "auth.wrong", who: "Empowered Cell 2", problem: true });
     const raw = JSON.stringify(await query("SELECT * FROM audit_log WHERE action LIKE 'auth.%' OR action LIKE 'text.%'"));
-    expect(raw).not.toMatch(/0\d{9}|secret-wrong|by-mistake/);
+    // A random record id can hold ten digits in a row, so ids are left out.
+    expect(raw.replace(/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/g, "id")).not.toMatch(/0\d{9}|secret-wrong|by-mistake/);
     const problems = (await help.api("GET", "support/logs?kind=problems")) as unknown as { problem: boolean }[];
     expect(problems.length).toBeGreaterThan(0);
     expect(problems.every((l) => l.problem)).toBe(true);
@@ -884,5 +886,101 @@ describe("an assistant added before their number is known", () => {
     expect(now.code).toBe((await query("SELECT code FROM people WHERE id=$1", [member.id]))[0].code);
     expect((await client(await signIn(cell.login.username, "password1", "0240000602", 1))("GET", "bundle")).me.name).toBe("Later Helper");
     await expect(query("INSERT INTO leadership_terms (unit_id, role, name) VALUES ($1,'leader','No Number')", [cell.id])).rejects.toThrow();
+  });
+});
+
+describe("tidying weeks", () => {
+  const svc = async (o: object = {}) => {
+    const [w] = await query("SELECT starts_on FROM weeks WHERE id = $1", [weekId]), [t] = await query("SELECT id FROM service_types WHERE weekday = 0");
+    return { weekId, typeId: t.id, name: "Evening service", date: new Date(Date.parse(w.starts_on) + 6 * 864e5).toISOString().slice(0, 10), time: "17:00", venue: "", mode: "onsite", reminders: [], due: "23:59", unitIds: [await root()], ...o };
+  };
+  const ids = async () => (await query("SELECT id FROM weeks ORDER BY starts_on")).map((w) => w.id);
+  const unpaid = () => query("ALTER TABLE ledger_entries DISABLE TRIGGER USER; DELETE FROM ledger_entries WHERE obligation_id IS NOT NULL; ALTER TABLE ledger_entries ENABLE TRIGGER USER; DELETE FROM receipts");
+  beforeEach(async () => { await unpaid(); await week(); });
+
+  it("gives every service in a week its own name", async () => {
+    const r = await admin.api("POST", "services", await svc({ name: " sunday  SERVICE " }));
+    expect(r.status).toBe(409);
+    const two = await admin.api("POST", "services", await svc());
+    expect(two.status).toBe(200);
+    expect((await admin.api("PATCH", `services/${two.id}`, await svc({ name: "Sunday service" }))).status).toBe(409);
+    expect((await admin.api("PATCH", `services/${two.id}`, await svc({ venue: "Hall" }))).status).toBe(200);
+    // A cancelled one gives its name back.
+    await admin.api("POST", `services/${two.id}/cancel`);
+    expect((await admin.api("POST", "services", await svc())).status).toBe(200);
+    const both = await Promise.all([1, 2].map(async () => (await admin.api("POST", "services", await svc({ name: "Third" }))).status));
+    expect(both.sort()).toEqual([200, 409]);
+  });
+  it("does not publish two services with one name", async () => {
+    await query("UPDATE weeks SET published_at = NULL");
+    await query("INSERT INTO services (week_id, type_id, name, starts_at, due_at) SELECT week_id, type_id, name, starts_at, due_at FROM services WHERE week_id = $1", [weekId]);
+    expect((await admin.api("PATCH", `weeks/${weekId}`, { publish: true })).status).toBe(409);
+    expect((await query("SELECT published_at FROM weeks"))[0].published_at).toBeNull();
+  });
+  it("says who each service is for", async () => {
+    await admin.api("POST", "services", await svc({ unitIds: [fel.id] }));
+    const s = (await admin.api("GET", `weeks/${weekId}`)).services as { name: string; joint: boolean; for_units: string[] }[];
+    expect(s.find((x) => x.name === "Sunday service")?.joint).toBe(true);
+    expect(s.find((x) => x.name === "Evening service")).toMatchObject({ joint: false, for_units: [(await query("SELECT name FROM units WHERE id = $1", [fel.id]))[0].name] });
+  });
+  it("deletes a week nobody reported in, with its notices", async () => {
+    const o = await ob(cell.id, "service");
+    await query("INSERT INTO notifications (unit_id, title, body, dedupe_key) VALUES ($1, 'x', 'x', $2)", [cell.id, `rem:${o.id}:1`]);
+    expect((await admin.api("GET", `weeks/${weekId}`)).keep).toBe(false);
+    expect((await cell.api("DELETE", `weeks/${weekId}`)).status).toBe(403);
+    expect((await admin.api("DELETE", `weeks/${weekId}`)).status).toBe(200);
+    expect(await ids()).toEqual([]);
+    expect(await query("SELECT 1 FROM obligations")).toEqual([]);
+    expect(await query("SELECT 1 FROM notifications WHERE dedupe_key LIKE 'rem:%'")).toEqual([]);
+  });
+  it("does not draft a deleted week again", async () => {
+    await query("UPDATE weeks SET starts_on = current_date - 5, ends_on = current_date + 1");
+    const next = await tx(draftNextWeek);
+    expect(next).toBeTruthy();
+    expect((await admin.api("DELETE", `weeks/${next}`)).status).toBe(200);
+    expect(await tx(draftNextWeek)).toBeNull();
+  });
+  it("only archives a week with a report, and keeps the report", async () => {
+    const o = await ob(cell.id, "service"), other = await ob(cell2.id, "service");
+    expect((await cell.api("POST", `reports/${o.id}/submit`, report({ marks: [{ personId: person, mark: "present" }] }))).status).toBe(200);
+    expect((await admin.api("DELETE", `weeks/${weekId}`)).status).toBe(409);
+    expect((await admin.api("GET", `weeks/${weekId}`)).keep).toBe(true);
+    expect((await admin.api("POST", `weeks/${weekId}/archive`)).status).toBe(200);
+    const status = async (x: string) => (await query("SELECT status FROM obligations WHERE id = $1", [x]))[0].status;
+    expect([await status(o.id), await status(other.id)]).toEqual(["submitted", "cancelled"]);
+    // It can't be changed, leaders no longer pick it, and the office still can.
+    expect((await admin.api("POST", "services", await svc())).status).toBe(409);
+    expect((await admin.api("PATCH", `weeks/${weekId}`, { name: "No" })).status).toBe(409);
+    expect((await admin.api("POST", `services/${o.service_id}/cancel`)).status).toBe(409);
+    expect((await fel.api("GET", "overview")).weeks).toEqual([]);
+    expect((await admin.api("GET", `overview?week=${weekId}`)).week).toMatchObject({ id: weekId, archived: true });
+    // Nothing is charged for it afterwards.
+    await query("UPDATE obligations SET due_at = now() - interval '1 minute' WHERE id = $1", [other.id]); await tx(closeDue);
+    expect(await fees(other.id)).toEqual([]);
+    await query("UPDATE obligations SET due_at = now() + interval '5 hours', closed_at = NULL WHERE id = $1", [other.id]);
+    expect((await admin.api("POST", `weeks/${weekId}/restore`)).status).toBe(200);
+    expect(await status(other.id)).toBe("expected");
+  });
+  it("only archives a week with fees, and frees its dates", async () => {
+    const o = await ob(cell.id, "service");
+    await expire(o.id); await tx(closeDue);
+    expect((await fees(o.id)).length).toBe(1);
+    expect((await admin.api("DELETE", `weeks/${weekId}`)).status).toBe(409);
+    expect((await admin.api("POST", `weeks/${weekId}/archive`)).status).toBe(200);
+    expect((await fees(o.id)).length).toBe(1);
+    const [{ starts_on }] = await query("SELECT starts_on FROM weeks");
+    expect((await admin.api("POST", "weeks", { name: "Week 1 again", startsOn: starts_on })).status).toBe(200);
+    expect((await admin.api("POST", `weeks/${weekId}/restore`)).status).toBe(409);
+  });
+});
+
+describe("one person leading several units", () => {
+  it("is told which units sit inside another one they lead", async () => {
+    const boss = { name: "Jerry Many", phone: "0240000990" };
+    const top = await unit(admin.api, await root(), "Fellowship", "Many Fellowship", boss);
+    await admin.api("POST", "units", { parentId: top.id, levelId: await level("Cell"), name: "Many Cell", leader: boss, text: false });
+    const us = (await top.api("GET", "bundle")).units as { name: string; within: boolean; incomplete: number }[];
+    expect(Object.fromEntries(us.map((u) => [u.name, u.within]))).toEqual({ "Many Fellowship": false, "Many Cell": true });
+    expect(us.filter((u) => !u.within).reduce((n, u) => n + u.incomplete, 0)).toBe(1);
   });
 });

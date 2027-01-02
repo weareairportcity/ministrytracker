@@ -1,7 +1,7 @@
 import { defineConfig } from "@playwright/test";
-// Four independent parts, each with its own database and server, so they can run together: npm run test:e2e
+// Five independent parts, each with its own database and server, so they can run together: npm run test:e2e
 const part = process.env.E2E_PART ?? "journey";
-const port = { journey: 3111, fees: 3112, alerts: 3113, home: 3114 }[part]!;
+const port = { journey: 3111, fees: 3112, alerts: 3113, home: 3114, weeks: 3115 }[part]!;
 const env = {
   DATABASE_URL: `${process.env.E2E_DATABASE_URL ?? "postgres://docket@127.0.0.1:54329/docket_e2e"}${part === "journey" ? "" : `_${part}`}`,
   SMS_MODE: "log", SMS_LOG: `data/sms-e2e-${part}.log`, APP_URL: `http://localhost:${port}`,
