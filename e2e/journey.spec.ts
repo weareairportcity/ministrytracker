@@ -14,8 +14,14 @@ async function open(b: Browser, o: object) {
   p.on("console", (m) => { if (/Content Security Policy/i.test(m.text())) errors.push(m.text()); });
   return [c, p] as [BrowserContext, Page];
 }
+/** A phone or computer that can make passkeys, and always says yes. */
+async function passkeyDevice(p: Page) {
+  const cdp = await p.context().newCDPSession(p);
+  await cdp.send("WebAuthn.enable");
+  await cdp.send("WebAuthn.addVirtualAuthenticator", { options: { protocol: "ctap2", transport: "internal", hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } });
+}
 /** The whole first sign-in: login, code, own password, how to mark, first person, IDs. */
-async function signIn(p: Page, user: string, pass: string, to: string, name?: string, o: { at?: string; first?: [string, string]; leader?: boolean } = {}) {
+async function signIn(p: Page, user: string, pass: string, to: string, name?: string, o: { at?: string; first?: [string, string]; leader?: boolean; passkey?: "add" | "later" } = {}) {
   await p.goto(o.at ?? "/");
   await p.getByLabel("Username").fill(user);
   await p.getByLabel("Password").fill(pass);
@@ -49,6 +55,11 @@ async function signIn(p: Page, user: string, pass: string, to: string, name?: st
   if (name) await shot(p, `${name}-ids`);
   await p.getByRole("button", { name: o.at ? "Open the report" : "Go to Home" }).click();
   if (o.at) return;
+  if (o.passkey) {
+    await expect(p.getByRole("heading", { name: "Sign in with a passkey" })).toBeVisible();
+    if (name) await shot(p, `${name}-ask-passkey`);
+    await p.getByRole("button", { name: o.passkey === "add" ? "Add a passkey" : "Not now" }).click();
+  }
   await expect(p.locator("nav:visible").first()).toBeVisible();
 }
 const login = (to: string) => { const t = texts(to).filter((m) => /Password:/.test(m.text)).pop()!.text; return { user: t.match(/Username: (\S+)/)![1], pass: t.match(/Password: (\S+)/)![1] }; };
@@ -67,7 +78,20 @@ test("a church week, from setup to totals", async ({ browser }) => {
 
   // The office sets up a cell's fellowship and publishes a week.
   const [, admin] = await open(browser, desk);
-  await signIn(admin, "0240000001", pw.admin, "0240000001", "admin");
+  await passkeyDevice(admin);
+  await signIn(admin, "0240000001", pw.admin, "0240000001", "admin", { passkey: "add" });
+  // Next time the passkey takes the place of the code.
+  await admin.goto("/#/me");
+  await expect(admin.getByText(/^Added /)).toBeVisible();
+  await shot(admin, "admin-profile-passkey");
+  await admin.getByRole("button", { name: "Sign out" }).click();
+  await admin.getByLabel("Username").fill("0240000001");
+  await admin.getByLabel("Password").fill("a-good-password");
+  await admin.getByRole("button", { name: "Continue" }).click();
+  await expect(admin.getByRole("heading", { name: "Use your passkey" })).toBeVisible();
+  await shot(admin, "admin-use-passkey");
+  await admin.getByRole("button", { name: "Continue" }).click();
+  await expect(admin.locator("nav:visible").first()).toBeVisible();
   await shot(admin, "admin-empty-overview");
   await admin.getByRole("link", { name: "Units" }).first().click();
   for (const u of ["PFCC 1", "Pastor's Group", "Empowered"]) await admin.getByRole("link", { name: new RegExp(`^${u}`) }).click();

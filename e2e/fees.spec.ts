@@ -5,8 +5,9 @@ import { root, signIn, unit, user } from "../tests/helpers";
 import { desk, phone, shot } from "./shot";
 
 const errors: string[] = [];
-async function open(b: Browser, o: object, token: string) {
+async function open(b: Browser, o: object, token: string, asked = true) {
   const c = await b.newContext(o);
+  if (asked) await c.addInitScript(() => { if (!localStorage.getItem("docket-passkey-later")) localStorage.setItem("docket-passkey-later", String(Date.now() + 864e5)); });
   await c.addCookies([{ name: "docket_session", value: token, url: process.env.APP_URL! }]);
   const p = await c.newPage();
   p.on("pageerror", (e) => errors.push(e.message));
@@ -58,7 +59,20 @@ test("a missed report: fee, reopening, waiver, and the office screens", async ({
   await expect(office.getByText("Standard fee").first()).toBeVisible();
   await shot(office, "admin-settings");
 
-  const pastor = await open(browser, phone, await signIn("0240000102", "password1", "0240000102"));
+  const pastor = await open(browser, phone, await signIn("0240000102", "password1", "0240000102"), false);
+  await pastor.goto("/");
+  await expect(pastor.getByRole("heading", { name: "Sign in with a passkey" })).toBeVisible();
+  await shot(pastor, "pastor-ask-passkey");
+  await pastor.getByRole("button", { name: "Not now" }).click();
+  await pastor.goto("/#/me");
+  await expect(pastor.getByText("None yet.", { exact: false })).toBeVisible();
+  await shot(pastor, "pastor-profile");
+  // A sign-in from a while ago: the password is asked for first.
+  await query("UPDATE sessions SET created_at = now() - interval '1 hour'");
+  await pastor.getByRole("button", { name: "Add", exact: true }).click();
+  await pastor.getByRole("button", { name: "Add a passkey" }).click();
+  await expect(pastor.getByLabel("Your password")).toBeVisible();
+  await shot(pastor, "pastor-add-passkey");
   await pastor.goto("/");
   await expect(pastor.getByText("Reports in").first()).toBeVisible();
   await shot(pastor, "pastor-overview");
