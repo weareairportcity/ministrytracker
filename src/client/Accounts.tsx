@@ -1,7 +1,7 @@
 "use client";
 import { Building2, CalendarDays, ClipboardCheck, FileText, Fingerprint, HandCoins, History, KeyRound, Plus, PowerOff, Power, Receipt, Settings, ShieldCheck, UserCog, UserPlus, UserRound, type LucideIcon } from "lucide-react";
 import { useState } from "react";
-import { CHURCH_WIDE, PERMISSIONS, when, type Permission } from "@/shared/rules";
+import { CHURCH_WIDE, NO_OFFERINGS, PERMISSIONS, when, type Permission } from "@/shared/rules";
 import { api, can, toast, useApi, useMe } from "./store";
 import type { UnitsRes } from "./People";
 import { LoginSheet, type Login } from "./leaders";
@@ -66,9 +66,10 @@ function UnitPicker({ picked, onChange }: { picked: Set<string>; onChange: (v: S
 function RoleSheet({ r, onClose, onDone }: { r: Role | null; onClose: () => void; onDone: () => Promise<void> }) {
   const [name, setName] = useState(r?.name ?? ""), [perms, setPerms] = useState<Set<Permission>>(new Set(r?.permissions ?? ["view.all"]));
   const a = useAction();
-  return <Sheet title={r?.name ?? "Add role"} icon={ShieldCheck} hue="violet" onClose={onClose}><form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); void a.run(async () => { await api(r ? "PATCH" : "POST", `accounts/roles${r ? `/${r.id}` : ""}`, { name, permissions: [...perms] }); await onDone(); }); }}>
+  const barred = (k: Permission) => k === "offering.receive" && NO_OFFERINGS.some((x) => perms.has(x));
+  return <Sheet title={r?.name ?? "Add role"} icon={ShieldCheck} hue="violet" onClose={onClose}><form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); void a.run(async () => { await api(r ? "PATCH" : "POST", `accounts/roles${r ? `/${r.id}` : ""}`, { name, permissions: [...perms].filter((k) => !barred(k)) }); await onDone(); }); }}>
     <Text label="Name" value={name} onChange={setName} required />
-    <fieldset><legend className="mb-1.5 text-[14px] font-medium">What they can do</legend>{(Object.entries(PERMISSIONS) as [Permission, string][]).map(([k, label]) => <Check key={k} label={label} hint={k === "fees.waive" && !can("fees.waive") ? "Only someone who can waive fees can give this" : CHURCH_WIDE.includes(k) ? "Only works for someone who looks after the whole church" : undefined} disabled={k === "fees.waive" && !can("fees.waive")} checked={perms.has(k)} onChange={(v) => setPerms((o) => { const n = new Set(o); if (v) n.add(k); else n.delete(k); return n; })} />)}</fieldset>
+    <fieldset><legend className="mb-1.5 text-[14px] font-medium">What they can do</legend>{(Object.entries(PERMISSIONS) as [Permission, string][]).map(([k, label]) => <Check key={k} label={label} hint={barred(k) ? "Not for pastors or support" : k === "fees.waive" && !can("fees.waive") ? "Only someone who can waive fees can give this" : CHURCH_WIDE.includes(k) ? "Only works for someone who looks after the whole church" : undefined} disabled={barred(k) || (k === "fees.waive" && !can("fees.waive"))} checked={perms.has(k) && !barred(k)} onChange={(v) => setPerms((o) => { const n = new Set(o); if (v) n.add(k); else n.delete(k); return n; })} />)}</fieldset>
     <Problem error={a.error} /><Submit busy={a.busy}>Save</Submit></form></Sheet>;
 }
 
