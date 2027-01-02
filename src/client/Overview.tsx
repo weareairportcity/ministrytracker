@@ -157,12 +157,24 @@ export function ReportView({ id }: { id: string }) {
         <List><Fact label="Sent">{line(when(o.receivedAt!), o.submittedBy)}</Fact>{o.reviewedBy && <Fact label="Reviewed by">{o.reviewedBy}</Fact>}
           {o.kind === "meeting" && !o.noMeetingReason && <Fact label="Offering">{cedis(o.offering ?? 0)}{o.offeringStatus && <OfferingBadge status={o.offeringStatus} />}</Fact>}{o.recipient && <Fact label="Given to">{o.recipient}</Fact>}
           {o.owed > 0 && <Fact label="Fee"><span className="text-danger">{cedis(o.owed)}</span></Fact>}</List>
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        {o.hasPhoto ? <img src={`/api/v1/reports/${id}/photo`} alt={`${o.unit} meeting`} className="w-full max-w-[720px] rounded-[20px] bg-soft object-cover" /> : o.photoExpected && !o.noMeetingReason && <Tip icon={ImageOff} hue="yellow">The photo hasn&rsquo;t come yet.</Tip>}
         {block("Here", names("present"))}{block("First timers", names("first_timer"))}{block("Online", names("online"))}{block("Absent", names("absent"))}{block("Visitors", o.visitorNames.map((v) => v.name))}
+        {o.hasPhoto ? <MeetingPhoto src={`/api/v1/reports/${id}/photo`} alt={`${o.unit} meeting`} /> : o.photoExpected && !o.noMeetingReason && <Tip icon={ImageOff} hue="yellow">The photo hasn&rsquo;t come yet.</Tip>}
       </> : <><div className="card"><Empty art icon={Hourglass} hue="yellow" title={o.optional ? "Not sent" : "Not sent yet"}><p>{o.optional ? "This report is optional." : `Due ${when(o.dueAt)}.`}</p></Empty></div>{o.owed > 0 && <List><Fact label="Fee"><span className="text-danger">{cedis(o.owed)}</span></Fact></List>}</>}
     </Page>
   );
+}
+
+/** Small, at the end of the report. Tap it to see it properly. */
+function MeetingPhoto({ src, alt }: { src: string; alt: string }) {
+  const [open, setOpen] = useState(false);
+  return <Section title="Photo" hint="Tap to see it bigger">
+    <div className="p-[18px]"><button type="button" aria-label={`See the photo of ${alt}`} className="press block max-w-full" onClick={() => setOpen(true)}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={src} alt={alt} className="h-40 w-auto max-w-full rounded-2xl bg-soft object-cover md:h-52" /></button></div>
+    <Leaving>{open && <Sheet key="photo" title={alt} onClose={() => setOpen(false)}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={src} alt={alt} className="mx-auto max-h-[70dvh] w-auto max-w-full rounded-2xl bg-soft object-contain" /></Sheet>}</Leaving>
+  </Section>;
 }
 
 const short = (o: Report) => (o.status === "review_no_meeting" ? o.noMeetingReason : o.status === "review_late" ? `${o.title}, no signal` : `${o.title}, the app was down`);

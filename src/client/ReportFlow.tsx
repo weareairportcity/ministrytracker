@@ -250,7 +250,7 @@ function PhotoPreview({ photo, reportId }: { photo: ArrayBuffer | null; reportId
   const [url, setUrl] = useState<string | null>(null);
   useEffect(() => { if (!photo) return setUrl(null); const u = URL.createObjectURL(new Blob([photo], { type: typeOf(photo) })); setUrl(u); return () => URL.revokeObjectURL(u); }, [photo]);
   // eslint-disable-next-line @next/next/no-img-element
-  return <img src={url ?? `/api/v1/reports/${reportId}/photo`} alt="Meeting photo" className="pop block aspect-[4/3] w-full rounded-[20px] bg-soft object-cover" />;
+  return <img src={url ?? `/api/v1/reports/${reportId}/photo`} alt="Meeting photo" className="pop block aspect-[4/3] h-28 shrink-0 rounded-2xl bg-soft object-cover" />;
 }
 
 function Details(p: Step) {
@@ -282,8 +282,8 @@ function Details(p: Step) {
         </div>
         <div className="flex flex-col gap-2">
           <input ref={input} type="file" accept="image/*" className="sr-only" tabIndex={-1} aria-label="Meeting photo" onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) try { setBusy(true); const photo = await shrink(f); change(() => ({ photo })); setErr((x) => ({ ...x, photo: "" })); } catch (x) { setErr((o) => ({ ...o, photo: (x as Error).message })); } finally { setBusy(false); } }} />
-          {has ? <div className="relative"><PhotoPreview photo={draft.photo} reportId={report.id} /><button type="button" disabled={busy} className="btn press absolute right-3 bottom-3 !min-h-11 bg-card text-[15px]" onClick={() => input.current?.click()}><Camera size={18} strokeWidth={1.75} aria-hidden />{busy ? "Getting it ready" : "Change photo"}</button></div>
-            : <button type="button" disabled={busy} className={cx("press flex min-h-44 flex-col items-center justify-center gap-2 rounded-[20px] border bg-soft p-4", err.photo ? "border-2 border-danger" : "border-control")} onClick={() => input.current?.click()}><Tile icon={Camera} hue="teal" size={40} /><span className="font-medium">{busy ? "Getting it ready" : "Add photo"}</span><span className="sub">One picture of the meeting</span></button>}
+          {has ? <div className="flex items-center gap-4"><PhotoPreview photo={draft.photo} reportId={report.id} /><button type="button" disabled={busy} className="btn btn-line" onClick={() => input.current?.click()}><Camera size={18} strokeWidth={1.75} aria-hidden />{busy ? "Getting it ready" : "Change photo"}</button></div>
+            : <button type="button" disabled={busy} className={cx("press flex min-h-32 flex-col items-center justify-center gap-2 rounded-[20px] border bg-soft p-4", err.photo ? "border-2 border-danger" : "border-control")} onClick={() => input.current?.click()}><Tile icon={Camera} hue="teal" size={40} /><span className="font-medium">{busy ? "Getting it ready" : "Add photo"}</span><span className="sub">One picture of the meeting</span></button>}
           {err.photo && <Problem error={new Error(err.photo)} />}
         </div>
       </div>
