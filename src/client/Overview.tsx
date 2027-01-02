@@ -11,7 +11,7 @@ import { isMissing, noFee, statusOf } from "./status";
 import { api, can, refresh, toast, useApi, useStore, type Report } from "./store";
 import { Badge, Bar, cx, Empty, Fact, Find, Hole, Kpi, Kpis, line, List, Loading, Page, Problem, Row, Section, Segments, Select, Sheet, Submit, Text, Tick, Tile, Tip, useAction, type Hue } from "./ui";
 
-type Ev = { id: string; title: string; startsAt: string | null; venue: string | null; service: boolean; mode?: string; online: number | null; dueAt: string; expected: number; submitted: number; present: number; /** Marked online in reports. `online` is the church's own total. */ watched: number; first: number; visitors: number; offering: number; below: { id: string; name: string; expected: number; submitted: number; total: number }[] };
+type Ev = { id: string; title: string; startsAt: string | null; venue: string | null; service: boolean; /** Services only: when its totals go at the top. */ totalsAt: string | null; mode?: string; online: number | null; dueAt: string; expected: number; submitted: number; present: number; /** Marked online in reports. `online` is the church's own total. */ watched: number; first: number; visitors: number; offering: number; below: { id: string; name: string; expected: number; submitted: number; total: number }[] };
 type Data = { unit: { id: string; name: string; level: string; parent_id: string | null }; weeks: { id: string; name: string; archived: boolean }[]; week: { id: string; name: string } | null; events: Ev[] };
 export type Line = Report & { trail: string[]; total: number; watched: number; phone: string | null };
 const Status = ({ o }: { o: Report }) => { const s = statusOf(o); return <span className="shrink-0"><Badge key={s.text} tone={s.tone}>{s.text}</Badge></span>; };
@@ -24,9 +24,9 @@ export function Overview({ unit }: { unit?: string }) {
   const [mine, setMine] = useState(led[0]?.id ?? "");
   const r = useApi<Data>(`overview?unit=${unit ?? mine}&week=${week}`);
   const d = r.data, own = !unit, leader = bundle!.me.kind === "leader", office = own && !leader;
-  // The one to look at: the latest that has begun, or the next one.
   const begun = (e: Ev) => +new Date(e.startsAt ?? 0) <= Date.now();
-  const focus = d ? [...d.events].filter((e) => e.service && begun(e)).pop() ?? d.events.find((e) => e.service) ?? d.events[0] : undefined;
+  // The latest service whose totals are ready. Until one is, there is nothing to show but zeros.
+  const focus = d ? (d.events.some((e) => e.service) ? d.events.filter((e) => e.totalsAt && +new Date(e.totalsAt) <= Date.now()).pop() : d.events[0]) : undefined;
   const late = d ? [...d.events].filter((e) => e.submitted < e.expected && begun(e)).sort((a, b) => +new Date(a.dueAt) - +new Date(b.dueAt) || b.expected - b.submitted - (a.expected - a.submitted))[0] : undefined;
   const missing = useApi<Line[]>(d && late ? `events/${late.id}/reports?unit=${d.unit.id}` : null);
   const reviews = useApi<Report[]>(office && bundle!.counts?.reviews ? "reviews" : null), offerings = useApi<Report[]>(office && bundle!.counts?.offerings ? "offerings" : null);
@@ -44,8 +44,9 @@ export function Overview({ unit }: { unit?: string }) {
     ...mineToConfirm.slice(0, 3).map((o) => <Need key={`o${o.id}`} o={o} icon={HandCoins} hue="green" sub={`${o.leader ?? "The leader"} gave you ${cedis(o.offering!)}`} end={<a className="btn btn-line !min-h-11" href="#/offerings">Confirm</a>} />),
     ...gone.slice(0, 6).map((o) => <Need key={o.id} o={o} icon={Clock} hue="wine" sub={line(o.title, o.leader ? `${o.leader} leads it` : "no leader yet")} end={o.phone ? <a className="btn btn-line !min-h-11" href={`tel:${o.phone}`} aria-label={`Call ${o.leader}`}><Phone size={16} strokeWidth={1.75} aria-hidden className="md:hidden" />Call</a> : undefined} />),
   ];
-  const below = new Map<string, { id: string; name: string; expected: number; submitted: number }>();
-  for (const e of d.events) for (const b of e.below) { const x = below.get(b.id) ?? { id: b.id, name: b.name, expected: 0, submitted: 0 }; x.expected += b.expected; x.submitted += b.submitted; below.set(b.id, x); }
+  // Each unit below, one line for every kind of report. A service joins once it has started.
+  const below = new Map<string, { id: string; name: string; lines: { id: string; title: string; expected: number; submitted: number }[] }>();
+  for (const e of d.events.filter(begun)) for (const b of e.below) { const x = below.get(b.id) ?? { id: b.id, name: b.name, lines: [] }; x.lines.push({ id: e.id, title: e.title, expected: b.expected, submitted: b.submitted }); below.set(b.id, x); }
   return (
     <Page title={office ? greeting(bundle!.me.name) : d.unit.name} bar="Overview" crumb={d.week?.name ?? "Church"} back={own ? undefined : (up || "")} over={office ? longDay(new Date()) : d.unit.level}
       lead={!d.week ? "No week yet." : due === 0 ? "No reports are due." : sent === due ? "Every report is in." : late ? `${late.title}: ${reports(late.expected - late.submitted)} not sent. Due ${when(late.dueAt)}.` : `${sent} of ${reports(due)} in so far.`}
@@ -60,7 +61,10 @@ export function Overview({ unit }: { unit?: string }) {
       </Kpis>}
       <div className="grid items-start gap-4 md:gap-5 xl:grid-cols-[minmax(0,1.9fr)_minmax(280px,1fr)]">
         {need.length > 0 && <Section title="Needs attention" count={(reviews.data?.length ?? 0) + mineToConfirm.length + gone.length} hint="Oldest first"><List>{need}</List></Section>}
-        {below.size > 0 && <Section title="Reports in" hint="This week"><div className="flex flex-col py-2">{[...below.values()].map((b) => { const k = b.submitted / b.expected; return <a key={b.id} href={`#/overview/${b.id}`} className="flex min-h-12 flex-col justify-center gap-1.5 px-[18px] py-2 text-[15px] hover:bg-soft"><span className="flex justify-between gap-3"><span className="min-w-0 break-words">{b.name}</span><span className="shrink-0 text-mute tabular-nums">{b.submitted} of {b.expected}</span></span><Bar value={k} hue={k > 0.8 ? "green" : k > 0.6 ? "yellow" : "yellow"} /></a>; })}</div></Section>}
+        {below.size > 0 && <Section title="Reports in" hint="This week"><div className="flex flex-col">{[...below.values()].map((b) => <a key={b.id} href={`#/overview/${b.id}`} className="flex flex-col gap-2.5 border-line px-[18px] py-3.5 text-[15px] hover:bg-soft [&+a]:border-t">
+          <span className="font-medium break-words">{b.name}</span>
+          {b.lines.map((l) => <span key={l.id} className="flex flex-col gap-1.5"><span className="flex justify-between gap-3"><span className="min-w-0 break-words text-mute">{l.title}</span><span className="shrink-0 tabular-nums">{l.submitted} of {l.expected}</span></span><Bar value={l.submitted / l.expected} hue={l.submitted / l.expected > 0.8 ? "green" : "yellow"} /></span>)}
+        </a>)}</div></Section>}
       </div>
       {!d.week ? <div className="card"><Empty art icon={Inbox} title="No reports yet"><p>They show here once a week is published.</p></Empty></div>
         : <Section title="This week" hint="Tap one to see every report"><List>{d.events.map((e) => { const wait = e.startsAt && +new Date(e.startsAt) > Date.now() && !e.submitted; return <Row key={e.id} href={e.expected ? `event/${e.id}/${d.unit.id}` : undefined} icon={e.service ? Church : UsersRound} hue={e.service ? "main" : "teal"} title={e.title}

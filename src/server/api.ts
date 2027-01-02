@@ -6,7 +6,8 @@ import { need, needManage, needView, type Ctx } from "./auth";
 import { issueAssistant, issueLogin, setLeader } from "./leaders";
 import { checkPayment, paymentsReady, sendPaymentCode, startPayment } from "./moolre";
 import { photoType, readPhoto, savePhoto } from "./photos";
-import { INCOMPLETE, addPerson, askToReopen, cancelService, decide, movePerson, notify, OB, place, reopen, setOptional, submit, syncObligations, waive } from "./reports";
+import { changeNumber } from "./numbers";
+import { INCOMPLETE, addPerson, askToReopen, cancelService, decide, movePerson, notify, OB, place, reopen, setOptional, submit, syncObligations, waive, sameName } from "./reports";
 import * as passkeys from "./passkeys";
 import { goodEndpoint, pushKey } from "./push";
 import { everyone, logs } from "./support";
@@ -207,6 +208,9 @@ add("GET", "overview", null, async ({ q, ctx, search }) => {
     events.set(r.event, e);
   }
   const list = [...events.values()].filter((e) => e.expected || e.mode !== "onsite").sort((a, b) => +new Date(a.startsAt ?? a.dueAt) - +new Date(b.startsAt ?? b.dueAt));
+  // A service's totals mean something once most reports are in: from its second reminder, or its deadline if it has only one.
+  const ripe = new Map((await q("SELECT id, COALESCE((SELECT r FROM unnest(reminders) r ORDER BY r OFFSET 1 LIMIT 1), due_at) at FROM services WHERE week_id=$1", [week.id])).map((s) => [s.id, s.at]));
+  for (const e of list) e.totalsAt = ripe.get(e.id) ?? null;
   for (const e of list) e.below.sort((a: Row, b: Row) => a.name.localeCompare(b.name, "en", { numeric: true }));
   return { unit: head, weeks, week, events: list };
 });
@@ -325,6 +329,9 @@ add("PATCH", "units/:id", z.object({ name: text(80).optional(), parentId: id.opt
 add("POST", "units/:id/leader", leaderIn.extend({ text: z.boolean(), keepOld: z.boolean().default(false) }), async ({ ctx, p, body }) => {
   const { login, old } = await tx(async (q) => {
     await needManage(q, ctx, p.id);
+    // The same leader with a new number: it changes wherever else they are too.
+    const [now] = await q("SELECT name, phone, code, person_id FROM leadership_terms WHERE unit_id=$1 AND role='leader' AND ended_at IS NULL", [p.id]);
+    if (now && now.phone !== body.phone && sameName(now.name, body.name)) await changeNumber(q, ctx, { name: now.name, phone: now.phone, code: now.code, personId: now.person_id ?? undefined }, body.phone, officeNumber(q, ctx));
     const stays = await setLeader(q, ctx.actor, p.id, body as never, body.keepOld);
     const login = await issueLogin(q, p.id, body.text);
     return { login, old: stays ? await issueAssistant(q, stays) : null };
@@ -381,6 +388,15 @@ add("DELETE", "units/:id/assistants/:term", null, async ({ q, ctx, p }) => {
   return {};
 });
 
+/** Who may change an office account's number: whoever may change the account. */
+const officeNumber = (q: Q, ctx: Ctx) => async (userId: string) => ctx.perms.has("accounts.manage") && guardWaive(q, ctx, { userId }).then(() => true, (e) => { if (e instanceof Oops) return false; throw e; });
+add("POST", "units/:id/leaders/:term/number", z.object({ phone }), async ({ q, ctx, p, body }) => {
+  await needView(q, ctx, p.id);
+  const [t] = await q("SELECT name, phone, code, person_id FROM leadership_terms WHERE id=$1 AND unit_id=$2 AND phone IS NOT NULL AND ended_at IS NULL", [p.term, p.id]);
+  if (!t) throw new Oops(409, "They no longer lead here.");
+  return changeNumber(q, ctx, { ...t, personId: t.person_id ?? undefined } as never, body.phone, officeNumber(q, ctx));
+});
+
 // People ---------------------------------------------------------------------
 const removePerson = async (q: Q, personId: string) => {
   await q("UPDATE people SET archived_at=now() WHERE id=$1", [personId]);
@@ -433,6 +449,7 @@ add("PATCH", "people/:id", personIn.partial().extend({ archive: z.literal(true).
     await memberCell(q, body.unitId);
     await movePerson(q, p.id, body.unitId);
   }
+  const number = body.phone && body.phone !== old.phone ? await changeNumber(q, ctx, { name: old.name, phone: old.phone, code: old.code, personId: p.id }, body.phone, officeNumber(q, ctx)) : {};
   const cols: Record<string, string> = { unitId: "unit_id", name: "name", phone: "phone", designationId: "designation_id", residence: "residence", schoolWork: "school_work", email: "email", birthDay: "birth_day", birthMonth: "birth_month", birthYear: "birth_year", joinedDay: "joined_day", joinedMonth: "joined_month", joinedYear: "joined_year", foundation: "foundation" };
   const set = Object.keys(cols).filter((k) => body[k] !== undefined);
   if (set.length) await q(`UPDATE people SET ${set.map((k, i) => `${cols[k]}=$${i + 2}`).join(", ")} WHERE id=$1`, [p.id, ...set.map((k) => body[k])]);
@@ -440,7 +457,7 @@ add("PATCH", "people/:id", personIn.partial().extend({ archive: z.literal(true).
     await removePerson(q, p.id);
   }
   await audit(q, ctx.actor, body.archive ? "person.remove" : "person.edit", "person", p.id, { fields: set });
-  return {};
+  return number;
 });
 
 // Weeks and services ---------------------------------------------------------
@@ -656,6 +673,8 @@ add("PATCH", "accounts/users/:id", z.object({ name: text().optional(), username:
   // One box takes both kinds of login, so a name can't belong to an office account and a unit.
   if (body.username && (await q("SELECT 1 FROM users WHERE username=$1 AND id<>$2 UNION ALL SELECT 1 FROM unit_accounts WHERE username=$1", [body.username, p.id])).length) throw new Oops(409, "That username is taken. Try another.");
   const password = body.resetPassword ? auth.tempPassword() : null;
+  const [was] = body.phone ? await q("SELECT name, phone, code FROM users WHERE id=$1", [p.id]) : [];
+  if (was && body.phone) await changeNumber(q, ctx, { name: was.name, phone: was.phone, code: was.code }, body.phone, officeNumber(q, ctx));
   const [u] = await q("UPDATE users SET name=COALESCE($2,name), phone=COALESCE($3,phone), role_id=COALESCE($4,role_id), active=COALESCE($5,active), password_hash=COALESCE($6,password_hash), must_change=must_change OR $6::text IS NOT NULL, username=COALESCE($7,username) WHERE id=$1 RETURNING username, name",
     [p.id, body.name ?? null, body.phone ?? null, body.roleId ?? null, body.active ?? null, password && (await auth.hashPassword(password)), body.username ?? null]);
   if (!u) throw new Oops(404, "This account no longer exists.");

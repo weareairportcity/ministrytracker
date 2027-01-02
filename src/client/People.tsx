@@ -10,6 +10,9 @@ type Person = { id: string; code: string; unitId: string; cell: string; name: st
 type Res = { totals: { members: number; cells: number; fresh: number; visitors: number; incomplete: number }; people: Person[]; designations: { id: string; name: string }[] };
 export type UnitsRes = { levels: { id: string; name: string; rank: number; holdsMembers: boolean; hasMeetings: boolean }[]; units: { id: string; code: string; name: string; parentId: string | null; levelId: string; /** Set on this unit, and true for all under it. */ optional: boolean; username: string | null; members: number; leaders: { id: string; code: string | null; name: string; role: string; phone: string | null; noNumber: boolean; /** Assistants only. Without one they still use the unit's. */ ownPassword: boolean }[] }[] };
 export type PeopleRes = Res;
+export type Numbered = { signedOut?: boolean; officeKept?: boolean };
+/** What a changed number means for signing in. */
+export const numberNote = (n: Numbered) => (n.officeKept ? "Their office account still has the old number. Ask an admin to change it." : n.signedOut ? "They sign in again with the new number" : undefined);
 const missing = (p: Person) => [!p.residence && "residence", !p.schoolWork && "school or work", !p.birthMonth && "birthday", !p.joinedYear && "date joined", !p.foundation && "foundation school"].filter(Boolean) as string[];
 const kindOf = (p: Person) => (p.designation && p.designation !== "Member" ? p.designation : p.leads ? "Leader" : "Member");
 const todo = (p: Person) => missing(p).length;
@@ -145,9 +148,9 @@ function Form({ person: p, designations, units, canEdit }: { person: Person | nu
   const save = (another: boolean, sharedPhone = false) => a.run(async () => {
     const body = { ...f, designationId: f.designationId || null, foundation: f.foundation || null, birthDay: n(f.birthDay), birthMonth: n(f.birthMonth), birthYear: n(f.birthYear), joinedDay: n(f.joinedDay), joinedMonth: n(f.joinedMonth), joinedYear: n(f.joinedYear) };
     if (!f.unitId) throw new Error("Choose their cell.");
-    await api(p ? "PATCH" : "POST", p ? `people/${p.id}` : "people", p ? body : { ...body, sharedPhone });
+    const done = await api<Numbered>(p ? "PATCH" : "POST", p ? `people/${p.id}` : "people", p ? body : { ...body, sharedPhone });
     void refresh().catch(() => {});
-    toast(p ? "Saved" : `${f.name} added`, false, p ? {} : { sub: "Details can wait" });
+    toast(p ? "Saved" : `${f.name} added`, false, p ? { sub: numberNote(done) } : { sub: "Details can wait" });
     if (another) { setF((o) => ({ ...o, name: "", phone: "", residence: "", schoolWork: "", email: "", birthDay: "", birthMonth: "", birthYear: "", joinedDay: "", joinedMonth: "", joinedYear: "", foundation: "" })); scrollTo(0, 0); setTimeout(() => document.querySelector<HTMLInputElement>("form input")?.focus()); }
     else go(p ? `member/${p.id}` : "people");
   });
@@ -165,7 +168,7 @@ function Form({ person: p, designations, units, canEdit }: { person: Person | nu
       <form className="flex w-full max-w-[760px] flex-col gap-4" noValidate onSubmit={(e) => { e.preventDefault(); void save(false); }}>
         <fieldset disabled={!canEdit} aria-label="Who they are" className="grid gap-4 md:grid-cols-2">
           <Text label="Name" value={f.name} onChange={set("name")} error={err.name} autoCapitalize="words" autoComplete="off" />
-          <Text label="Phone number" type="tel" inputMode="tel" hint="For a child, use a parent's number." value={f.phone} onChange={set("phone")} error={err.phone} autoComplete="off" />
+          <Text label="Phone number" type="tel" inputMode="tel" hint={p ? "This changes it everywhere, sign-in codes too." : "For a child, use a parent's number."} value={f.phone} onChange={set("phone")} error={err.phone} autoComplete="off" />
           {(cells.length !== 1 || p) && <Select label="Cell" value={f.unitId} onChange={set("unitId")} hint={cells.length ? undefined : "There are no cells yet. Add one under Units first."}><option value="">Choose a cell</option>{cells.map((c) => <option key={c.id} value={c.id}>{c.name}{cells.length > 1 && c.parentId && byId.get(c.parentId) ? `, ${byId.get(c.parentId)!.name}` : ""}</option>)}</Select>}
         </fieldset>
         <details open={Boolean(p)} className="card group">

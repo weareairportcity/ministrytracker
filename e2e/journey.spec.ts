@@ -153,8 +153,9 @@ test("a church week, from setup to totals", async ({ browser }) => {
   await fel.getByRole("button", { name: "Save" }).click();
   await fel.getByRole("button", { name: "Done" }).click();
   await expect(fel.getByText("No number, can't sign in yet")).toHaveCount(0);
-  await fel.getByRole("button", { name: "Remove Adwoa Mensah" }).click();
-  await expect(fel.getByRole("button", { name: "Remove Adwoa Mensah" })).toHaveCount(0);
+  await fel.getByRole("button", { name: "Edit Adwoa Mensah" }).click();
+  await fel.getByRole("button", { name: "Remove" }).click();
+  await expect(fel.getByRole("button", { name: "Edit Adwoa Mensah" })).toHaveCount(0);
 
   // The cell leader signs in, adds members and takes attendance.
   const [ctx, cell] = await open(browser, phone);

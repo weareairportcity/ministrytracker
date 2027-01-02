@@ -1,6 +1,6 @@
 "use client";
 import { Copy, KeyRound, UserPlus } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Avatar } from "./avatars";
 import type { PeopleRes } from "./People";
 import { toast, useApi } from "./store";
@@ -64,11 +64,13 @@ export function PersonSheet({ unit, skip, title, note, keep, later, onClose, onS
   </form></Sheet>;
 }
 
-export function NumberSheet({ name, onClose, onSave }: { name: string; onClose: () => void; onSave: (phone: string) => Promise<void> }) {
-  const [phone, setPhone] = useState("");
+export function NumberSheet({ name, now = "", note, children, onClose, onSave }: { name: string; /** The number being replaced. */ now?: string; note?: string; children?: ReactNode; onClose: () => void; onSave: (phone: string) => Promise<void> }) {
+  const [phone, setPhone] = useState(now);
   const a = useAction();
-  return <Sheet title={`Number for ${name}`} icon={UserPlus} hue="teal" onClose={onClose}><form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); void a.run(() => onSave(phone)); }}>
+  return <Sheet title={now ? name : `Number for ${name}`} icon={UserPlus} hue="teal" onClose={onClose}><form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); void a.run(() => onSave(phone)); }}>
+    {note && <p className="text-mute">{note}</p>}
     <Text label="Phone number" type="tel" inputMode="tel" hint="Sign-in codes go to this number." value={phone} onChange={setPhone} autoComplete="off" required />
-    <Problem error={a.error} /><Submit busy={a.busy}>Save</Submit>
+    <Problem error={a.error} /><Submit busy={a.busy}>{now ? "Save number" : "Save"}</Submit>
+    {children}
   </form></Sheet>;
 }
