@@ -178,6 +178,7 @@ An admin publishes a **week** before leaders can report. A week has a name ("Wee
 - The app warns if a unit is assigned to no service, or to two of the same type on one day.
 - **Every service in a week has its own name.** A second Sunday service is offered as "Sunday service 2". A week with two of the same name can't be published.
 - Each service on the week page shows who it is for.
+- **Fees can be turned off for a week,** when it is created or later on its page, by anyone who manages weeks. A missed report is still Missed or Late, but nobody is charged. It never touches fees already charged: only the Pastor can waive those. Turning fees back on counts for deadlines still to come. A new week starts with fees on.
 - **Online:** staff enter one overall total. It is shown separately from onsite, since the same person could be in both.
 - **Watching online counts as absent** in the cell's attendance, because cells report onsite services. The exception is a unit whose reports are optional, such as Online Fellowship: its leader can mark people as online.
 - The church's online total and those marked online in reports are never added up, since the total may already count them. The church sees its own total once it is entered; a unit sees those marked in its reports.

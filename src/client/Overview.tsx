@@ -7,7 +7,7 @@ import { greeting, longDay } from "./Home";
 import { Leaving } from "./motion";
 import type { UnitsRes } from "./People";
 import { OfferingBadge, Watched } from "./ReportFlow";
-import { isMissing, statusOf } from "./status";
+import { isMissing, noFee, statusOf } from "./status";
 import { api, can, refresh, toast, useApi, useStore, type Report } from "./store";
 import { Badge, Bar, cx, Empty, Fact, Find, Hole, Kpi, Kpis, line, List, Loading, Page, Problem, Row, Section, Segments, Select, Sheet, Submit, Text, Tick, Tile, Tip, useAction, type Hue } from "./ui";
 
@@ -178,8 +178,8 @@ export function Reviews() {
 }
 function Decide({ o, onDone }: { o: Report; onDone: () => Promise<void> }) {
   const [note, setNote] = useState("");
-  const a = useAction();
-  const act = (approve: boolean) => a.run(async () => { if (!approve && !note.trim()) throw new Error("Write a note so they know why."); await api("POST", `reviews/${o.id}`, { approve, note }); toast(approve ? "No fee" : "Fee charged"); await onDone(); });
+  const a = useAction(), free = noFee(o); // nothing to charge in a week without fees
+  const act = (approve: boolean) => a.run(async () => { if (!approve && !note.trim()) throw new Error("Write a note so they know why."); await api("POST", `reviews/${o.id}`, { approve, note }); toast(free ? (approve ? "Approved" : "Not approved") : approve ? "No fee" : "Fee charged"); await onDone(); });
   const step = (icon: LucideIcon, hue: Hue, title: string, sub: string) => <li className="relative flex gap-3 pb-4 last:pb-0 [&:not(:last-child)]:before:absolute [&:not(:last-child)]:before:top-8 [&:not(:last-child)]:before:bottom-0 [&:not(:last-child)]:before:left-4 [&:not(:last-child)]:before:w-px [&:not(:last-child)]:before:bg-line"><Tile icon={icon} hue={hue} size={32} /><span><span className="block font-medium">{title}</span><span className="sub">{sub}</span></span></li>;
   return (
     <Section title={o.unit} hint={line(o.leader, o.title, day(o.at))}>
@@ -188,10 +188,10 @@ function Decide({ o, onDone }: { o: Report; onDone: () => Promise<void> }) {
           {o.finishedAt && step(CircleCheck, "green", "Leader finished", when(o.finishedAt))}{step(CalendarClock, "yellow", "Deadline", when(o.dueAt))}
           {o.receivedAt ? step(Send, "main", "We received it", `${day(o.receivedAt)}, ${clock(o.receivedAt)}`) : step(Hourglass, "wine", "Not received", "The app was down before the deadline")}</ol>}
         {o.version > 0 && !o.noMeetingReason && <a className="link self-start" href={`#/view/${o.id}`}><FileSearch size={18} strokeWidth={1.75} aria-hidden className="mr-2" />See the report</a>}
-        {can("reviews.decide") ? <Text label="Note to the leader" hint="Only if you charge the fee." value={note} onChange={(v) => { setNote(v); a.clear(); }} maxLength={500} /> : <p className="lead">Only an admin can decide this.</p>}
+        {can("reviews.decide") ? <Text label="Note to the leader" hint={free ? "Only if you don’t approve it." : "Only if you charge the fee."} value={note} onChange={(v) => { setNote(v); a.clear(); }} maxLength={500} /> : <p className="lead">Only an admin can decide this.</p>}
         <Problem error={a.error} />
       </div>
-      {can("reviews.decide") && <div className="flex justify-end gap-2.5 border-t border-line px-[18px] py-3.5 max-sm:[&>.btn]:flex-1"><button type="button" className="btn btn-line" disabled={a.busy} onClick={() => act(false)}><ReceiptText size={18} strokeWidth={1.75} aria-hidden />Charge the fee</button><Submit type="button" icon={CheckIcon} busy={a.busy} onClick={() => act(true)}>No fee</Submit></div>}
+      {can("reviews.decide") && <div className="flex justify-end gap-2.5 border-t border-line px-[18px] py-3.5 max-sm:[&>.btn]:flex-1"><button type="button" className="btn btn-line" disabled={a.busy} onClick={() => act(false)}><ReceiptText size={18} strokeWidth={1.75} aria-hidden />{free ? "Don’t approve" : "Charge the fee"}</button><Submit type="button" icon={CheckIcon} busy={a.busy} onClick={() => act(true)}>{free ? "Approve" : "No fee"}</Submit></div>}
     </Section>
   );
 }

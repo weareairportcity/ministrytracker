@@ -7,6 +7,7 @@ export const OB = `
   SELECT o.*, u.name unit_name, l.name level_name, s.name service_name, s.venue, s.mode, s.starts_at, s.type_id,
     COALESCE(s.name, l.name || ' meeting') title, COALESCE(s.starts_at, o.due_at) happens_at,
     COALESCE(s.week_id, m.week_id) week_id, r.name recipient_name,
+    COALESCE((SELECT w.fines FROM weeks w WHERE w.id = COALESCE(s.week_id, m.week_id)), true) fines,
     COALESCE((SELECT sum(pesewas) FROM ledger_entries e WHERE e.obligation_id = o.id), 0)::int owed
   FROM obligations o JOIN units u ON u.id = o.unit_id JOIN levels l ON l.id = u.level_id
   LEFT JOIN services s ON s.id = o.service_id LEFT JOIN week_meetings m ON m.id = o.meeting_id LEFT JOIN users r ON r.id = o.recipient_id`;
@@ -74,7 +75,7 @@ export async function place(q: Q, obligationId: string) { const [o] = await q(`$
 /** Charges the unit once for a missed submission, at the rate in force when it was due. */
 async function charge(q: Q, id: string, actor: string) {
   const [o] = await q(`${OB} WHERE o.id = $1`, [id]);
-  if (o.optional) return false;
+  if (o.optional || !o.fines) return false;
   const [login] = await q("SELECT first_issued_at FROM unit_accounts WHERE unit_id = $1", [o.unit_id]);
   // Nobody could have submitted before the login existed.
   if (!login || login.first_issued_at > o.first_reminder_at) return false;
@@ -263,7 +264,7 @@ export async function decide(q: Q, ctx: Ctx, id: string, approve: boolean, note:
   if (approve) await reverse(q, id, o.status === "review_late" ? "Finished before the deadline" : "Excused", ctx.actor);
   else await charge(q, id, ctx.actor);
   const [t] = await q(`${OB} WHERE o.id = $1`, [id]);
-  await notify(q, { unitId: o.unit_id, key: `decided:${id}:${o.version}:${o.status}`, title: `${t.title}: ${approve ? "approved" : "not approved"}`, body: note.trim() || (approve ? "No fee applies." : "The fee applies.") });
+  await notify(q, { unitId: o.unit_id, key: `decided:${id}:${o.version}:${o.status}`, title: `${t.title}: ${approve ? "approved" : "not approved"}`, body: note.trim() || (approve || !t.fines ? "No fee applies." : "The fee applies.") });
   await audit(q, ctx.actor, approve ? "review.approve" : "review.reject", "obligation", id, { was: o.status, note });
 }
 
